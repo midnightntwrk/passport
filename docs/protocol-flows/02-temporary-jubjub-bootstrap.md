@@ -102,10 +102,10 @@ instance and the actual deployed verifier relations before approving.
 |---|---|
 | Before deployment | Protect the temporary scalar `b` separately. The serialised onboarding record holds public `Q`, commitment, policy, network domain and deployment context. Keep the maintenance key and viewing state in durable protected storage. |
 | Deployment prepared or submitted | Persist the exact randomised deployment intent before first submission. On resume, look up its address, verify installed keys against trusted artefacts, finish missing waves and check the maintenance posture. Rebuilding the intent could yield a different address. |
-| Credential created | Persist credential ID and public key against this account and policy before the browser's trial assertion. If interrupted, resume the saved credential. Explicit discard is available for an unsigned candidate. |
+| Credential created | Persist credential ID and public key against this account and policy before the browser's trial assertion. Resume with that credential after interruption. Only an explicit discard of an unapproved candidate permits registration of a replacement. |
 | Activation assertion validated | Sign `I` only after checking the passkey assertion over its activation challenge. The browser registration trial checks profile compatibility on a separate random challenge. |
 | Activation signed or submitted | Persist the exact intent, temporary signature and validated activation assertion before proving or submitting. If a reply is lost, inspect trusted state before retrying. A still-dormant account can reuse the retained approval to prove again. The reference record stores a transaction ID only when returned and does not store the proof. |
-| Bootstrap consumed | Once trusted state shows `booted` and a cleared commitment, retire the temporary key and remove its protected durable copy. Confirm which device was installed before reporting success. A recovery epoch above zero sends the caller to recovery. |
+| Bootstrap consumed | Once trusted state shows `booted` and a cleared commitment, the client retires the record and releases its in-memory reference to `b`. Integrators that store `b` durably must supply the optional `eraseTemporaryKey` callback to delete their copy. Keep the credential metadata, viewing state and any retained recovery material. Confirm the intended installation before reporting success. A recovery epoch above zero sends the caller to recovery. |
 
 The browser helper checks for a retained credential and reserves a shared
 in-memory record during registration (including the trial assertion) and
@@ -147,7 +147,9 @@ approvals unusable. The temporary key cannot veto recovery or reopen bootstrap.
 The historical local-node run used a software authenticator and recorded ten
 accepted transactions and nine timed account proofs. Activation measured
 `k=18` and 193,751 rows. Its single proof took 29.320 seconds and occupied
-6,460 bytes. The node flow exercised pending recovery and veto. Additional
-recovery orderings ran in the simulator, and the browser transport was mocked
-in the client tests. The evidence register records source revisions and the
-coverage of B01–B13. [Reference evidence](../../contract/evidence/signed-bootstrap/README.md)
+6,460 bytes. The node flow exercised retained-approval resumption, pending
+recovery and veto. Additional recovery orderings ran in the simulator.
+Later offline client tests used mocked submission replies and state providers
+to exercise lost transaction IDs and confirmation from action history after
+the account had advanced. The browser transport was also mocked.
+[Original node receipt](https://github.com/midnightntwrk/passport/blob/b94f77eb3a819364924d59aa28191729d9bb7825/contract/evidence/signed-bootstrap/signed-bootstrap-conformance.json) · [Offline resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts) · [B01–B13 evidence](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/README.md)

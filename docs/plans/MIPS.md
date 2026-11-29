@@ -93,11 +93,14 @@ cryptographic review, or safety of an existing deployment.
 The [local amendment](../mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
 pins the original MIP-0013 design baseline and companion specifications at upstream
 [`eb626647`](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/eb626647515e1b66916869052fc8e5d23744004c).
-Passport merged the design on 24 November 2026 in [#215](https://github.com/midnightntwrk/passport/pull/215)
-and the reference implementation on 29 November in [#216](https://github.com/midnightntwrk/passport/pull/216).
+Passport merged the design on 2026/11/24 in [#215](https://github.com/midnightntwrk/passport/pull/215)
+and the reference implementation on 2026/11/29 in [#216](https://github.com/midnightntwrk/passport/pull/216).
 The [flow](../protocol-flows/02-temporary-jubjub-bootstrap.md)
-uses the deployed address to register the first passkey. The [evidence map](../../contract/evidence/signed-bootstrap/README.md)
-records the software-authenticator node run, circuit measurements, and coverage limits.
+uses the deployed address to register the first passkey. The evidence map
+records the software-authenticator node run, circuit measurements and coverage
+limits. The later lost-receipt and history-confirmation paths have offline
+client coverage only. [Evidence map](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/README.md) · [Resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts)
+
 [#214](https://github.com/midnightntwrk/passport/issues/214) tracks the upstream amendment
 and [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140) tracks product integration.
 

@@ -18,7 +18,7 @@ The captures are historical: the implementation was `c24b1e9`, and the successfu
 | Requirement | Reproducible check or retained evidence |
 | --- | --- |
 | B01 — address before passkey, exact installation | [Runtime tests](../../src/tests/signed-bootstrap-offline.ts), [client tests](../../src/tests/signed-bootstrap-client.ts), and node summary. |
-| B02 — malformed temporary authority and scalars | Runtime negatives and native results, including canonical scalar aliases and native point boundaries. |
+| B02 — malformed temporary authority and scalars | For both Jubjub inputs (`Q` and `R`), the coordinate-assignment constraint test accepted the identity. Native preprocessing rejected it in the full activation path. Constraint-level rejection by the explicit `require_bootstrap_jubjub_point` assertion remains untested. See the [native rows](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/constraints.json). |
 | B03 — target, policy, and intent binding | Runtime substitutions and imported-approval checks in the client tests. |
 | B04 — WebAuthn proof of possession | Runtime tests cover supported JSON shapes, flags, lengths, signatures, and GREASE selection. |
 | B05 — domain/replay separation | Runtime/client checks of account, network, checkpoint, and operation domains. Identical-context cloned networks remain outside the guarantee. |
@@ -27,7 +27,7 @@ The captures are historical: the implementation was `c24b1e9`, and the successfu
 | B08 — intervening deposits | Runtime state preservation and the accepted node flow. |
 | B09 — recovery ordering | Runtime recovery matrix; node flow covers pending recovery and veto, not every finalisation ordering. |
 | B10 — private keys absent from proof inputs | Runtime preimage assertions and modified-request rejection. This does not claim a physical authenticator or unrestricted malicious-witness audit. |
-| B11 — interrupted onboarding | [Registration](../../src/tests/signed-bootstrap-registration.ts), resume, and [deployment-wave tests](../../src/tests/signed-bootstrap-wave.ts); node flow covers checkpoint and retained-approval recovery. Browser transport is mocked. |
+| B11 — interrupted onboarding | The [node harness at `9e14998`](https://github.com/midnightntwrk/passport/blob/9e14998e68f4d09ef9298a66925f89c0c20e6ae3/contract/src/tests/signed-bootstrap-conformance.ts) exercised deployment-checkpoint and saved-approval resume. The later lost-receipt and history-confirmation paths have [offline coverage](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts). Browser transport is mocked. |
 | B12 — independent vectors | Independent vector file and its pinned provenance. Public fixed test scalars are not production nonce guidance. |
 | B13 — keyed proofs and on-node flow | Circuit inventory, node summary, and environment capture. Custody, device lifecycle, and recovery veto are exercised with a software authenticator. |
 
