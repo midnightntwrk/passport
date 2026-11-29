@@ -13,7 +13,7 @@ historical copies; it does not maintain a second lifecycle register.
 | [Call provenance MPS](mps/mps-call-provenance.md) | Canonical pointer; upstream MPS-0040. |
 | [Native asset custody MIP](mips/mip-xxxx-native-asset-custody.md) | Historical copy; upstream MIP-0012. |
 | [Account authorisation](mips/mip-xxxx-account-authorisation.md) | Canonical pointer; upstream MIP-0013. |
-| [Temporary Jubjub bootstrap amendment](mips/mip-0013-temporary-jubjub-bootstrap-amendment.md) | Proposed local amendment to MIP-0013 for Passport #212; implementation/validation #213, then upstream consolidation #214. |
+| [Temporary Jubjub bootstrap amendment](mips/mip-0013-temporary-jubjub-bootstrap-amendment.md) | Local design and reference implementation merged in Passport #215 and #216. [#214](https://github.com/midnightntwrk/passport/issues/214) tracks the upstream amendment. |
 | [Account recovery](mips/mip-xxxx-account-recovery.md) | Canonical pointer; upstream MIP-0022. |
 | [Signature schemes](mips/mip-xxxx-signature-schemes.md) | Canonical pointer; upstream MIP-0030 supersedes the former general registry draft. |
 | [Prover-key regeneration](mips/mip-xxxx-prover-key-regeneration.md) | Canonical pointer; upstream MIP-0020 under MPS-0039. |

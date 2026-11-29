@@ -1,12 +1,12 @@
-# Proposed account creation with temporary Jubjub authority
+# Account creation with temporary Jubjub authority
 
-**Proposed, not implemented.** This flow accompanies the
-[local MIP-0013 amendment](../mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
-for [Passport #212](https://github.com/midnightntwrk/passport/issues/212).
-Its pinned specification and reference-code baselines are recorded there.
-It does not replace the [current reference flow](01-first-account-creation.md)
-or claim the implementation/evidence required by
-[#213](https://github.com/midnightntwrk/passport/issues/213).
+Schema-4 mode 1 implements the [local MIP-0013 amendment](../mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
+in the [reference account and client](../../contract/SIGNED-BOOTSTRAP.md).
+The [implementation](https://github.com/midnightntwrk/passport/pull/216)
+and [local specification](https://github.com/midnightntwrk/passport/pull/215) have merged.
+The [legacy bootstrap](01-first-account-creation.md) remains available in mode 0.
+Upstream consolidation and production SDK integration are tracked separately.
+[#214](https://github.com/midnightntwrk/passport/issues/214) · [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
 
 The outcome is an account whose **first installed device is the passkey**,
 registered with the account address as `user.id`. The temporary Jubjub key
@@ -24,10 +24,10 @@ only authorises this installation; it is never enrolled as a device.
   the privacy/trust assumptions of the amendment.
 - **Ledger:** records deployment and verifies activation/recovery transitions.
 
-The client needs a supported profile-1 RP/origin, a verified chain-instance
-configuration, complete target artefacts, independent viewing and retained
-recovery material, and a real fee-funding/sponsorship path. The bounded
-21-byte-origin profile is not general WebAuthn browser compatibility.
+The reference helper requires a 21-byte origin and an RP ID equal to its
+hostname, using HTTPS or `http://localhost`. The client needs a verified
+chain configuration, trusted artefacts, independent viewing material and fee
+funding. To support recovery it must also retain independent recovery material.
 
 ## Sequence
 
@@ -51,12 +51,15 @@ sequenceDiagram
     Auth-->>Bearer: Request approval
     Bearer-->>Auth: Approve
     Auth-->>Client: Public key and credential metadata
-    Client->>Client: Persist credential metadata, compute activation intent I
+    Client->>Client: Persist credential metadata
+    Client->>Auth: Request a trial assertion for a random challenge
+    Auth-->>Client: Assertion for local profile validation
+    Client->>Client: Compute activation intent I
     Client->>Auth: Get assertion for the proof-of-possession challenge over I
     Auth-->>Bearer: Require user verification
     Bearer-->>Auth: Approve
     Auth-->>Client: WebAuthn assertion under the agreed policy
-    Client->>Client: Validate the assertion against profile 1 before any approval
+    Client->>Client: Validate the activation assertion against profile 1
     Client->>Client: Sign I with the temporary Jubjub key, retain signature and assertion
     Client->>Prover: Q, target key/policy, Jubjub signature and WebAuthn assertion
     Note over Client,Prover: Neither temporary scalar b nor passkey private key is sent
@@ -64,7 +67,7 @@ sequenceDiagram
     Client->>Ledger: Fund and submit activate_initial_passkey
     Ledger->>Ledger: Check dormant mode, commitment and both signatures<br/>Install epoch-0/counter-0 passkey entry<br/>Set booted, clear B, increment round once
     Ledger-->>Client: Confirmed state transition
-    Client->>Client: Verify the intended device is installed, erase temporary key
+    Client->>Client: Retire temporary key on verified consumption, confirm intended installation
     Client-->>Bearer: Account active, with actual recovery readiness reported
 ```
 
@@ -84,8 +87,8 @@ The temporary Jubjub signature authorises the target; the WebAuthn assertion
 proves target-key possession. The assertion's RP hash, exact origin, challenge,
 UP and UV flags, and complete accepted JSON shape are verified in-circuit. Neither
 hardware attestation nor correctness of the registered `user.id` follows from
-that assertion: the SDK sets the user handle during registration and treats
-its later return as a locator, not authority.
+that assertion. The reference client sets the user handle during registration.
+Its later return helps locate the account.
 
 Network configuration is checked by the client and bound by the circuit.
 The current kernel does not authenticate the chain identity to the contract;
@@ -97,17 +100,29 @@ instance and the actual deployed verifier relations before approving.
 
 | Checkpoint | Persist / next action |
 |---|---|
-| Before deployment | Protect temporary keypair (`b` and `Q`), exact commitment, committed policy and network configuration, viewing and recovery material, and intended artefact identity. |
-| Deployment submitted | Retain transaction identity; discover its confirmed outcome before retrying. Complete verifier waves and verify the returned address/state. |
-| Credential created | Immediately persist credential ID, public key, RP and origin, network, and account mapping. Resume this credential. Re-registering under the same `user.id` on the same authenticator replaces it, and `excludeCredentials` only guards the authenticator holding a listed ID, so the onboarding record is what blocks a second registration. |
-| Assertion validated | Only now sign `I`. If the assertion failed profile 1, no approval exists: the credential may be discarded and another registered. |
-| Activation signed or submitted | Protect the exact intent, the complete temporary signature, the validated assertion, any proof, and the transaction identity. Inspect state before retrying, keep the same dormant account and target, and resubmit the retained signature rather than re-signing with the same nonce. |
-| Intended activation confirmed | Verify the installed entry and consumed boot state; erase the temporary key, and retain device, viewing, and recovery metadata. |
-| Recovery consumed bootstrap | Stop activation retries, erase temporary key, and resume the recovery/device flow rather than claiming initial-passkey activation succeeded. |
+| Before deployment | Protect the temporary scalar `b` separately. The serialised onboarding record holds public `Q`, commitment, policy, network domain and deployment context. Keep the maintenance key and viewing state in durable protected storage. |
+| Deployment prepared or submitted | Persist the exact randomised deployment intent before first submission. On resume, look up its address, verify installed keys against trusted artefacts, finish missing waves and check the maintenance posture. Rebuilding the intent could yield a different address. |
+| Credential created | Persist credential ID and public key against this account and policy before the browser's trial assertion. If interrupted, resume the saved credential. Explicit discard is available for an unsigned candidate. |
+| Activation assertion validated | Sign `I` only after checking the passkey assertion over its activation challenge. The browser registration trial checks profile compatibility on a separate random challenge. |
+| Activation signed or submitted | Persist the exact intent, temporary signature and validated activation assertion before proving or submitting. If a reply is lost, inspect trusted state before retrying. A still-dormant account can reuse the retained approval to prove again. The reference record stores a transaction ID only when returned and does not store the proof. |
+| Bootstrap consumed | Once trusted state shows `booted` and a cleared commitment, retire the temporary key and remove its protected durable copy. Confirm which device was installed before reporting success. A recovery epoch above zero sends the caller to recovery. |
 
-If the temporary key is lost while the account is dormant, a retained valid
-temporary signature may still authorise the exact approved target; the passkey
-can supply its assertion without that key. If neither the key nor usable
+The browser helper checks for a retained credential and reserves a shared
+in-memory record during registration (including the trial assertion) and
+again during approval. For separate tabs, processes or deserialised copies,
+the integrator must reserve onboarding atomically per account in durable
+storage. `excludeCredentials` only protects the authenticator holding a listed ID.
+
+Confirm the intended singleton epoch-0/counter-0 entry from trusted state.
+If account use has advanced the roster or counters, inspect ordered contract-action
+history, including intermediate states. The first state with bootstrap consumed
+must show that exact installation. If the provider cannot supply it, completion
+remains unconfirmed. Recheck current state for recovery before returning the
+device. Subsequent calls still require live membership. A retained approval or
+transaction identifier alone cannot establish installation.
+
+If the temporary key is lost while the account is dormant, the retained complete
+approval allows activation of the exact approved target. If neither the key nor usable
 approval remains, the passkey and public commitment cannot replace them. Use
 independent usable recovery, or abandon that deployment and create a new
 account. There is no timeout takeover.
@@ -127,10 +142,12 @@ vetoed, it may still finalise and retire that device. If recovery finalises
 first, it sets `booted` and clears the commitment, making all prepared bootstrap
 approvals unusable. The temporary key cannot veto recovery or reopen bootstrap.
 
-## Validation hand-off
+## Reference validation
 
-The amendment's B01–B13 matrix is the acceptance baseline for #213: typed
-vectors and independent signing, private-input inspection, adversarial and
-recovery and race tests, actual proofs with on-node execution, and new circuit-size and
-proving measurements. This diagram supplies no measured `k` or latency.
-After those results reconcile with the draft, #214 takes the change upstream.
+The historical local-node run used a software authenticator and recorded ten
+accepted transactions and nine timed account proofs. Activation measured
+`k=18` and 193,751 rows. Its single proof took 29.320 seconds and occupied
+6,460 bytes. The node flow exercised pending recovery and veto. Additional
+recovery orderings ran in the simulator, and the browser transport was mocked
+in the client tests. The evidence register records source revisions and the
+coverage of B01–B13. [Reference evidence](../../contract/evidence/signed-bootstrap/README.md)
