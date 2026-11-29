@@ -115,9 +115,10 @@ unconfirmed and can be retried. Recovery replacement raises the distinct
 `BootstrapRecoveryReplacedError`; registering restored credential metadata
 does not bypass ordinary checks of current device membership.
 
-Erasure removes the in-memory reference only; the caller must also remove its
-protected durable copy after confirming intended activation or recovery
-consumption. JavaScript does not guarantee zeroisation of prior copies. Loss
+Once trusted state shows bootstrap consumption, the client retires the record
+and releases its in-memory key reference. The caller's erasure callback removes
+the protected durable copy. Confirmation of the intended installation can
+still be pending at that point. JavaScript cannot guarantee zeroisation of prior copies. Loss
 of both temporary key and retained approval requires independently usable
 recovery or abandonment. The reference default discards its birth-recovery
 secret, so it does not establish usable recovery. Keep viewing and recovery
