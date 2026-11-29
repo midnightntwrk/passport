@@ -86,8 +86,7 @@ The browser adapter persists the created credential before its trial assertion.
 Known credential IDs can be passed through `excludeCredentials`; that safeguard
 only applies to the authenticator holding them. The onboarding record also
 blocks a second registration, including on another authenticator. Explicit
-discard of an unsupported unsigned candidate permits a replacement. A retry
-always uses the retained target.
+discard of an unsupported unsigned candidate permits a replacement.
 The full assertion is checked locally before temporary approval is produced.
 After approval, retries must retain the same target and complete signature
 tuple; they do not need the temporary secret. Signing again samples a fresh
@@ -122,11 +121,11 @@ persist the scalar must supply the optional `eraseTemporaryKey` callback to
 delete their protected copy. The retired record retains the credential ID and
 public key. Viewing state and any independently retained recovery material
 remain in their respective stores. Confirmation of the intended installation
-can still be pending at that point. JavaScript cannot guarantee zeroisation of prior copies. Loss
-of both temporary key and retained approval requires independently usable
-recovery or abandonment. The reference default discards its birth-recovery
-secret, so it does not establish usable recovery. Keep viewing and recovery
-material independent of the not-yet-created credential.
+can still be pending at that point. JavaScript cannot guarantee zeroisation
+of prior copies. Loss of both temporary key and retained approval requires
+independently usable recovery or abandonment. The reference default discards
+its birth-recovery secret, so it does not establish usable recovery. Keep
+viewing and recovery material independent of the not-yet-created credential.
 
 ## Security boundaries
 
@@ -185,7 +184,7 @@ native binary. Shape measurement uses `mock-compile`; it is distinct from
 the real proving and node verification recorded by the conformance runner.
 
 The historical local-node run exercised the deployment checkpoint, activation
-from a retained approval, pending recovery and veto. Later offline regressions
+from a retained approval, pending recovery, and veto. Later offline regressions
 exercised lost replies, missing transaction IDs, and confirmation from action
 history after device use. These client tests used simulated account state and
 mocked providers. [Original node receipt](https://github.com/midnightntwrk/passport/blob/b94f77eb3a819364924d59aa28191729d9bb7825/contract/evidence/signed-bootstrap/signed-bootstrap-conformance.json) · [Offline resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts) · [Evidence and limits](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/README.md)

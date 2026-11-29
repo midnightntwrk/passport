@@ -6,7 +6,7 @@ reference implementation at `941b1b3`. Section 6 identifies the evidence for
 each requirement. Upstream adoption belongs to #214. Production SDK
 integration belongs to SDK #140. [Parent #211](https://github.com/midnightntwrk/passport/issues/211) · [Design #215](https://github.com/midnightntwrk/passport/pull/215) · [Implementation #216](https://github.com/midnightntwrk/passport/pull/216) · [Upstream #214](https://github.com/midnightntwrk/passport/issues/214) · [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
 
-**Design baseline.** The amendment extends §§2–5, §9, R1 and conformance
+**Design baseline.** The amendment extends §§2–5, §9, R1, and conformance
 test 10 of [canonical MIP-0013 at `eb626647`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0013-account-authorisation.md).
 The companion [MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0030-ecdsa-account-authorisation.md),
 [MIP-0021](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0021-domain-separation.md)
@@ -43,8 +43,9 @@ below. Deployment may separately involve wallet fee proofs.
 ## 2. State, constructor and compatibility
 
 The merged reference sets `spec_version = 4`. The signed bootstrap hash
-recipes use format **1**. Schema version and bootstrap format identify
-different things.
+recipes use format **1**. Format 1 is not an alias for the legacy
+`midnight:account:boot:*` recipes. Signers must use the typed preimages
+and domain tags in §3 for signed bootstrap.
 
 Extend the existing five constructor arguments, in order, with
 `initial_bootstrap_mode: Uint<8>` and `initial_bootstrap_network: Bytes<32>`.
@@ -308,15 +309,15 @@ maintenance authority can replace verifiers; disclose that separate trust
 assumption or retire it according to the deployment policy before approval.
 
 Protect `b` separately from the serialisable onboarding record. Keep it out
-of logs, network services and proving inputs. Before first submission, persist
+of logs, network services, and proving inputs. Before first submission, persist
 the deployment intent and its bound context so a retry uses the same account.
 Protect the maintenance key and retain the private viewing and recovery material
 needed after deployment.
 
-Persist the credential ID and its account, key and policy mapping before any
+Persist the credential ID and its account, key, and policy mapping before any
 trial assertion. Validate the activation assertion before temporary signing
 (§3.3). Before proving or submitting, persist the exact activation intent,
-validated assertion and complete temporary signature. Record a transaction
+validated assertion, and complete temporary signature. Record a transaction
 ID when available. Concurrent clients MUST coordinate registration and
 approval for the account. Retries MUST NOT implicitly register a replacement
 credential or approve a different key.
@@ -326,7 +327,7 @@ Resubmit the retained approval only for the same target on the expected
 dormant account. Once trusted state shows bootstrap consumption, stop retries
 and erase the temporary key, including every protected durable copy.
 **Retain ordinary device metadata (including the credential ID), viewing
-material and recovery metadata.** Key retirement and confirmation of successful
+material, and recovery metadata.** Key retirement and confirmation of successful
 onboarding are separate decisions. Confirm success only after verifying the
 intended epoch-0, counter-0 installation. If the current state no longer
 shows that installation, use trusted history to verify the original outcome.
@@ -336,7 +337,7 @@ initial device or recovery replacement distinctly.
 **Reference implementation (non-normative).** The client can rebuild the
 proof from the saved approval. It reserves a shared in-memory record during
 registration and signing. Integrators provide atomic durable reservation
-across tabs, processes or independently loaded records. The client releases
+across tabs, processes, or independently loaded records. The client releases
 its in-memory key reference on retirement. Its `eraseTemporaryKey` callback
 is optional. An integration that persists `b` must supply that callback to
 remove its durable copy. JavaScript cannot guarantee zeroisation of prior
@@ -372,23 +373,23 @@ assumptions. A short-lived key is not automatically a safe key.
 ## 6. Conformance and evidence for #213
 
 These checks extend bootstrap test 10 of the pinned MIP-0013. The implementation
-and test links identify the enforcing layer. For the commands, tool versions
+and test links identify the enforcing layer. For the commands, tool versions,
 and captured inputs, see the [reproduction instructions][receipts].
 
 | ID | Required observation | Implementation and evidence |
 |---|---|---|
-| B01 | Deploy without a final passkey; register it with raw address bytes as `user.id`; verify both signatures and install exactly its epoch-0/counter-0 entry. | The [account client] gives the registration adapter the account address. The [mock transport] checks that the request contains those 32 bytes and stops before credential creation. The [historical node harness][local-node flow] checked the session handle against the deployed address, supplied a software key with a synthetic credential ID through `retainCredential`, and verified the installed epoch-0/counter-0 entry. A real authenticator registration with that handle remains untested in this run. |
+| B01 | Deploy without a final passkey; register it with raw address bytes as `user.id`; verify both signatures and install exactly its epoch-0/counter-0 entry. | The [session helper] passes `this.addressBytes` to the adapter. The [mock transport] calls the adapter directly and checks that its 32-byte fixture reaches `publicKey.user.id`. The [session registration test] calls the helper, but its browser mock ignores the creation options. No merged test asserts the browser receives the deployed address through the session helper. The [historical node harness][local-node flow] checked `session.userId` against the deployed address, then bypassed browser registration with `retainCredential` and verified the installed software key. |
 | B02 | Wrong temporary key/signature, changed `R` or grinding nonce, and identity/off-curve/torsion/noncanonical inputs fail at the documented enforcing layer. Include `s + r_J` and an out-of-range challenge, rather than testing only honest grinding. Exercise raw invalid witnesses at the proof/constraint boundary where host validation can be bypassed; host-only refusal is not evidence against a malicious prover. Record untested backend boundaries. | The [activation circuit] explicitly rejects identity for `Q` and `R` and checks scalar bounds. The [runtime cases] reject an oversized challenge. The [native report] rejects unchecked `s + r_J` in full activation constraints. Native preprocessing rejected identity inputs for both `Q` and `R`. The assignment constraints accepted both. Constraint-level rejection by the explicit `require_bootstrap_jubjub_point` assertion in the full circuit remains untested. |
-| B03 | Substituting the target key, RP hash, origin, profile/scheme or any intent field rejects; a prover-supplied opaque entry/digest cannot bypass recomputation. | The [activation circuit] recomputes the intent, commitment and entry. The [runtime cases] mutate the target and context. The [client tests] reject altered imported approvals. |
-| B04 | Missing/invalid passkey assertion, wrong challenge/RP/origin, absent UP/UV, invalid flags/lengths/JSON and wrong GREASE selection reject. Both allowed shapes and high/low-S forms are covered. | [WebAuthn verifier], [activation circuit], [local signer] and [runtime cases]. Coverage includes both supported JSON forms, high/low-S, wrong flags, lengths and signatures. The reference client restricts the RP ID to the exact origin hostname. |
-| B05 | Different accounts, configured network domains, instance anchors, and operation domains reject replay. Client tests reject chain/configuration mismatch; document identical-context clone limitations separately. | [Local signer], [account client], [activation circuit], [client tests] and [runtime cases]. Identical-state clones with the same configured domain require external chain identification. |
-| B06 | Mode-0/mode-1 crossover and unknown constructor modes reject. Commitments/challenges encoded with unsupported versions/profiles do not match the fixed entry-point constants; clients reject unsupported artefacts. Do not add a runtime profile selector just for this test. Legacy vectors stay unchanged in the supported artifact. | [Constructor and legacy entry points][account contract], [activation circuit], [runtime cases] and [deployment-wave tests]. Existing schema-3 accounts use their original ABI and keys. |
+| B03 | Substituting the target key, RP hash, origin, profile/scheme or any intent field rejects; a prover-supplied opaque entry/digest cannot bypass recomputation. | The [activation circuit] recomputes the intent, commitment, and entry. The [runtime cases] mutate the target and context. The [client tests] reject altered imported approvals. |
+| B04 | Missing/invalid passkey assertion, wrong challenge/RP/origin, absent UP/UV, invalid flags/lengths/JSON and wrong GREASE selection reject. Both allowed shapes and high/low-S forms are covered. | [WebAuthn verifier], [activation circuit], [local signer], and [runtime cases]. Coverage includes both supported JSON forms, high/low-S, wrong flags, lengths, and signatures. The reference client restricts the RP ID to the exact origin hostname. |
+| B05 | Different accounts, configured network domains, instance anchors, and operation domains reject replay. Client tests reject chain/configuration mismatch; document identical-context clone limitations separately. | [Local signer], [account client], [activation circuit], [client tests], and [runtime cases]. Identical-state clones with the same configured domain require external chain identification. |
+| B06 | Mode-0/mode-1 crossover and unknown constructor modes reject. Commitments/challenges encoded with unsupported versions/profiles do not match the fixed entry-point constants; clients reject unsupported artefacts. Do not add a runtime profile selector just for this test. Legacy vectors stay unchanged in the supported artifact. | [Constructor and legacy entry points][account contract], [activation circuit], [runtime cases], and [deployment-wave tests]. Existing schema-3 accounts use their original ABI and keys. |
 | B07 | Repeated activation and two competing valid activations cannot install a second device. Rejected calls preserve state. Success has exactly §4's effects. | The [activation circuit] invokes the shared installer in the [account contract]. The [runtime cases] exercise repeated and competing activations. The [resume tests] distinguish the intended installation from another device. |
-| B08 | Deposits/inbox updates between approval and submission do not invalidate the intent or lose their state changes. | After approval the [runtime cases] execute both `deposit_unshielded` and `deposit_shielded` and compare the unshielded balance, shielded inbox and count across activation. The [local-node flow] used only a faucet-issued unshielded token for custody. It deposited 1,000 before activation, withdrew 200 afterwards, and observed a balance of 800. A shielded inbox update was exercised at runtime only. |
+| B08 | Deposits/inbox updates between approval and submission do not invalidate the intent or lose their state changes. | After approval the [runtime cases] execute both `deposit_unshielded` and `deposit_shielded` and compare the unshielded balance, shielded inbox, and count across activation. The [local-node flow] used only a faucet-issued unshielded token for custody. It deposited 1,000 before activation, withdrew 200 afterwards, and observed a balance of 800. A shielded inbox update was exercised at runtime only. |
 | B09 | Recovery finalises before activation: old bootstrap rejects. Activation during pending recovery preserves the deadline/record and permits ordinary veto; without veto finalisation retires the device and bootstrap permanently. | [Account contract] and [runtime cases] cover both finalisation orderings. The [local-node flow] covers pending recovery and a successful veto. |
 | B10 | Both signer private keys are absent from proof preimages/logs. A modified proof request cannot install a different target under the original approvals. | The [activation ABI][activation circuit] takes keys and signatures. The [runtime cases] inspect a generated proof preimage for the fixture secrets. The [client tests] check serialisation. These checks do not exhaustively audit application logs. A changed target in the [local-node flow] was rejected during local build, before proof submission. |
 | B11 | Interrupted deployment/registration/submission resumes the same account and credential safely; duplicate credential creation is not an automatic retry. A known credential listed in `excludeCredentials` makes the same authenticator refuse re-registration; the SDK's onboarding-state guard refuses a second registration once a credential is persisted or an intent signed, whichever authenticator is offered. An assertion that fails the profile is rejected before any temporary signature exists. Retained approval allows the same target to complete after loss of the temporary key; loss of both key and approval, and unusable-recovery outcomes, are explicit. | The [local-node flow] resumed a checkpoint interrupted before initial submission, erased the temporary key after saving both approvals, then activated with the retained approval and received a transaction ID. [Client tests] and [registration tests] exercise profile rejection and duplicate-registration guards. The [mock transport] inspects supplied exclusions. Actual authenticator refusal remains unverified. The later missing-receipt and history-confirmation paths have [offline coverage only][resume tests]. [Deployment-wave tests] exercise interrupted verifier deployment. Integrators provide durable cross-process reservation and key deletion. |
-| B12 | Independent signature/encoding vectors cover every typed hash, canonical scalar checks and the installed entry. Every published vector pins its compiler/runtime and source revision. | The [local signer] generates a fresh independent key and nonce, validates the assertion and bounds the grinding counter. The [runtime cases] compare independently implemented encodings with compiled helpers. The [vectors] identify fixed test inputs, compiler and source hashes. |
+| B12 | Independent signature/encoding vectors cover every typed hash, canonical scalar checks and the installed entry. Every published vector pins its compiler/runtime and source revision. | The [local signer] generates a fresh independent key and nonce, validates the assertion, and bounds the grinding counter. The [runtime cases] compare independently implemented encodings with compiled helpers. The [vectors] identify fixed test inputs, compiler, and source hashes. |
 | B13 | Real proofs verify and the complete flow executes on-node; record fresh artefact provenance, `k`, rows, proving timings and relevant custody/device/recovery regressions. Distinguish host-side rejection from proof/ledger enforcement. | The [keyed circuit inventory] covers 53 circuits and 216 manifest entries. The [original receipt] records ten accepted transactions and nine timed account proofs. [Environment] and [reproduction instructions][receipts] identify toolchains and commands. |
 
 **Validation boundary.** The inventory was captured at `c24b1e9`. The
@@ -398,45 +399,45 @@ revision. The [node summary] is a condensed copy with the original receipt's
 SHA-256 and provenance. Signed activation measured `k=18`
 and 193,751 rows. One accepted proof was 6,460 bytes and took 29.320 seconds
 including provider lookup/loading and local HTTP transfer. The interval
-excludes signing, wallet balancing and inclusion. Changes to the Compact
+excludes signing, wallet balancing, and inclusion. Changes to the Compact
 contract sources between the node run and merge affected comments only.
 The historical harness registered the software device with the client before
 subsequent account operations. Use of the resumed session's assertion provider,
-confirmation after a missing transaction ID and lookup in contract-action
-history after later device use were exercised only by subsequent offline tests. The historical run did not exercise physical
-or synced-authenticator registration or every recovery-finalisation ordering
-on-node. [Later node harness] · [Resume tests] · [Evidence guide][receipts]
+confirmation after a missing transaction ID, and lookup in contract-action
+history after later device use were exercised only by subsequent offline tests.
+The historical run did not exercise physical or synced-authenticator
+registration or every recovery-finalisation ordering on-node. [Harness at merge (not re-run)] · [Resume tests] · [Evidence guide][receipts]
 
 The native report records 17 preprocessing results and 17 constraint-stage
 results, including positive controls. For both Jubjub operands, coordinate-bound
 assignment constraints rejected the tested order-two and mixed-torsion points,
 and accepted the identity, which belongs to the subgroup. The full circuit’s
 explicit identity assertion was exercised at native preprocessing only in this
-report. Its rejection of identity with preprocessing bypassed remains untested. Two unchecked
-off-curve projections terminated in host arithmetic before a constraint result.
+report. Its rejection of identity with preprocessing bypassed remains untested.
+Two unchecked off-curve projections terminated in host arithmetic before a constraint result.
 The malformed P-256 cases were rejected at preprocessing. The full signed
 activation constraints accepted a valid control and rejected the two unchecked
 response values `r_J` and `s + r_J`. Unchecked P-256 internal witnesses,
-all possible noncanonical hash challenges and arbitrary advice-cell corruption
+all possible noncanonical hash challenges, and arbitrary advice-cell corruption
 remain outside the run. [Native report]
 
 **Client obligations.** The reference exposes hooks for trusted chain and
-deployment observation, persistence and key erasure. Deployers supply those
+deployment observation, persistence, and key erasure. Deployers supply those
 adapters and their maintenance-authority policy. The SDK or application is
-responsible for communicating recovery readiness, funded-account loss and
+responsible for communicating recovery readiness, funded-account loss, and
 user-handle privacy (§§2 and 5). The default discarded birth-recovery secret
-does not establish recovery. Physical key deletion, caller storage durability
+does not establish recovery. Physical key deletion, caller storage durability,
 and user-facing warnings are integration obligations. [Account client] ·
 [Reference implementation notes][implementation]
 
 ## 7. Review and upstream handoff
 
 The local design review on 2026/11/23 identified scalar bounds, the limits
-of configured network identity, retention of complete approvals and the
-distinct host, constraint and ledger checks. PR #216 implemented the
+of configured network identity, retention of complete approvals, and the
+distinct host, constraint, and ledger checks. PR #216 implemented the
 reviewed design and records the software and local-node validation. Issue
 #214 tracks the canonical §3 amendment, including domain recipes, invariants,
-compatibility, conformance and subsequent alignment with upstream review.
+compatibility, conformance, and subsequent alignment with upstream review.
 [Design review](https://github.com/midnightntwrk/passport/pull/215) · [Implementation review](https://github.com/midnightntwrk/passport/pull/216) · [Upstream handoff](https://github.com/midnightntwrk/passport/issues/214)
 
 [account contract]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/account.compact
@@ -458,5 +459,7 @@ compatibility, conformance and subsequent alignment with upstream review.
 [environment]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/environment.json
 [implementation]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/SIGNED-BOOTSTRAP.md
 [mock transport]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-client.ts#L160-L186
-[later node harness]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-conformance.ts
+[Harness at merge (not re-run)]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-conformance.ts
 [original receipt]: https://github.com/midnightntwrk/passport/blob/b94f77eb3a819364924d59aa28191729d9bb7825/contract/evidence/signed-bootstrap/signed-bootstrap-conformance.json
+[session helper]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/wallet/account.ts#L688-L703
+[session registration test]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-registration.ts#L101-L139
