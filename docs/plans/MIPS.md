@@ -138,6 +138,15 @@ identity and broader provenance questions remain distinct. The
 is present on main. Its historical 30-circuit measurements are not measurements
 of today's 52-circuit account.
 
+### Proving cost of non-native signature verification
+
+The [non-native signature cost MPS draft (PR #219)](https://github.com/midnightntwrk/passport/pull/219)
+is a local draft, not submitted upstream. It frames the proving cost of
+in-circuit `k1` and `r1` verification as a problem, using the
+[account benchmark](../../experiments/acc-profile/README.md) as evidence. It
+does not propose a solution, and its unnumbered Proposed header does not
+establish upstream submission.
+
 ## Remaining proposal and review scopes
 
 - Connection transport/discovery and privacy-preserving sign-in integration
