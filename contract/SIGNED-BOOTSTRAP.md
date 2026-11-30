@@ -115,11 +115,14 @@ unconfirmed and can be retried. Recovery replacement raises the distinct
 `BootstrapRecoveryReplacedError`; registering restored credential metadata
 does not bypass ordinary checks of current device membership.
 
-Once trusted state shows bootstrap consumption, the client retires the record
-and releases its in-memory reference to the temporary scalar. Integrators that
-persist the scalar must supply the optional `eraseTemporaryKey` callback to
-delete their protected copy. The retired record retains the credential ID and
-public key. Viewing state and any independently retained recovery material
+Once trusted state shows bootstrap consumption, the client marks the record
+retired in memory and releases its reference to the temporary scalar.
+Integrators that persist the scalar must supply the optional
+`eraseTemporaryKey` callback to delete their protected copy. The client
+awaits that callback before persisting retirement. If it fails, the client
+propagates the error before persisting retirement or confirming installation.
+The retired record retains the credential ID and public key.
+Viewing state and any independently retained recovery material
 remain in their respective stores. Confirmation of the intended installation
 can still be pending at that point. JavaScript cannot guarantee zeroisation
 of prior copies. Loss of both temporary key and retained approval requires
@@ -154,6 +157,9 @@ viewing and recovery material independent of the not-yet-created credential.
   JSON, extensions, or origins.
 
 ## Reproduction and evidence
+
+The validation evidence includes neither an independent cryptographic review
+nor a formal soundness proof.
 
 Use the pinned dependencies and Compact 0.35.0 / ZKIR 3.1.0-rc.1 toolchain.
 For offline checks, generate runtime outputs with `npm run ci:compile`, then

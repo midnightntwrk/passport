@@ -95,6 +95,8 @@ pins the original MIP-0013 design baseline and companion specifications at upstr
 [`eb626647`](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/eb626647515e1b66916869052fc8e5d23744004c).
 Passport merged the design on 2026/11/24 in [#215](https://github.com/midnightntwrk/passport/pull/215)
 and the reference implementation on 2026/11/29 in [#216](https://github.com/midnightntwrk/passport/pull/216).
+The canonical MIP-0013 bootstrap remains fixed-key. The local merge does
+not upgrade existing deployments.
 The [flow](../protocol-flows/02-temporary-jubjub-bootstrap.md)
 uses the deployed address to register the first passkey. The evidence map
 records the software-authenticator node run, circuit measurements, and coverage

@@ -1,5 +1,9 @@
 # MIP-0013 local amendment: temporary Jubjub bootstrap authority
 
+**Cryptographic review status.** The signed-bootstrap tests and local-node
+receipts provide bounded implementation evidence. No independent cryptographic
+review or formal soundness proof is recorded for this construction.
+
 **Reference implementation merged 2026/11/29.** Passport adopted the local
 design for #212 in PR #215. PR #216 completed #213 and merged the schema-4
 reference implementation at `941b1b3`. Section 6 identifies the evidence for
@@ -18,11 +22,11 @@ implements both bootstrap modes.
 
 ## 1. Problem and decisions
 
-Canonical §3 at the pinned baseline commits to the final device key before deployment. This is safe
-without an activation signature: opening the commitment can install only
-that key. Its salt prevents linking accounts using the same device. However,
-a passkey registered with the eventual contract address as WebAuthn `user.id`
-cannot supply its public key before the address exists.
+Canonical §3 at the pinned baseline commits to the final device key before
+deployment. Opening that commitment can install only the committed key, so
+activation needs no signature. Its salt prevents linking accounts using the
+same device. A passkey that uses the eventual contract address as WebAuthn
+`user.id` can supply its public key only after that address exists.
 
 This amendment adds a **signed-bootstrap mode**. A fresh temporary Jubjub
 key authorises installation of a later-created P-256 passkey. The temporary
@@ -314,18 +318,20 @@ the deployment intent and its bound context so a retry uses the same account.
 Protect the maintenance key and retain the private viewing and recovery material
 needed after deployment.
 
-Persist the credential ID and its account, key, and policy mapping before any
-trial assertion. Validate the activation assertion before temporary signing
-(§3.3). Before proving or submitting, persist the exact activation intent,
-validated assertion, and complete temporary signature. Record a transaction
+When registration returns a credential, persist its ID and its account, key,
+and policy mapping before requesting an assertion with it. Validate the
+activation assertion before temporary signing (§3.3). Before proving or
+submitting, persist the exact activation intent, validated assertion, and
+complete temporary signature. Record a transaction
 ID when available. Concurrent clients MUST coordinate registration and
 approval for the account. Retries MUST NOT implicitly register a replacement
 credential or approve a different key.
 
 After an ambiguous submission, verify the deployment and trusted state.
 Resubmit the retained approval only for the same target on the expected
-dormant account. Once trusted state shows bootstrap consumption, stop retries
-and erase the temporary key, including every protected durable copy.
+dormant account. Once trusted state shows bootstrap consumption, stop
+activation retries and retire the temporary key. An integration that persists
+the temporary scalar must erase its durable copies.
 **Retain ordinary device metadata (including the credential ID), viewing
 material, and recovery metadata.** Key retirement and confirmation of successful
 onboarding are separate decisions. Confirm success only after verifying the
@@ -337,11 +343,14 @@ initial device or recovery replacement distinctly.
 **Reference implementation (non-normative).** The client can rebuild the
 proof from the saved approval. It reserves a shared in-memory record during
 registration and signing. Integrators provide atomic durable reservation
-across tabs, processes, or independently loaded records. The client releases
-its in-memory key reference on retirement. Its `eraseTemporaryKey` callback
-is optional. An integration that persists `b` must supply that callback to
-remove its durable copy. JavaScript cannot guarantee zeroisation of prior
-copies. [Reference client][account client] · [Protocol flow](../../protocol-flows/02-temporary-jubjub-bootstrap.md)
+across tabs, processes, or independently loaded records. On confirmed
+consumption, the client marks the record retired in memory, releases its
+temporary key reference, awaits the optional `eraseTemporaryKey` callback,
+and then persists the retired record. An integration that stores `b`
+durably must supply that callback. If it throws, this invocation skips
+persistence. A subsequent inspection can retry cleanup, so deletion must
+tolerate repetition. JavaScript cannot guarantee zeroisation of prior
+in-memory copies. [Retirement code](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/wallet/account.ts#L620-L632) · [Protocol flow](../../protocol-flows/02-temporary-jubjub-bootstrap.md)
 
 Using the account address as the WebAuthn user handle discloses it to the
 authenticator, any passkey sync provider, and any credential listing, which
@@ -383,7 +392,7 @@ and captured inputs, see the [reproduction instructions][receipts].
 | B03 | Substituting the target key, RP hash, origin, profile/scheme or any intent field rejects; a prover-supplied opaque entry/digest cannot bypass recomputation. | The [activation circuit] recomputes the intent, commitment, and entry. The [runtime cases] mutate the target and context. The [client tests] reject altered imported approvals. |
 | B04 | Missing/invalid passkey assertion, wrong challenge/RP/origin, absent UP/UV, invalid flags/lengths/JSON and wrong GREASE selection reject. Both allowed shapes and high/low-S forms are covered. | [WebAuthn verifier], [activation circuit], [local signer], and [runtime cases]. Coverage includes both supported JSON forms, high/low-S, wrong flags, lengths, and signatures. The reference client restricts the RP ID to the exact origin hostname. |
 | B05 | Different accounts, configured network domains, instance anchors, and operation domains reject replay. Client tests reject chain/configuration mismatch; document identical-context clone limitations separately. | [Local signer], [account client], [activation circuit], [client tests], and [runtime cases]. Identical-state clones with the same configured domain require external chain identification. |
-| B06 | Mode-0/mode-1 crossover and unknown constructor modes reject. Commitments/challenges encoded with unsupported versions/profiles do not match the fixed entry-point constants; clients reject unsupported artefacts. Do not add a runtime profile selector just for this test. Legacy vectors stay unchanged in the supported artifact. | [Constructor and legacy entry points][account contract], [activation circuit], [runtime cases], and [deployment-wave tests]. Existing schema-3 accounts use their original ABI and keys. |
+| B06 | Mode-0/mode-1 crossover and unknown constructor modes reject. Commitments/challenges encoded with unsupported versions/profiles do not match the fixed entry-point constants; clients reject unsupported artefacts. Do not add a runtime profile selector just for this test. Legacy vectors stay unchanged in the supported artefact. | [Constructor and legacy entry points][account contract], [activation circuit], [runtime cases], and [deployment-wave tests]. Existing schema-3 accounts use their original ABI and keys. |
 | B07 | Repeated activation and two competing valid activations cannot install a second device. Rejected calls preserve state. Success has exactly §4's effects. | The [activation circuit] invokes the shared installer in the [account contract]. The [runtime cases] exercise repeated and competing activations. The [resume tests] distinguish the intended installation from another device. |
 | B08 | Deposits/inbox updates between approval and submission do not invalidate the intent or lose their state changes. | After approval the [runtime cases] execute both `deposit_unshielded` and `deposit_shielded` and compare the unshielded balance, shielded inbox, and count across activation. The [local-node flow] used only a faucet-issued unshielded token for custody. It deposited 1,000 before activation, withdrew 200 afterwards, and observed a balance of 800. A shielded inbox update was exercised at runtime only. |
 | B09 | Recovery finalises before activation: old bootstrap rejects. Activation during pending recovery preserves the deadline/record and permits ordinary veto; without veto finalisation retires the device and bootstrap permanently. | [Account contract] and [runtime cases] cover both finalisation orderings. The [local-node flow] covers pending recovery and a successful veto. |
@@ -411,7 +420,7 @@ registration or every recovery-finalisation ordering on-node. [Harness at merge 
 The native report records 17 preprocessing results and 17 constraint-stage
 results, including positive controls. For both Jubjub operands, coordinate-bound
 assignment constraints rejected the tested order-two and mixed-torsion points,
-and accepted the identity, which belongs to the subgroup. The full circuit’s
+and accepted the identity, which belongs to the subgroup. The full circuit's
 explicit identity assertion was exercised at native preprocessing only in this
 report. Its rejection of identity with preprocessing bypassed remains untested.
 Two unchecked off-curve projections terminated in host arithmetic before a constraint result.

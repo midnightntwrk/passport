@@ -52,12 +52,18 @@ sequenceDiagram
     Bearer-->>Auth: Approve
     Auth-->>Client: Public key and credential metadata
     Client->>Client: Persist credential metadata
-    Client->>Auth: Request a trial assertion for a random challenge
+    Client->>Auth: Request a trial assertion for a random challenge with user verification required
+    opt A fresh verification gesture is needed
+        Auth-->>Bearer: Request user verification
+        Bearer-->>Auth: Verify
+    end
     Auth-->>Client: Assertion for local profile validation
     Client->>Client: Compute activation intent I
-    Client->>Auth: Get assertion for the proof-of-possession challenge over I
-    Auth-->>Bearer: Require user verification
-    Bearer-->>Auth: Approve
+    Client->>Auth: Request activation assertion over I with user verification required
+    opt A fresh verification gesture is needed
+        Auth-->>Bearer: Request user verification
+        Bearer-->>Auth: Verify
+    end
     Auth-->>Client: WebAuthn assertion under the agreed policy
     Client->>Client: Validate the activation assertion against profile 1
     Client->>Client: Sign I with the temporary Jubjub key, retain signature and assertion
@@ -70,6 +76,10 @@ sequenceDiagram
     Client->>Client: Retire temporary key on verified consumption, confirm intended installation
     Client-->>Bearer: Account active, with actual recovery readiness reported
 ```
+
+The browser requests user verification for both assertions. Depending on the
+authenticator, the platform may reuse recent verification, so the number of
+visible prompts can vary. [FIDO authenticator security requirements, §3.4](https://fidoalliance.org/specs/fido-security-requirements/fido-authenticator-security-requirements-v1.5.1-fd-20251016.html)
 
 Wallet balancing and fee proofs are separate from constructor execution and
 the contract's activation proof. The diagram's deployment step does not
@@ -88,7 +98,8 @@ proves target-key possession. The assertion's RP hash, exact origin, challenge,
 UP and UV flags, and complete accepted JSON shape are verified in-circuit. Neither
 hardware attestation nor correctness of the registered `user.id` follows from
 that assertion. The reference client sets the user handle during registration.
-Its later return helps locate the account.
+Its later return helps locate the account. Possession of the handle grants no
+authority to activate the account or use a device.
 
 Network configuration is checked by the client and bound by the circuit.
 The current kernel does not authenticate the chain identity to the contract;
@@ -105,7 +116,7 @@ instance and the actual deployed verifier relations before approving.
 | Credential created | Persist credential ID and public key against this account and policy before the browser's trial assertion. Resume with that credential after interruption. Only an explicit discard of an unapproved candidate permits registration of a replacement. |
 | Activation assertion validated | Sign `I` only after checking the passkey assertion over its activation challenge. The browser registration trial checks profile compatibility on a separate random challenge. |
 | Activation signed or submitted | Persist the exact intent, temporary signature, and validated activation assertion before proving or submitting. If a reply is lost, inspect trusted state before retrying. A still-dormant account can reuse the retained approval to prove again. The reference record stores a transaction ID only when returned and does not store the proof. |
-| Bootstrap consumed | Once trusted state shows `booted` and a cleared commitment, the client retires the record and releases its in-memory reference to `b`. Integrators that store `b` durably must supply the optional `eraseTemporaryKey` callback to delete their copy. Keep the credential metadata, viewing state, and any retained recovery material. Confirm the intended installation before reporting success. A recovery epoch above zero sends the caller to recovery. |
+| Bootstrap consumed | Once trusted state shows `booted` and a cleared commitment, the client marks the record retired in memory and releases its reference to `b`. It awaits the optional `eraseTemporaryKey` callback before persisting retirement. Integrators that store `b` durably must supply that callback. If it fails, the client stops before persisting retirement or confirming installation. Keep the credential metadata, viewing state, and any retained recovery material. Confirm the intended installation before reporting success. A recovery epoch above zero sends the caller to recovery. |
 
 The browser helper checks for a retained credential and reserves a shared
 in-memory record during registration (including the trial assertion) and

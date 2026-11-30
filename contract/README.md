@@ -24,6 +24,8 @@ uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
 The [implementation and validation notes](SIGNED-BOOTSTRAP.md) describe
 the reference flow merged in [#216](https://github.com/midnightntwrk/passport/pull/216).
+Canonical MIP-0013 still specifies fixed-key bootstrap. The Passport merge
+does not upgrade existing deployments.
 
 ## Contract structure and scope
 
