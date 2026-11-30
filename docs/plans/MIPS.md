@@ -92,9 +92,9 @@ cryptographic review, or safety of an existing deployment.
 
 Passport #223 tracks a proposed local amendment for device- and grant-authorised
 payments to a contract selected by the payer. The draft pins MIP-0012, MIP-0013,
-MIP-0030 and MIP-0033 at `6c5d9f0a`. Two-account settlement evidence is due in
+MIP-0030, and MIP-0033 at `6c5d9f0a`. Two-account settlement evidence is due in
 #224, followed by upstream reconciliation in #225.
-[Local amendment](../mps-mip/mips/unshielded-contract-withdrawal-amendment.md) · [Tracking issue](https://github.com/midnightntwrk/passport/issues/222)
+[Local amendment](../mps-mip/mips/unshielded-contract-withdrawal-amendment.md) · [Tracking issue #223](https://github.com/midnightntwrk/passport/issues/223)
 
 ### Temporary Jubjub bootstrap authority
 
