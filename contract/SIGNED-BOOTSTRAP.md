@@ -1,10 +1,11 @@
 # Temporary Jubjub approval for the first passkey
 
-This implements the local [MIP-0013 amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
-for [Passport #213](https://github.com/midnightntwrk/passport/issues/213).
-The amendment is still being reviewed in [#215](https://github.com/midnightntwrk/passport/pull/215).
-Production SDK integration belongs to
-[midnight-passport-sdk #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140).
+Passport adopted the [local MIP-0013 amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
+in [#215](https://github.com/midnightntwrk/passport/pull/215) and merged the
+reference contract, client, and validation evidence in [#216](https://github.com/midnightntwrk/passport/pull/216).
+[Passport #214](https://github.com/midnightntwrk/passport/issues/214) tracks
+upstream standardisation. [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
+tracks production SDK integration.
 
 The constructor needs the temporary public key's commitment, network domain,
 WebAuthn policy, independent viewing key, and birth-recovery configuration.
@@ -85,7 +86,7 @@ The browser adapter persists the created credential before its trial assertion.
 Known credential IDs can be passed through `excludeCredentials`; that safeguard
 only applies to the authenticator holding them. The onboarding record also
 blocks a second registration, including on another authenticator. Explicit
-discard of an unsupported unsigned candidate is separate from automatic retry.
+discard of an unsupported unsigned candidate permits a replacement.
 The full assertion is checked locally before temporary approval is produced.
 After approval, retries must retain the same target and complete signature
 tuple; they do not need the temporary secret. Signing again samples a fresh
@@ -114,13 +115,20 @@ unconfirmed and can be retried. Recovery replacement raises the distinct
 `BootstrapRecoveryReplacedError`; registering restored credential metadata
 does not bypass ordinary checks of current device membership.
 
-Erasure removes the in-memory reference only; the caller must also remove its
-protected durable copy after confirming intended activation or recovery
-consumption. JavaScript does not guarantee zeroisation of prior copies. Loss
-of both temporary key and retained approval requires independently usable
-recovery or abandonment. The reference default discards its birth-recovery
-secret, so it does not establish usable recovery. Keep viewing and recovery
-material independent of the not-yet-created credential.
+Once trusted state shows bootstrap consumption, the client marks the record
+retired in memory and releases its reference to the temporary scalar.
+Integrators that persist the scalar must supply the optional
+`eraseTemporaryKey` callback to delete their protected copy. The client
+awaits that callback before persisting retirement. If it fails, the client
+propagates the error before persisting retirement or confirming installation.
+The retired record retains the credential ID and public key.
+Viewing state and any independently retained recovery material
+remain in their respective stores. Confirmation of the intended installation
+can still be pending at that point. JavaScript cannot guarantee zeroisation
+of prior copies. Loss of both temporary key and retained approval requires
+independently usable recovery or abandonment. The reference default discards
+its birth-recovery secret, so it does not establish usable recovery. Keep
+viewing and recovery material independent of the not-yet-created credential.
 
 ## Security boundaries
 
@@ -150,6 +158,9 @@ material independent of the not-yet-created credential.
 
 ## Reproduction and evidence
 
+The validation evidence includes neither an independent cryptographic review
+nor a formal soundness proof.
+
 Use the pinned dependencies and Compact 0.35.0 / ZKIR 3.1.0-rc.1 toolchain.
 For offline checks, generate runtime outputs with `npm run ci:compile`, then
 run `npm run build` and `npm run test:signed-bootstrap-offline`.
@@ -178,6 +189,8 @@ recording circuit sizes and key identities. `ZKIR_BIN` selects the pinned
 native binary. Shape measurement uses `mock-compile`; it is distinct from
 the real proving and node verification recorded by the conformance runner.
 
-The [evidence directory](evidence/signed-bootstrap/) records the actual run
-and requirement coverage. Successful simulations, proofs, and node transactions
-provide bounded validation, not a formal proof of cryptographic soundness.
+The historical local-node run exercised the deployment checkpoint, activation
+from a retained approval, pending recovery, and veto. Later offline regressions
+exercised lost replies, missing transaction IDs, and confirmation from action
+history after device use. These client tests used simulated account state and
+mocked providers. [Original node receipt](https://github.com/midnightntwrk/passport/blob/b94f77eb3a819364924d59aa28191729d9bb7825/contract/evidence/signed-bootstrap/signed-bootstrap-conformance.json) · [Offline resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts) · [Evidence and limits](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/README.md)

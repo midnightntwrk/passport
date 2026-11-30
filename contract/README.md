@@ -18,12 +18,14 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed bootstrap preparation (issue [#213](https://github.com/midnightntwrk/passport/issues/213)):**
-fresh schema-4 accounts can commit to a temporary Jubjub key before creating
-their first passkey. The resulting address is available for WebAuthn `user.id`;
+**Signed first-passkey bootstrap.** Fresh schema-4 accounts can commit to
+a temporary Jubjub key before creating their first passkey. Registration
+uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
-See [the implementation and validation notes](SIGNED-BOOTSTRAP.md). The local
-MIP amendment remains under review; this does not upgrade existing deployments.
+The [implementation and validation notes](SIGNED-BOOTSTRAP.md) describe
+the reference flow merged in [#216](https://github.com/midnightntwrk/passport/pull/216).
+Canonical MIP-0013 still specifies fixed-key bootstrap. The Passport merge
+does not upgrade existing deployments.
 
 ## Contract structure and scope
 
