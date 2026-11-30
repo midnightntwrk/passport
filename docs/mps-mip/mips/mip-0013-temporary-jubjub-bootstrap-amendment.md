@@ -13,7 +13,7 @@ integration belongs to SDK #140. [Parent #211](https://github.com/midnightntwrk/
 **Design baseline.** The amendment extends §§2–5, §9, R1, and conformance
 test 10 of [canonical MIP-0013 at `eb626647`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0013-account-authorisation.md).
 The companion [MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0030-ecdsa-account-authorisation.md),
-[MIP-0021](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0021-domain-separation.md)
+[MIP-0021](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0021-domain-separation.md),
 and [MIP-0008](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0008-caip-2-network-identifiers.md)
 are pinned to that same revision. The legacy Passport baseline was
 [`449de16d`](https://github.com/midnightntwrk/passport/tree/449de16d33679db8646408d5e4e804591d77228b). The merged
@@ -447,6 +447,8 @@ distinct host, constraint, and ledger checks. PR #216 implemented the
 reviewed design and records the software and local-node validation. Issue
 #214 tracks the canonical §3 amendment, including domain recipes, invariants,
 compatibility, conformance, and subsequent alignment with upstream review.
+If an encoding or state transition changes, update this amendment and its
+conformance vectors before submitting the revised specification upstream.
 [Design review](https://github.com/midnightntwrk/passport/pull/215) · [Implementation review](https://github.com/midnightntwrk/passport/pull/216) · [Upstream handoff](https://github.com/midnightntwrk/passport/issues/214)
 
 [account contract]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/account.compact
