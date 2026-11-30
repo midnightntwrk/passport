@@ -77,9 +77,10 @@ sequenceDiagram
     Client-->>Bearer: Account active, with actual recovery readiness reported
 ```
 
-The browser requests user verification for both assertions. Depending on the
-authenticator, the platform may reuse recent verification, so the number of
-visible prompts can vary. [FIDO authenticator security requirements, §3.4](https://fidoalliance.org/specs/fido-security-requirements/fido-authenticator-security-requirements-v1.5.1-fd-20251016.html)
+The reference client requires user verification for both assertions. FIDO permits an
+authenticator to reuse a successful verification for the same relying party
+within its cache time limits. A fresh verification prompt can therefore be
+unnecessary for the second assertion. Cached user presence is single-use. [FIDO authenticator security requirements, requirement 3.4](https://fidoalliance.org/specs/fido-security-requirements/fido-authenticator-security-requirements-v1.5.1-fd-20251016.html#R3_4)
 
 Wallet balancing and fee proofs are separate from constructor execution and
 the contract's activation proof. The diagram's deployment step does not
@@ -163,4 +164,4 @@ recovery, and veto. Additional recovery orderings ran in the simulator.
 Later offline client tests used mocked submission replies and state providers
 to exercise lost transaction IDs and confirmation from action history after
 the account had advanced. The browser transport was also mocked.
-[Original node receipt](https://github.com/midnightntwrk/passport/blob/b94f77eb3a819364924d59aa28191729d9bb7825/contract/evidence/signed-bootstrap/signed-bootstrap-conformance.json) · [Offline resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts) · [B01–B13 evidence](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/README.md)
+[Original node receipt](https://github.com/midnightntwrk/passport/blob/b94f77eb3a819364924d59aa28191729d9bb7825/contract/evidence/signed-bootstrap/signed-bootstrap-conformance.json) · [Offline resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts) · [B01–B13 evidence](../../contract/evidence/signed-bootstrap/README.md)

@@ -101,7 +101,7 @@ The [flow](../protocol-flows/02-temporary-jubjub-bootstrap.md)
 uses the deployed address to register the first passkey. The evidence map
 records the software-authenticator node run, circuit measurements, and coverage
 limits. The later lost-receipt and history-confirmation paths have offline
-client coverage only. [Evidence map](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/evidence/signed-bootstrap/README.md) · [Resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts)
+client coverage only. [Evidence map](../../contract/evidence/signed-bootstrap/README.md) · [Resume tests](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-resume.ts)
 
 [#214](https://github.com/midnightntwrk/passport/issues/214) tracks the upstream amendment
 and [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140) tracks product integration.
