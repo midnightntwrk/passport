@@ -155,13 +155,13 @@ function verifyIssuance(grant) {
   assert.equal(scope.caller_count, 2);
   assert(bytes(scope.caller0).compare(bytes(scope.caller1)) < 0);
   const policy = Buffer.concat([
-    padAscii('midnight:grant:auth:policy:v1'), bytes(scope.scope_salt), operation,
+    padAscii('midnight:account:grant:auth:policy:v1', 64), bytes(scope.scope_salt), operation,
     le(scope.caller_count, 1), caller, bytes(scope.caller1),
   ]);
   assert.equal(scope.policy_preimage, hex(policy));
   assert.equal(scope.auth_policy, hex(sha256(policy)));
   const issueScope = Buffer.concat([
-    padAscii('midnight:grant:auth:issue:v1'), deploymentTag, sha256(policy), le(scope.expires_at, 8),
+    padAscii('midnight:account:grant:auth:issue:v1', 64), deploymentTag, sha256(policy), le(scope.expires_at, 8),
   ]);
   assert.equal(scope.scope_preimage, hex(issueScope));
   assert.equal(scope.scope_digest, hex(sha256(issueScope)));

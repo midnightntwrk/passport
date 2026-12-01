@@ -7,24 +7,24 @@ live Passport grant. For example, a name registry can ask the name owner's accou
 (ACC) to authenticate the key that signed a resolver update. The signature covers the name and new
 resolver, and the update and grant nonce advance together.
 
-This text amends §§3–7, 9, 11–14 and Testing of
+This text amends §§3–7, 9–14, and Testing of
 [MIP-0033 at `7145bf20`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/7145bf20f76f11224462ae4d16d6096769370311/mips/mip-0033-scoped-grants.md).
 It builds on the
 [resolver experiment in #218](https://github.com/midnightntwrk/passport/tree/8656d23a22d372400c97649c096fc8b04bc36ce7/experiments/non-payment-grant)
 and the
 [schema-4 reference account at `86e4f675`](https://github.com/midnightntwrk/passport/tree/86e4f675599f5cb5b14c119f7ae54b946e16b0fb/contract).
-The capitalized requirements below describe the proposal.
+The capitalised requirements below describe the proposal.
 [#229](https://github.com/midnightntwrk/passport/issues/229) tracks implementation and conformance
 evidence. [#230](https://github.com/midnightntwrk/passport/issues/230) tracks preparation for upstream
 review.
 
 ## 1. What a successful call establishes
 
-For account A, expected grant ID I, immediate calling contract C, application operation O and argument
+For account A, expected grant ID I, immediate calling contract C, application operation O, and argument
 digest D, a successful call proves that the private key corresponding to I signed this invocation, and
 that A currently permits it for C and O. The application MUST obtain A and the expected identity from
 its own authenticated state or policy. It MUST derive I using MIP-0033 §4.3 from A, the **expected**
-public key, arm, envelope where applicable, normalised origin hash and slot. It MAY retain I from a
+public key, arm, envelope where applicable, normalised origin hash, and slot. It MAY retain I from a
 registration that verified that same derivation. An id supplied solely by the party requesting the
 action proves possession of whichever credential that party chose.
 
@@ -33,10 +33,21 @@ implementations must verify that policy or explicitly trust the owner account to
 matching circuit name alone gives no signature guarantee. The consumer MUST select the entry point for
 the expected arm, construct O and D from the action it will perform, and require that exact call to A in
 the same atomic execution as its state change. Success returns unit. The result concerns this action and
-this key, with no assertion about the human operator or the origin of the current request. An
-authentication-only record is a live grant for MIP-0033 §10 off-chain sign-in. That flow has its own
-message, freshness check and relying party. It neither checks application caller membership nor consumes
-the on-chain action nonce.
+this key, with no assertion about the human operator or the origin of the current request.
+
+**Eligibility for §10 sign-in.** On an account with this extension, the relying party MUST read
+`grants[id]` and `auth_policies[id]` at the same chain state. If the companion exists and its
+`issued_at` equals the grant's `issued_at`, the relying party MUST reject sign-in, even with a valid
+§10 signature and a live grant. A companion from an earlier issuance has no effect on the current
+grant's eligibility. The verifier MUST also confirm that the current record carries a read or spend
+permission recognised for that layout. An all-false record is ineligible even if the companion is
+missing. All base §10 checks still apply to an eligible grant, including equality between the signed
+incarnation and the current `issued_at`.
+
+A relying party MUST recognise the account layout before accepting §10 sign-in. On an extended
+account, only a successful state read can establish the presence or absence of a companion. A
+verifier that cannot establish eligibility MUST refuse sign-in. A verifier that checks only base §10 liveness
+can accept an authentication-only grant on an extended account.
 
 ## 2. Issuing an authentication grant
 
@@ -56,7 +67,7 @@ The application publishes its operation identifier and an unambiguous, domain-se
 encoding.
 
 The authentication-capable ACC MUST seal a 32-byte deployment context N at construction, for either
-bootstrap mode. Derive N from the configured chain ID, genesis hash and fixed checkpoint using the exact
+bootstrap mode. Derive N from the configured chain ID, genesis hash, and fixed checkpoint using the exact
 `D_NET` recipe in
 [the bootstrap amendment §3.1](mip-0013-temporary-jubjub-bootstrap-amendment.md#31-network-context). An
 implementation may reuse an existing sealed field only if it contains that same verified N. The wallet
@@ -72,16 +83,17 @@ other representation. Draw a fresh secret 32-byte scope salt S from a cryptograp
 source for every issue, including reissue (§4.2 of the base MIP).
 
 ```text
-policy       = H(pad32("midnight:grant:auth:policy:v1") || S || O || u8(count) || C0 || C1)
-scope_digest = H(pad32("midnight:grant:auth:issue:v1") || N || policy || u64(expires_at))
+policy       = H(pad64("midnight:account:grant:auth:policy:v1") || S || O || u8(count) || C0 || C1)
+scope_digest = H(pad64("midnight:account:grant:auth:issue:v1") || N || policy || u64(expires_at))
 ```
 
 ### Owner authorisation and state
 
 Add `issue_auth_grant_with_<device_arm>(id, O, count, C0, C1, expires_at, S, …device_auth)`. The
 argument types follow the byte widths above. The grantee and authoriser MUST first derive id from the
-intended key per §4.3 and verify the key per §3.3. The authoriser MUST refuse a grantee key it knows to
-be enrolled as a device of the same account (§3.3). The issuer accepts the opaque id. Issuance alone
+intended key per §4.3 and verify the key per §3.3. For a Jubjub key, apply the subgroup check in
+the first verification step of this amendment’s §3. The authoriser MUST refuse a grantee key it knows
+to be enrolled as a device of the same account (§3.3). The issuer accepts the opaque id. Issuance alone
 establishes neither the scheme nor possession of a valid key. The use circuit enforces both.
 
 The issuing circuit derives the policy and scope digest from the arguments it will record. Run the ordinary device issuance seam for
@@ -136,8 +148,10 @@ nonempty subset of the requested audience, and approved expiry MUST be at most t
 0 is treated as infinity. The on-chain expiry MUST exactly equal the approved expiry. Open the on-chain
 companion policy with the returned audience, operation and salt. Check that the base record has the
 authentication-only field values in §2 and that its epoch and generation are current. Apply the base
-MIP's mismatch handling. Silent reconnect (§9.8) may rediscover an already-approved live grant. Issuing,
-replacing or broadening an authentication permission always requires owner consent.
+MIP's mismatch handling. The owner's sign-in to the authoriser (§9.4 step 6) still precedes consent.
+Silent reconnect (§9.8) may rediscover the approved live authentication grant. Rediscovery cannot
+establish a §10 session or return a view seal for that element. Issuing, replacing, or broadening an
+authentication permission always requires owner consent.
 
 For example, the resolver vector uses the following request element. The approved response encodes the
 three approved bounds as its per-record scope object.
@@ -182,8 +196,12 @@ and signature. Private inputs for Jubjub include R, s and grind_nonce. For k256 
 
 1. Require normal activated-account grant use. Read A from `kernel.self()`. Require `kernel.caller()` to
    contain a contract address and take C directly from it. Direct and user-address calls abort. Verify
-   key admissibility per MIP-0033 §3.3. The k256 verifier MUST derive id with envelope fixed to 0. The
-   Jubjub verifier uses the arm-specific identity tag and no envelope byte. Derive id with §4.3 and
+   key admissibility per MIP-0033 §3.3. This profile tightens the Jubjub rule for both the public
+   key `pk` and the signature announcement `R`. For each point P, the verifier MUST enforce canonical
+   on-curve coordinates, P distinct from the identity, and membership in the subgroup of prime order
+   `r_J` (equivalently, `[r_J]P` is the identity). Checking only `[8]P` against the identity is
+   insufficient. The k256 verifier MUST derive id with envelope fixed to 0. The Jubjub verifier
+   uses the arm-specific identity tag and no envelope byte. Derive id with §4.3 and
    require exact equality with `expected_id`. Check membership before either map lookup.
 2. Require the base record to be active in the current device epoch and grant generation, the companion
    issuance equal to `g.issued_at`, and all spend/read flags false. At nonzero expiry require
@@ -274,7 +292,7 @@ require the checks below.
 ## 5. Compatibility and conformance for #229
 
 Introduce the companion map and sealed context on a fresh reference deployment. Existing grant IDs,
-spending challenges, issue/revoke entry points and stored spend scopes retain their encodings. A missing
+spending challenges, issue/revoke entry points, and stored spend scopes retain their encodings. A missing
 companion record always denies authentication. Do not infer this capability from schema 4 or the
 [schema 5 proposed for unshielded transfers](https://github.com/midnightntwrk/passport/pull/226). Assign
 the combined deployment's schema identifier against the then-current layout in #229 and advertise the
@@ -300,5 +318,6 @@ Apply these changes to the base MIP's combined conformance profile.
 | Consumer and credential | For each supported grantee profile, issue a grant, execute a resolver change and trace the nonce and round. With a second *live* grant to a different key, swap expected id, key, arm, origin, slot or target ACC. Try a valid signature from the other key. Each substitution fails. Exercise malformed keys/announcements including small- and mixed-order Jubjub, invalid signature scalars, and both valid k1 S forms. Request k1 envelope 1 and verify the authoriser refuses. Issue an opaque envelope-1 id directly and confirm the k256 authentication verifier rejects it. |
 | Caller and payload | Exercise one- and two-member audiences, both immediate callers and both relay directions. Refuse direct/user calls, an unlisted child of a listed parent, a signature for the other listed address, changed operation/name/resolver and a substituted policy opening. Reject empty, duplicate or unsorted audiences and a nonzero padded caller. |
 | Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry, slot revoke, revoke-all, recovery epoch change and reissue with nonce reset. Old signatures and old companion entries must fail under the new issuance. Test counter exhaustion and differing N. |
+| Off-chain sign-in | Present an otherwise valid §10 message for a live authentication-only grant and require refusal. Revoke it and issue an ordinary grant with the same id. With the old companion retained, a fresh §10 message for the new issuance must pass, and the old incarnation must fail. Repeat with the stale companion removed. Refuse an all-false grant with a missing companion. Refuse sign-in if the verifier cannot read the companion state or recognise the layout. |
 | Atomicity and authority | Force the registry action to fail after a valid ACC check. Compare pre/post registry state, grant nonce, round and custody state on failure. On success verify the one application update plus the two specified ACC increments. Refuse authentication on a spending or read-only grant, and refuse withdrawal with an authentication grant. Revoke the authentication grant and successfully issue an ordinary grant at the same id. Authentication must then fail with either an old or a fresh signature. |
 | Disclosure and deployment | Inspect call transcripts and issued records for the stated public fields. Report enforcing layers for each case, installed verifier roster, circuit sizes and reproducible test commands. Record which paths settle on a node and which run only in the simulator, prover or in-memory ledger. |
