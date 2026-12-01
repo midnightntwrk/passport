@@ -14,7 +14,7 @@ settlement evidence belong to #224. Reconciliation and upstream submission belon
 
 | Canonical text | Proposed change |
 |---|---|
-| [MIP-0012 §5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#5-unshielded-custody) | Replace the final user-only restriction with the optional contract-recipient operation in §1 below. |
+| [MIP-0012 §5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#5-unshielded-custody) | Require positive deposits and add the optional contract-recipient operation in §1 below. |
 | [MIP-0013 §§4–5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0013-account-authorisation.md#4-seam-instantiation) | Add a device gate and its operation-specific signing bytes (§2). |
 | [MIP-0030 §§2–3](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0030-ecdsa-account-authorisation.md#2-reference-signing-bytes) | Apply the K256 and P256 profiles to the new operation (§2). |
 | [MIP-0033 §§4–6, 9, 11, 14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md) | Add an explicit permission, scope encoding, grant twin, and feature string (§3). |
@@ -49,9 +49,12 @@ deposit_unshielded(color: Bytes<32>, amount: Uint<128>): []
    mirror, require at least `amount`, debit exactly that amount, and send the same value with
    `sendUnshielded(color, amount, left<ContractAddress, UserAddress>(recipient))`. A successful
    release advances the payer's `round` once through its authorisation gate.
-3. At that exact address, `deposit_unshielded(color, amount)` MUST call `receiveUnshielded` with
-   those values, credit its mirror once (initial value zero for an absent color), and increment
-   its own `round` once. Arithmetic MUST reject overflow. Receipt is permissionless, including
+3. The receiving account's `deposit_unshielded(color, amount)` MUST independently require
+   `amount > 0` before calling `receiveUnshielded`, inserting or updating a mirror entry, or
+   advancing `round`. This applies to direct deposits as well as composed payments. For a
+   funded positive deposit, receive that color and amount, credit the mirror exactly once
+   (initial value zero for an absent color), and increment the receiving account's `round`
+   once. Arithmetic MUST reject overflow. Receipt is permissionless, including
    into an account without an active device. It consumes no payee signature, device entry,
    grant, or authorisation nonce. After settlement the payee may spend its credited balance
    under its own authority.
@@ -70,9 +73,20 @@ bound on actual contract holdings. Unmirrored funds cannot cover a mirror shortf
 existing user-address route keeps its ABI, user-address send, domain, and settlement rules.
 Shielded coin selection, inbox entries, and viewing keys play no role in this operation.
 
+**Deposit compatibility and contention.** Schema 5 adds the positive-amount guard to the existing
+deposit ABI. The pinned schema-4 circuit has no such guard. Installing a new payer does not
+upgrade an older payee. Retain the round increment for a funded deposit to preserve MIP-0012
+§4 and §7 (INV-7). A positive permissionless receipt can still contend with another call that
+reads the same state, and each newly funded color can still add a mirror entry. This trade-off
+keeps receipt permissionless. The signed payment counters are `auth_nonce` and the grant nonce.
+A deposit advances neither. If a pending transaction becomes stale, refresh the ledger state
+and rebuild it. Recheck the signed inputs before reusing an authorisation.
+[Pinned deposit circuit](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L1056-L1062) ·
+[MIP-0012 invariants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#7-invariants)
+
 **Evidence boundary.** P6 settled 100 mint-funded test tokens on node 2.1.0. The payer went from
 1,000 to 900 and the Till received 100. Its constructor fixed both the Till handle and
-destination address. It used an aggregate mirror and `take_unshielded`. Step 2 must demonstrate
+destination address. It used an aggregate mirror and `take_unshielded`. Implementation issue #224 must demonstrate
 per-payment recipient selection, reference account authorisation, and `deposit_unshielded` on the
 reference stack.
 [P6 payer](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/contracts/payer.compact) ·
@@ -81,8 +95,9 @@ reference stack.
 ## 2. What the signer authorises (MIP-0013 and MIP-0030)
 
 Let `H` be SHA-256, `||` raw concatenation, and `pad(w,t)` the exact ASCII tag followed by NUL
-bytes to width `w`. Reject overlength tags. For payment operations, `D = H(pad(64, tag))`. The
-shortened grant mnemonic below is literal. Never construct the tag by truncating an export name.
+bytes to width `w`. Reject overlength tags. For every payment and `issue_grant_v3` challenge,
+`D = H(pad(64, tag))`. The identity and scope recipes in §3 specify their own 32-byte tag pads.
+The shortened grant mnemonic below is literal. Never construct the tag by truncating an export name.
 
 | Arm | Device tag | Bytes | Grant tag | Bytes |
 |---|---|---:|---|---:|
@@ -91,9 +106,11 @@ shortened grant mnemonic below is literal. Never construct the tag by truncating
 | P256 | `midnight:account:auth:r1:v1:withdraw_unshielded_to_contract` | 59 | `midnight:account:grant:auth:r1:v1:withdraw_unshielded_ct` | 56 |
 
 `A` is the payer's `kernel.self().bytes`. `P` is the signing public key. `R` is the Jubjub
-Schnorr commitment. Encode each point as canonical `x_LE32 || y_LE32`. Encode addresses and
-colors as their raw 32 bytes, and unsigned integers little-endian at the indicated byte width.
-There are no type tags, lengths, text encodings, or alignment gaps. The contract type is bound by
+Schnorr commitment. Compact's `Uint<N>` counts **bits**. In every formula, `LEn(v)` encodes an
+unsigned integer in exactly **n bytes**, least significant byte first. Thus `LE1`, `LE8`, and
+`LE16` encode `Uint<8>`, `Uint<64>`, and `Uint<128>`, respectively. For example, `LE1(3)`
+is hex `03`. Encode each point as `LE32(x) || LE32(y)` using canonical coordinates, and copy
+each address or color as its raw 32 bytes. There are no type tags, lengths, or alignment gaps. The contract type is bound by
 the operation domain. The operation bytes in all six cases are exactly
 
 ```text
@@ -170,23 +187,29 @@ of the payment destination and is still enforced against `kernel.caller()`.
 
 **Grant identity.** At issue the authoriser derives the map key from the *grantee*. At spend
 the payer circuit repeats the derivation, checks membership, and then reads the record. Let
-`G` be the grantee public key encoded as `x_LE32 || y_LE32`. Use the canonical ASCII client ID
+`G` be the grantee public key encoded as `LE32(x) || LE32(y)`. Use the canonical ASCII client ID
 from MIP-0033 §4.4. For a browser this is its normalised origin, including the scheme, with
 no path or trailing slash. Append those bytes directly, without padding or a length prefix.
 
 ```text
 origin_hash = H(pad(32, "midnight:account:grant:origin:v1") || ASCII(client_id))
-Jubjub id   = H(pad(32, "midnight:account:grant:id:v1")    || A || G || origin_hash || u8(slot))
-K256 id     = H(pad(32, "midnight:account:grant:id:k1:v1") || A || G || u8(envelope) || origin_hash || u8(slot))
-P256 id     = H(pad(32, "midnight:account:grant:id:r1:v1") || A || G || origin_hash || u8(slot))
+Jubjub id   = H(pad(32, "midnight:account:grant:id:v1")    || A || G || origin_hash || LE1(slot))
+K256 id     = H(pad(32, "midnight:account:grant:id:k1:v1") || A || G || LE1(envelope) || origin_hash || LE1(slot))
+P256 id     = H(pad(32, "midnight:account:grant:id:r1:v1") || A || G || origin_hash || LE1(slot))
 ```
 
 **Record and issuance.** Propose Passport `spec_version = 5` for fresh deployments. It follows
 schema 4 (signed bootstrap) and extends the 196-byte scope layout by inserting the new Boolean
-immediately before `read` (197 bytes total). Grant identity, object, RP, caller, and spent
-commitment recipes use the canonical §4.3–4.5 encodings. Use a fresh salt per issuance. A new
-`issue_grant_v3_with_<arm>` takes the existing issue ABI with the same inserted flag and
-recomputes the following 310-byte preimage. For flags use exactly one byte, 0 or 1. Addresses,
+immediately before `read`. The **stored GrantScope** has five flags (5 bytes), four hashes or
+commitments (128), three 128-bit caps (48), and two 64-bit time fields (16). Those declared widths total **197 bytes**.
+The four 32-byte fields are `object_commit`, `rp_commit`,
+`read_pk_hash`, and `caller_commit`. Grant identity and commitment recipes follow MIP-0033
+§§4.3–4.5. Use a fresh salt per issuance.
+
+The **scope signing preimage** is a separate encoding of 310 bytes. It includes the tag, salt,
+and plaintext openings for the object and RP commitments. The issue circuit derives the stored
+commitments from those same inputs. `issue_grant_v3_with_<arm>` takes the existing issue ABI
+with the new flag inserted before `read`. Encode each flag as one byte (0 or 1). Addresses,
 hashes, and salt are 32 bytes. Here `recipient` denotes the pin bytes, including zero for a
 wildcard.
 
@@ -194,20 +217,37 @@ wildcard.
 scope_digest = H(pad(32, "midnight:account:grant:scope:v3") || scope_salt
     || flag(op_withdraw_unshielded) || flag(op_withdraw_shielded)
     || flag(op_withdraw_shielded_to_contract) || flag(op_withdraw_unshielded_to_contract)
-    || flag(read) || color || u8(recipient_kind) || recipient
+    || flag(read) || color || LE1(recipient_kind) || recipient
     || LE16(max_coin_value) || LE16(per_call_cap) || LE16(cap) || LE8(expires_at)
     || rp_id_hash || read_pk_hash || LE8(window_len) || LE16(window_cap) || caller_commit)
 ```
 
 Use the canonical device issue challenge with operation values `id || scope_digest` in place of
 `V` in §2, and the device tag `midnight:account:auth:<marker>v1:issue_grant_v3` (marker empty,
-`k1:`, or `r1:`). The issue circuit MUST derive the digest from the same fields it records.
+`k1:`, or `r1:`). With `D` computed from this issuance tag and `n` the payer account's
+pre-increment `auth_nonce`, the full challenge is `H(preimage)`.
+
+| Issuing device | Preimage | Bytes |
+|---|---|---:|
+| Jubjub | `D \|\| A \|\| R \|\| P \|\| id \|\| scope_digest \|\| LE8(n) \|\| LE8(t)` | 272 |
+| K256 or P256 | `D \|\| A \|\| P \|\| id \|\| scope_digest \|\| LE8(n)` | 200 |
+
+The authoriser MUST return `unsupported_scheme` before signing or issuing any withdrawal
+permission to a K256 **grantee** with envelope 1, which is eligible only for read access
+under MIP-0033 §3.2. The envelope byte in the grant ID keeps the two credentials distinct.
+The issue circuit receives only the resulting ID and cannot inspect its envelope. Every
+K256 grant spend MUST therefore enforce envelope 0 even for a directly created record.
+A K256 **issuing device** may still sign under its own enrolled envelope 0 or 1.
+
 Issuance uses existing liveness and replacement rules, records the advanced device nonce as
 `issued_at`, starts the grant nonce and spent total at zero, and counts the new flag as a spend
-under MIP-0033 §5.1. Require a positive cap, `per_call_cap <= cap` and
-`max_coin_value >= per_call_cap`. The reserved window fields must be zero. The shielded
-coin-value bound is checked for consistent scope at issue. An unshielded spend has no input coin
-to select.
+under MIP-0033 §5.1. For any spend grant, require a positive `cap`, `per_call_cap <= cap`,
+and `max_coin_value >= per_call_cap`. The reserved window fields must be zero. When constructing
+an unshielded-only grant, clients SHOULD fill `max_coin_value` from `per_call_cap` so the user
+only chooses the per-call and cumulative limits. Preserve the actual consented value in the
+digest and commitment opening, including larger values permitted by §5.1. An unshielded spend
+checks the opening and both spending caps. Only a shielded spend checks a selected coin's
+value against `max_coin_value`.
 
 **Legacy grants.** Existing deployments continue to use their own schema and verifiers. On
 schema 5 the legacy issue ABI and challenge still take their original fields and scope digest,
@@ -216,8 +256,8 @@ flag as false. A wildcard broadens the choice of recipient within an explicitly 
 operation. A kind-3 pin can restrict a legacy shielded contract payment. Neither grants
 unshielded contract spending. Only a fresh, explicitly consented issuance can enable contract
 payments. A live record must be revoked before same-ID replacement. The new issuance's
-`issued_at` invalidates outstanding spend signatures even if the per-grant nonce restarts. Step
-2 targets redeployment for the layout change. Installing a verifier on a schema-4 account alone
+`issued_at` invalidates outstanding spend signatures even if the per-grant nonce restarts. Issue
+#224 targets redeployment for the layout change. Installing a verifier on a schema-4 account alone
 cannot change its record layout.
 
 **Spend.** Apply the canonical §6.2 gate. Derive the grant ID from the payer, arm, key, envelope
@@ -244,9 +284,12 @@ construction.
 | Device receipt and onward spend | Exercise Jubjub, K256, and P256 and cover NIGHT and a non-native color. Starting with A=100 and B=0 of the chosen color, send 30. Expect 70 and 30 in actual custody and mirrors, other colors untouched, both rounds +1, only A's signing device rolled, and A's nonce +1. B then spends 10 under its own authority, leaving 20. |
 | Delegated receipt | Exercise all three grant arms with the explicit flag. A kind-3 pin to B permits A→B and refuses A→C. A new explicit wildcard permits either contract with a fresh signature. At exact per-call and cumulative limits accept, advance only the selected grant's nonce and spent commitment, and credit B without its signature. |
 | Settlement refusal | Try missing receive, receive-only without funding, wrong payee, different color or amount, and a payee that aborts. Try an absent payer color, insufficient mirror, insufficient actual holdings, and credit overflow. Include zero amount and self destination. No payment half or authorisation write may settle. |
+| Direct deposit | Call the schema-5 payee directly with amount zero for both an absent and an existing color. Require rejection before receipt, no new mirror key, and no change to balance, round, or authorisation counters. A funded positive deposit for an absent color creates one entry and advances only the receiving round among those counters. |
+| Concurrent receipt | Prepare a payment by B, then settle a funded deposit to B. Verify the deposit leaves B's signed counters unchanged. If the prepared transaction conflicts on ledger state, refresh and rebuild it, and verify a single settled payment. |
 | Entry-point selection | Give the wallet an alternative entry point on B that emits the same receive. The wallet must refuse to compose it as a Passport payment. In a separately assembled control, record whether that circuit settles and what happens to B's mirror. The raw-address profile permits the ledger to accept a value-matched receive through this alternative. |
 | Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance and retry an old signature after same-ID reissue. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
 | Grant scope refusal | Try missing flag, wrong kind, wrong contract pin, wrong color, unsatisfied caller pin, bad spent opening, per-call or cumulative cap exceeded by one, widened sum beyond Uint<128>, expiry at the boundary, revoked grant, stale generation, and stale epoch. Each refuses. |
+| Grant issuance bounds and envelope | Request an unshielded withdrawal grant for a K256 envelope-1 grantee. Expect `unsupported_scheme` before issuance. A directly created record for that ID still cannot spend. Check that the unshielded-only client default equals the per-call cap, a bound below it fails issuance, and a mixed grant enforces its coin bound on shielded spends. |
 | Compatibility and issuance | Run existing user withdrawals and shielded user/contract payments with their original signing vectors. Legacy grants with wildcard or contract pin refuse the new operation. Flip just the new flag in a signed issue request, replay a scope:v2 issue signature on the v3 path, and try to add the feature in the consent response. Each refuses. |
 
 For #224, compare all challenge builders and verifiers with the offline vectors, verify the
@@ -254,6 +297,7 @@ installed verifier roster, and record the results by arm and asset alongside bot
 the same settled transaction. Demonstrate rejection of a mismatched deposit on the pinned stack,
 including a composition where one action fails. An open question for #224 is whether the
 pinned stack supports a payer-selected callable handle that the circuit can bind to the signed
-address to enforce the deposit entry point. If #224 proposes this guarantee, update the ABI,
-signing rules, and acceptance cases. Demonstrate on-chain rejection of an alternate entry
-point. If funding or toolchain support prevents a case, identify the missing evidence by case. Review of this draft and those settlement results are separate milestones.
+address to enforce the deposit entry point. On-chain rejection of an otherwise value-matched
+alternate entry point is an acceptance case only for a future ABI that binds the callable
+handle. If #224 introduces that ABI, update its signing rules and report the rejection there.
+If funding or toolchain support prevents a case, identify the missing evidence by case.
