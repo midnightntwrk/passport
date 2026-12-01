@@ -17,7 +17,7 @@ settlement evidence belong to #224. Reconciliation and upstream submission belon
 | [MIP-0012 §5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#5-unshielded-custody) | Require positive deposits and add the optional contract-recipient operation in §1 below. |
 | [MIP-0013 §§4–5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0013-account-authorisation.md#4-seam-instantiation) | Add a device gate and its operation-specific signing bytes (§2). |
 | [MIP-0030 §§2–3](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0030-ecdsa-account-authorisation.md#2-reference-signing-bytes) | Apply the K256 and P256 profiles to the new operation (§2). |
-| [MIP-0033 §§4–6, 9, 11, 14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md) | Add an explicit permission, scope encoding, grant twin, and feature string (§3). |
+| [MIP-0033 §4](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#4-ledger-state-and-grant-identity), [§5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#5-scope-semantics), [§6](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#6-the-grant-seam), [§9](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#9-grantrequest-and-the-redirect-binding), [§11](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#11-ecosystem-carriage), [§14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#14-versioning) | Add an explicit permission, scope encoding, grant twin, and feature string (§3). |
 
 The Passport baseline in #222 is `110cdc9620641f7080156ae668a21ab41dec8bca`. It supplies the
 user-address withdrawal ABIs, permissionless deposit, and schema-4 account that this draft
@@ -40,11 +40,12 @@ withdraw_unshielded_to_contract_with_grant_<arm>(
 deposit_unshielded(color: Bytes<32>, amount: Uint<128>): []
 ```
 
-1. The payer chooses a receiving account on the selected network for each payment. The wallet
-   resolves its contract address and checks the deployed payee's `spec_version` and deposit ABI.
+1. For a device payment, the payer chooses the receiving account. For a grant payment, the grantee
+   chooses a destination within the issued scope and signs for that address. The submitting wallet
+   resolves the selected address and checks the deployed payee's `spec_version` and deposit ABI.
    A schema-5 payer MAY pay a recognised schema-4 Passport payee using its existing deposit
-   circuit. The wallet presents the payer, recipient, unshielded color, and amount for approval. NIGHT uses 32 zero bytes. Any other
-   unshielded color follows the same path. The payer circuit MUST require a positive amount and
+   circuit. The wallet presents the payer, recipient, unshielded color, and amount for approval.
+   NIGHT uses 32 zero bytes. Any other unshielded color follows the same path. The payer circuit MUST require a positive amount and
    a recipient distinct from itself in this inter-account profile.
 2. The payer circuit MUST verify §2 or §3 against the actual call. It MUST find the color in its
    mirror, require at least `amount`, debit exactly that amount, and send the same value with
@@ -61,11 +62,14 @@ deposit_unshielded(color: Bytes<32>, amount: Uint<128>): []
    under its own authority.
 4. The wallet MUST compose the payer's authorised withdrawal and the signed recipient's
    `deposit_unshielded(color, amount)` as two separate root calls in one atomic execution unit.
-   It MUST check the selected deposit entry point and its arguments. This design assumes the
+   A conforming wallet MUST check the selected deposit entry point and its arguments. On the
+   grant route the grantee controls transaction construction. Its local check is advisory from
+   the grant issuer's perspective because the grantee can omit it. The grant circuit enforces the
+   signed immediate address, any issued address pin, and the spending bounds. The signature
+   contains no receiving entry point or ultimate beneficiary. This design assumes the
    ledger can balance the first root's output against a receive in the second root at the
    signed address for the same color and amount, independently of the receiving circuit's
-   name. #224 must establish that assumption on the pinned stack. The payer signs a raw
-   address, which carries no entry-point commitment. An unmatched output, failed receive,
+   name. #224 must establish that assumption on the pinned stack. An unmatched output, failed receive,
    balance error, or failed authorisation MUST prevent settlement of both calls, including
    their mirrors, rounds, and authorisation state.
 
@@ -78,11 +82,18 @@ Shielded coin selection, inbox entries, and viewing keys play no role in this op
 deposit ABI. For a schema-4 payee, the schema-5 payer enforces a positive amount on its
 own withdrawal, and the legacy deposit receives and credits that amount. Direct calls to the
 schema-4 payee retain its original zero-deposit behaviour. Both schemas advance the round on
-a funded deposit, as required by MIP-0012 §4 and §7 (INV-7). A positive permissionless receipt can still contend with another call that
-reads the same state, and each newly funded color can still add a mirror entry. This trade-off
-keeps receipt permissionless. The signed payment counters are `auth_nonce` and the grant nonce.
-A deposit advances neither. If a pending transaction becomes stale, refresh the ledger state
-and rebuild it. Recheck the signed inputs before reusing an authorisation.
+a funded deposit, as required by MIP-0012 §4 and §7 (INV-7). Each newly funded color can add a
+mirror entry. All receipts also write the payee's shared `round`, including receipts of
+different colors. Transactions prepared against the same round can therefore contend on inbound
+and outbound payments. The signed payment counters are `auth_nonce` and the grant nonce. A
+deposit advances neither.
+
+**Liveness.** This profile gives no finite bound in blocks or retries under sustained conflicting
+writes. A stale attempt must leave no partial payment. Before retrying, resolve the previous
+submission's settlement status, refresh the relevant state, and check the signed inputs. Once
+conflicting writes cease, a still-valid payment rebuilt against the settled state should be able
+to settle under normal inclusion conditions. #224 must measure the pinned stack's behaviour.
+Binding a callable handle would leave this shared write in place.
 [Pinned deposit circuit](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L1056-L1062) ·
 [MIP-0012 invariants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#7-invariants)
 
@@ -167,8 +178,13 @@ destination. Each row gives its exact preimage and expected digest. Inputs use p
 The Jubjub and K256 grant-spend rows are standalone challenge fixtures with supplied record
 values. Only the P256 grantee has corresponding scope and issuance inputs in this file.
 
-The Schnorr rows specify their nonce scalar. To reproduce each of the eight ECDSA signatures,
-use the fixture secret scalar 1 and RFC 6979 with HMAC-SHA-256 and no extra entropy. Supply
+The six public test scalars in `common.test_secret_scalars_hex_be` are 32-byte big-endian hex.
+Select the device scalar for payment by device or grant issuance, and the grantee scalar for
+payment by grant, on the row's signing arm. Each public key is the selected scalar times that
+arm's generator. For Jubjub, `G = ecMulGenerator(1)` in the pinned Compact runtime.
+`common.jubjub_generator_xy_le` gives its exact `LE32(x) || LE32(y)` coordinates. Each Schnorr
+row separately specifies its nonce scalar. To reproduce each of the eight ECDSA signatures,
+use the selected scalar and RFC 6979 with HMAC-SHA-256 and no extra entropy. Supply
 the 32-byte `verification_digest` as the already-hashed message. Normalise the signature
 scalar to `min(s, curve_order - s)` and encode `r_BE32 || s_BE32`. This deterministic
 recipe is for reproducing the fixtures. The P256 rows give the exact signed JSON and
@@ -184,19 +200,27 @@ required or implied. Carry the feature and bounds in the existing GrantRequest v
 payer schema and installed arm that can execute it. The coarse OWS `midnight:unshielded`
 connection scope cannot confer it. An unsupported peer rejects the requested feature. Consent
 MUST name contract payments and show the color, recipient restriction, caps, expiry, and any
-caller restriction. The response may narrow a request under §9 but cannot add this permission.
+caller restriction. The authoriser MUST default to a kind-3 pin to the intended Passport payee. A wildcard
+requires a separate, explicit choice by the issuer. Its consent text MUST explain the spending
+authority in ordinary terms. For example, “The grantee can spend up to this limit on any
+contract, including one it controls. It can move the funds on to its own user address.” Show
+the actual color and limits alongside that choice. The response may narrow a request under
+§9 but cannot add this permission.
 
 **Recipient pin.** Wire `bounds.recipient = {"kind":"contract","value":"<64 hex>"}` encodes kind
 3 and the actual contract-address bytes. At use require kind 3 and equality to the signed
 recipient, or kind 0 (wildcard, canonical zero pin bytes) and a signed contract address chosen
-for this call. A user or Zswap pin cannot admit this operation, even with equal bytes. A
-recipient kind incompatible with every requested operation is invalid at issue. Each twin
+for this call. A user or Zswap pin cannot admit this operation, even with equal bytes. A contract pin binds
+only the first receiving address. The payee can spend or forward funds after receipt. For a
+wildcard, assume the grantee can direct the entire permitted amount to itself, subject to the
+color, per-call and cumulative caps, expiry, and caller restriction. A recipient kind
+incompatible with every requested operation is invalid at issue. Each twin
 enforces its own kind at use in a mixed grant. The optional immediate-caller pin is independent
 of the payment destination and is still enforced against `kernel.caller()`.
 
 **Grant identity.** At issue the authoriser derives the map key from the *grantee*. At spend
 the payer circuit repeats the derivation, checks membership, and then reads the record. Let
-`G` be the grantee public key encoded as `LE32(x) || LE32(y)`. Use the canonical ASCII client ID
+`Q` be the grantee public key encoded as `LE32(x) || LE32(y)`. Use the canonical ASCII client ID
 from MIP-0033 §4.4. For a browser this is its normalised origin, including the scheme, with
 no path or trailing slash. Append those bytes directly, without padding or a length prefix.
 
@@ -211,9 +235,9 @@ length. Both P256 fixture origins satisfy the reference profile.
 
 ```text
 origin_hash = H(pad(32, "midnight:account:grant:origin:v1") || ASCII(client_id))
-Jubjub id   = H(pad(32, "midnight:account:grant:id:v1")    || A || G || origin_hash || LE1(slot))
-K256 id     = H(pad(32, "midnight:account:grant:id:k1:v1") || A || G || LE1(envelope) || origin_hash || LE1(slot))
-P256 id     = H(pad(32, "midnight:account:grant:id:r1:v1") || A || G || origin_hash || LE1(slot))
+Jubjub id   = H(pad(32, "midnight:account:grant:id:v1")    || A || Q || origin_hash || LE1(slot))
+K256 id     = H(pad(32, "midnight:account:grant:id:k1:v1") || A || Q || LE1(envelope) || origin_hash || LE1(slot))
+P256 id     = H(pad(32, "midnight:account:grant:id:r1:v1") || A || Q || origin_hash || LE1(slot))
 ```
 
 **Record and issuance.** Propose Passport `spec_version = 5` for fresh deployments. It follows
@@ -306,8 +330,11 @@ construction.
 | Settlement refusal | Try missing receive, receive-only without funding, wrong payee, different color or amount, and a payee that aborts. Try an absent payer color, insufficient mirror, insufficient actual holdings, and credit overflow. Include zero amount and self destination. No payment half or authorisation write may settle. |
 | Direct deposit | Call the schema-5 payee directly with amount zero for both an absent and an existing color. Require rejection before receipt, no new mirror key, and no change to balance, round, or authorisation counters. A funded positive deposit for an absent color creates one entry and advances only the receiving round among those counters. |
 | Legacy payee | Compose a positive payment from a schema-5 payer to a deployed schema-4 payee. Verify the wallet recognises version 4, selects its deposit ABI, and records the settled credit and round increment. A zero payment must fail at the payer. The direct zero-deposit refusal above applies to schema 5. |
-| Concurrent receipt | Prepare a payment by B, then settle a funded deposit to B. Verify the deposit leaves B's signed counters unchanged. If the prepared transaction conflicts on ledger state, refresh and rebuild it, and verify a single settled payment. |
-| Entry-point selection | Give the wallet an alternative entry point on B that emits the same receive. The wallet must refuse to compose it as a Passport payment. In a separate two-root control, substitute that circuit while holding B, color, and amount fixed. Record whether the node accepts it and whether B's mirror is credited. This tests §1.4's matching assumption. |
+| Concurrent payers | Prepare A→B and C→B from the same B state and submit for the same block. Cover same-color and different-color receipts. Record the actual ordering and which attempts settle or become stale. Rebuild outstanding payments after contention ceases. Verify one debit per payer, both credits exactly once, and B's round +2 after both settle. |
+| Deposit ordered first | Test a pending inbound payment and a pending outbound payment in separate cases. In each, order one funded receipt at B ahead of the prepared payment. Record round and balance reads, settlement or refusal, and retries. Once the competing receipt has settled, verify recovery to one payment with no duplicate debit or credit. A refused attempt consumes no authorisation counter. |
+| Entry-point selection | A conforming wallet refuses to compose an alternative receive circuit on B. For #224, record the separate ledger result with the same signed B, color, and amount on device and grant routes. On the grant route omit the wallet check in the control. Check actual balances and B's mirror independently. A changed immediate address must fail verification against the original signature or any applicable grant pin. |
+| Wildcard consent | Confirm the default shows the intended pinned address. Switching to any contract requires explicit consent showing the self-payment consequence and limits. Verify an unrestricted-recipient grant permits a grantee-controlled payee within those limits, and a pin to B refuses that other payee. |
+| Signing key selection | Reproduce every positive signature. Keep the signed digest and signature fixed and verify with the generator and the other role's key on the same arm. Both must fail. For a grant spend, also substitute the device key when deriving the grant ID or hashing the signing key and require disagreement with the published ID or challenge. |
 | Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance. Reissue the same ID from a different device with the same local use counter as the original issuer. Verify that the new record takes the later account nonce and refuses an old signature even at the same grant nonce. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
 | Grant scope refusal | Try missing flag, wrong kind, wrong contract pin, wrong color, unsatisfied caller pin, bad spent opening, per-call or cumulative cap exceeded by one, widened sum beyond Uint<128>, expiry at the boundary, revoked grant, stale generation, and stale epoch. Each refuses. |
 | Grant issuance bounds and envelope | Request an unshielded withdrawal grant for a K256 envelope-1 grantee. Expect `unsupported_scheme` before issuance. A directly created record for that ID still cannot spend. Check that the unshielded-only client default equals the per-call cap, a bound below it fails issuance, and a mixed grant enforces its coin bound on shielded spends. |
@@ -321,8 +348,9 @@ missing or mismatched receive and alternate-entry-point controls above. Record t
 observed result of each control. If the stack cannot settle this composition or the observed
 matching rules differ, revise §1.4 before claiming implementation conformance.
 
-An open question for #224 is whether the pinned stack supports a payer-selected callable handle that the circuit can bind to the signed
-address to enforce the deposit entry point. On-chain rejection of an otherwise value-matched
+#224 must determine whether the pinned stack supports a callable handle that the circuit can
+bind to the signed address to enforce the deposit entry point. Even a verified call to that
+entry point would leave the payee in control of onward spending. On-chain rejection of an otherwise value-matched
 alternate entry point is an acceptance case only for a future ABI that binds the callable
 handle. If #224 introduces that ABI, update its signing rules and report the rejection there.
 If funding or toolchain support prevents a case, identify the missing evidence by case.
