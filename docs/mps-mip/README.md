@@ -14,6 +14,7 @@ historical copies; it does not maintain a second lifecycle register.
 | [Non-native signature cost MPS](mps/mps-xxxx-non-native-signature-cost.md) | Local draft; in-circuit proving cost of non-native signatures, measured for `k1`/`r1` in Passport #217. Not yet submitted upstream. |
 | [Native asset custody MIP](mips/mip-xxxx-native-asset-custody.md) | Historical copy; upstream MIP-0012. |
 | [Account authorisation](mips/mip-xxxx-account-authorisation.md) | Canonical pointer; upstream MIP-0013. |
+| [Unshielded contract withdrawal amendment](mips/unshielded-contract-withdrawal-amendment.md) | Proposed MIP-0012, MIP-0013, MIP-0030, and MIP-0033 changes for account-to-contract payments. [Passport #223](https://github.com/midnightntwrk/passport/issues/223) tracks local review. |
 | [Temporary Jubjub bootstrap amendment](mips/mip-0013-temporary-jubjub-bootstrap-amendment.md) | Local design and reference implementation merged in Passport #215 and #216. [#214](https://github.com/midnightntwrk/passport/issues/214) tracks the upstream amendment. |
 | [Account recovery](mips/mip-xxxx-account-recovery.md) | Canonical pointer; upstream MIP-0022. |
 | [Signature schemes](mips/mip-xxxx-signature-schemes.md) | Canonical pointer; upstream MIP-0030 supersedes the former general registry draft. |
