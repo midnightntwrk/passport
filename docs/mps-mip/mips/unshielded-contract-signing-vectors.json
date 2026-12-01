@@ -14,7 +14,14 @@
     "grantee_rp_id": "payee.example",
     "origin_hash": "3cfa9859c4ef1de5abe763aff3247c26d7f95d72e38691156040af70d5318369",
     "slot": 0,
-    "test_secret_scalar": 1
+    "test_secret_scalar": 1,
+    "ecdsa_fixture_signing": {
+      "nonce": "RFC 6979 with HMAC-SHA-256",
+      "message_hash": "verification_digest",
+      "extra_entropy": false,
+      "low_s": true,
+      "signature_encoding": "r_BE32 || s_BE32"
+    }
   },
   "scope": {
     "description": "P256 contract-only scope, pinned payee, no caller restriction",
@@ -95,7 +102,8 @@
       "grind_nonce": 24,
       "s_le": "8b68fd7766d15ad25ad5161b643720bd6062903e33526723bcc9c59abbc46301",
       "preimage": "fbb8120cdef93f435bc2086250f3a999cf9355eac631ecbfa762a1ce2b0025611111111111111111111111111111111111111111111111111111111111111111cdbb89b6fc75eebe5569c5469e875722b2e5cbd519a069c82c269176c6c3d813c5295dd1cb37a4ae58005ac7019c958df01d0e5256e17e81ba9d94a2db339c47e56fd518a3fe2d515f37be7f655c3104eef572b1e37ed35ea31c123a67c4a53ecb550cd538ea0cc1138480408e6eaab9b36c613f0dd3f7784fdb6eea837b13571428b0113ef8bf4b9c975e0bf964ffe9f5c359b7b5c97a3a9b7dfdf618baa7010700000000000000333333333333333333333333333333333333333333333333333333333333333302010000000000000000000000000000666666666666666666666666666666666666666666666666666666666666666602000000000000001800000000000000",
-      "challenge": "8868fd7766d15ad25ad5161b643720bd6062903e33526723bcc9c59abbc46301"
+      "challenge": "8868fd7766d15ad25ad5161b643720bd6062903e33526723bcc9c59abbc46301",
+      "fixture_kind": "standalone grant-spend challenge with supplied record values"
     },
     {
       "route": "grant",
@@ -113,7 +121,8 @@
           "verification_digest": "14d4e3f96a44c115fe713fc96b606f476c6b4aa57be22ad51583872275ac0183",
           "signature_rs_be": "ba2d67cc9fd555bf97c5a72d315ed5be9ea2d3e4598b282908868ecc46e0c47c2771a5067634ec68b5a71d2e0133543907de4a2a668f91908b36c4555bd09917"
         }
-      ]
+      ],
+      "fixture_kind": "standalone grant-spend challenge with supplied record values"
     },
     {
       "route": "grant",

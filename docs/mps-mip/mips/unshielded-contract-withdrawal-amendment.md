@@ -41,15 +41,16 @@ deposit_unshielded(color: Bytes<32>, amount: Uint<128>): []
 ```
 
 1. The payer chooses a receiving account on the selected network for each payment. The wallet
-   resolves its contract address, checks support for the deposit ABI, and presents the payer,
-   recipient, unshielded color, and amount for approval. NIGHT uses 32 zero bytes. Any other
+   resolves its contract address and checks the deployed payee's `spec_version` and deposit ABI.
+   A schema-5 payer MAY pay a recognised schema-4 Passport payee using its existing deposit
+   circuit. The wallet presents the payer, recipient, unshielded color, and amount for approval. NIGHT uses 32 zero bytes. Any other
    unshielded color follows the same path. The payer circuit MUST require a positive amount and
    a recipient distinct from itself in this inter-account profile.
 2. The payer circuit MUST verify §2 or §3 against the actual call. It MUST find the color in its
    mirror, require at least `amount`, debit exactly that amount, and send the same value with
    `sendUnshielded(color, amount, left<ContractAddress, UserAddress>(recipient))`. A successful
    release advances the payer's `round` once through its authorisation gate.
-3. The receiving account's `deposit_unshielded(color, amount)` MUST independently require
+3. A schema-5 receiving account's `deposit_unshielded(color, amount)` MUST independently require
    `amount > 0` before calling `receiveUnshielded`, inserting or updating a mirror entry, or
    advancing `round`. This applies to direct deposits as well as composed payments. For a
    funded positive deposit, receive that color and amount, credit the mirror exactly once
@@ -58,15 +59,15 @@ deposit_unshielded(color: Bytes<32>, amount: Uint<128>): []
    into an account without an active device. It consumes no payee signature, device entry,
    grant, or authorisation nonce. After settlement the payee may spend its credited balance
    under its own authority.
-4. The wallet MUST compose the authorised withdrawal and the signed recipient's
-   `deposit_unshielded(color, amount)` in one atomic execution unit. The ledger balances the
-   contract-addressed output against a matching receive at that address for that color and
-   amount. Any circuit at that address can emit the receive. The raw-address withdrawal ABI
-   therefore gives the payer no on-chain guarantee about which entry point runs or whether a
-   different entry point credits the payee's mirror. The wallet MUST check the deposit entry
-   point and its arguments when composing the payment. In this two-call transaction, an
-   unmatched output, failed receive, balance error, or failed authorisation MUST roll back
-   both calls, including their mirrors, rounds, and authorisation state.
+4. The wallet MUST compose the payer's authorised withdrawal and the signed recipient's
+   `deposit_unshielded(color, amount)` as two separate root calls in one atomic execution unit.
+   It MUST check the selected deposit entry point and its arguments. This design assumes the
+   ledger can balance the first root's output against a receive in the second root at the
+   signed address for the same color and amount, independently of the receiving circuit's
+   name. #224 must establish that assumption on the pinned stack. The payer signs a raw
+   address, which carries no entry-point commitment. An unmatched output, failed receive,
+   balance error, or failed authorisation MUST prevent settlement of both calls, including
+   their mirrors, rounds, and authorisation state.
 
 The payer, recipient, color, and amount are public transfer data. The mirror is still a lower
 bound on actual contract holdings. Unmirrored funds cannot cover a mirror shortfall. The
@@ -74,9 +75,10 @@ existing user-address route keeps its ABI, user-address send, domain, and settle
 Shielded coin selection, inbox entries, and viewing keys play no role in this operation.
 
 **Deposit compatibility and contention.** Schema 5 adds the positive-amount guard to the existing
-deposit ABI. The pinned schema-4 circuit has no such guard. Installing a new payer does not
-upgrade an older payee. Retain the round increment for a funded deposit to preserve MIP-0012
-§4 and §7 (INV-7). A positive permissionless receipt can still contend with another call that
+deposit ABI. For a schema-4 payee, the schema-5 payer enforces a positive amount on its
+own withdrawal, and the legacy deposit receives and credits that amount. Direct calls to the
+schema-4 payee retain its original zero-deposit behaviour. Both schemas advance the round on
+a funded deposit, as required by MIP-0012 §4 and §7 (INV-7). A positive permissionless receipt can still contend with another call that
 reads the same state, and each newly funded color can still add a mirror entry. This trade-off
 keeps receipt permissionless. The signed payment counters are `auth_nonce` and the grant nonce.
 A deposit advances neither. If a pending transaction becomes stale, refresh the ledger state
@@ -85,10 +87,11 @@ and rebuild it. Recheck the signed inputs before reusing an authorisation.
 [MIP-0012 invariants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#7-invariants)
 
 **Evidence boundary.** P6 settled 100 mint-funded test tokens on node 2.1.0. The payer went from
-1,000 to 900 and the Till received 100. Its constructor fixed both the Till handle and
-destination address. It used an aggregate mirror and `take_unshielded`. Implementation issue #224 must demonstrate
-per-payment recipient selection, reference account authorisation, and `deposit_unshielded` on the
-reference stack.
+1,000 to 900 and the Till received 100. Inside its own `pay_unshielded` circuit, the payer
+called `sendUnshielded` and then `till.take_unshielded` through the handle fixed at
+construction. That receipt demonstrates a nested contract call. Settlement of two independently
+composed root calls remains unverified. #224 must produce a separate receipt for the §1.4
+composition and test the address, color, amount, and entry-point assumptions in §4.
 [P6 payer](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/contracts/payer.compact) ·
 [P6 transaction and balance attestations](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/evidence/p6-unshielded-value.json)
 
@@ -161,9 +164,15 @@ same pinned P256 grant. They sign with `issue_auth_nonce = 6`, giving `issued_at
 payer's P256 device uses `payer.example` for both withdrawal and issuance. The grantee uses
 `payee.example`. These fixture origins identify signing credentials independently of the payment
 destination. Each row gives its exact preimage and expected digest. Inputs use public test keys.
-The Schnorr rows specify their nonce scalar for reproducibility. ECDSA signatures are compact
-`r_BE32 || s_BE32`, and the P256 rows give the exact signed JSON and authenticator bytes. These
-are offline signing fixtures for comparison with independent implementations in #224.
+The Jubjub and K256 grant-spend rows are standalone challenge fixtures with supplied record
+values. Only the P256 grantee has corresponding scope and issuance inputs in this file.
+
+The Schnorr rows specify their nonce scalar. To reproduce each of the eight ECDSA signatures,
+use the fixture secret scalar 1 and RFC 6979 with HMAC-SHA-256 and no extra entropy. Supply
+the 32-byte `verification_digest` as the already-hashed message. Normalise the signature
+scalar to `min(s, curve_order - s)` and encode `r_BE32 || s_BE32`. This deterministic
+recipe is for reproducing the fixtures. The P256 rows give the exact signed JSON and
+authenticator bytes. These are offline signing fixtures for comparison with independent implementations in #224.
 [Machine-readable signing vectors](unshielded-contract-signing-vectors.json)
 
 ## 3. Delegation and versioning (MIP-0033)
@@ -190,6 +199,15 @@ the payer circuit repeats the derivation, checks membership, and then reads the 
 `G` be the grantee public key encoded as `LE32(x) || LE32(y)`. Use the canonical ASCII client ID
 from MIP-0033 §4.4. For a browser this is its normalised origin, including the scheme, with
 no path or trailing slash. Append those bytes directly, without padding or a length prefix.
+
+The pinned Passport P256 verifier instantiates `WebAuthn<21>`. It accepts exactly 21 ASCII
+bytes for the complete origin, including the scheme, on both device and grant routes. On grant
+use it recomputes `origin_hash` from those exact `Bytes<21>`. Clients using this profile must
+reject other widths before enrolling a device or issuing a P256 grant. Never pad or truncate
+the origin. The general grant-ID recipe below accepts the canonical client ID at its own
+length. Both P256 fixture origins satisfy the reference profile.
+[Reference profile](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L7) ·
+[P256 grant origin check](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account-p256.compact#L323-L327)
 
 ```text
 origin_hash = H(pad(32, "midnight:account:grant:origin:v1") || ASCII(client_id))
@@ -239,8 +257,10 @@ The issue circuit receives only the resulting ID and cannot inspect its envelope
 K256 grant spend MUST therefore enforce envelope 0 even for a directly created record.
 A K256 **issuing device** may still sign under its own enrolled envelope 0 or 1.
 
-Issuance uses existing liveness and replacement rules, records the advanced device nonce as
-`issued_at`, starts the grant nonce and spent total at zero, and counts the new flag as a spend
+Issuance uses the existing liveness and replacement rules. It MUST store the payer account's
+post-increment `auth_nonce` as `issued_at`. For a signature over `n = 6`, the device gate
+advances the account nonce to 7 and the new record stores 7, regardless of the issuing device's
+own use counter. The grant nonce and spent total start at zero. The new flag counts as a spend
 under MIP-0033 §5.1. For any spend grant, require a positive `cap`, `per_call_cap <= cap`,
 and `max_coin_value >= per_call_cap`. The reserved window fields must be zero. When constructing
 an unshielded-only grant, clients SHOULD fill `max_coin_value` from `per_call_cap` so the user
@@ -285,18 +305,23 @@ construction.
 | Delegated receipt | Exercise all three grant arms with the explicit flag. A kind-3 pin to B permits A→B and refuses A→C. A new explicit wildcard permits either contract with a fresh signature. At exact per-call and cumulative limits accept, advance only the selected grant's nonce and spent commitment, and credit B without its signature. |
 | Settlement refusal | Try missing receive, receive-only without funding, wrong payee, different color or amount, and a payee that aborts. Try an absent payer color, insufficient mirror, insufficient actual holdings, and credit overflow. Include zero amount and self destination. No payment half or authorisation write may settle. |
 | Direct deposit | Call the schema-5 payee directly with amount zero for both an absent and an existing color. Require rejection before receipt, no new mirror key, and no change to balance, round, or authorisation counters. A funded positive deposit for an absent color creates one entry and advances only the receiving round among those counters. |
+| Legacy payee | Compose a positive payment from a schema-5 payer to a deployed schema-4 payee. Verify the wallet recognises version 4, selects its deposit ABI, and records the settled credit and round increment. A zero payment must fail at the payer. The direct zero-deposit refusal above applies to schema 5. |
 | Concurrent receipt | Prepare a payment by B, then settle a funded deposit to B. Verify the deposit leaves B's signed counters unchanged. If the prepared transaction conflicts on ledger state, refresh and rebuild it, and verify a single settled payment. |
-| Entry-point selection | Give the wallet an alternative entry point on B that emits the same receive. The wallet must refuse to compose it as a Passport payment. In a separately assembled control, record whether that circuit settles and what happens to B's mirror. The raw-address profile permits the ledger to accept a value-matched receive through this alternative. |
-| Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance and retry an old signature after same-ID reissue. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
+| Entry-point selection | Give the wallet an alternative entry point on B that emits the same receive. The wallet must refuse to compose it as a Passport payment. In a separate two-root control, substitute that circuit while holding B, color, and amount fixed. Record whether the node accepts it and whether B's mirror is credited. This tests §1.4's matching assumption. |
+| Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance. Reissue the same ID from a different device with the same local use counter as the original issuer. Verify that the new record takes the later account nonce and refuses an old signature even at the same grant nonce. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
 | Grant scope refusal | Try missing flag, wrong kind, wrong contract pin, wrong color, unsatisfied caller pin, bad spent opening, per-call or cumulative cap exceeded by one, widened sum beyond Uint<128>, expiry at the boundary, revoked grant, stale generation, and stale epoch. Each refuses. |
 | Grant issuance bounds and envelope | Request an unshielded withdrawal grant for a K256 envelope-1 grantee. Expect `unsupported_scheme` before issuance. A directly created record for that ID still cannot spend. Check that the unshielded-only client default equals the per-call cap, a bound below it fails issuance, and a mixed grant enforces its coin bound on shielded spends. |
 | Compatibility and issuance | Run existing user withdrawals and shielded user/contract payments with their original signing vectors. Legacy grants with wildcard or contract pin refuse the new operation. Flip just the new flag in a signed issue request, replay a scope:v2 issue signature on the v3 path, and try to add the feature in the consent response. Each refuses. |
 
 For #224, compare all challenge builders and verifiers with the offline vectors, verify the
 installed verifier roster, and record the results by arm and asset alongside both call actions in
-the same settled transaction. Demonstrate rejection of a mismatched deposit on the pinned stack,
-including a composition where one action fails. An open question for #224 is whether the
-pinned stack supports a payer-selected callable handle that the circuit can bind to the signed
+the same settled transaction. For the two-root case, retain the wallet's composition trace
+showing both roots, the receipt, and before/after custody and mirror balances. Exercise the
+missing or mismatched receive and alternate-entry-point controls above. Record the stage and
+observed result of each control. If the stack cannot settle this composition or the observed
+matching rules differ, revise §1.4 before claiming implementation conformance.
+
+An open question for #224 is whether the pinned stack supports a payer-selected callable handle that the circuit can bind to the signed
 address to enforce the deposit entry point. On-chain rejection of an otherwise value-matched
 alternate entry point is an acceptance case only for a future ABI that binds the callable
 handle. If #224 introduces that ABI, update its signing rules and report the rejection there.
