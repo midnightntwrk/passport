@@ -88,7 +88,7 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   const addressBytes = new Uint8Array(Buffer.from(address, 'hex'));
   const activated = await call('activate_initial_device_with_jubjub', [owner.pk, salt]);
   await record('activate jubjub owner', activated.public.txId);
-  assert.equal((await readLedger()).spec_version, 4n);
+  assert.equal((await readLedger()).spec_version, 5n);
 
   step('issue a real P-256 grant and prepare genuine signed assertions');
   const delegate = softwarePasskey(), origin = originHash(TEST_ORIGIN), scopeSalt = rnd();

@@ -18,7 +18,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Fresh schema-4 accounts can commit to
+**Signed first-passkey bootstrap.** Schema-4 and schema-5 accounts can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -38,13 +38,67 @@ JubJub and secp256k1 authorisation remain inline in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 4`**. The source exports **53 non-pure
+The constructor sets **`spec_version = 5`**. The source exports **62 non-pure
 circuits**: five shared circuits (two deposits, `recover_submit`,
-`recover_finalise`, and `activate_initial_passkey`) and sixteen per arm. Each gated device operation has a
-`_with_<arm>` entry point; each of the three withdrawal operations also has
+`recover_finalise`, and `activate_initial_passkey`) and nineteen per arm. Each gated device operation has a
+`_with_<arm>` entry point; each of the four withdrawal operations also has
 `_with_grant_<arm>` entry points. Exported pure derivation functions do not
 add on-chain operations. The deployment roster is in
 [`src/wallet/wave-deploy.ts`](src/wallet/wave-deploy.ts).
+
+For an unshielded account payment, call
+`payer.withdrawUnshieldedToContract(device, color, amount, recipient)` or
+`payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
+Pass the payee’s 32-byte contract address. The wallet pairs the payer’s signed withdrawal with the
+payee’s permissionless `deposit_unshielded` in one transaction. The reference wallet requires
+schema 5 and the recognised verifier key on both sides. The grant pins the immediate payee by
+default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
+Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
+Pass the grantee’s public credential. The wallet checks the installed spend verifier and asks
+`confirm` to present the requested permission, recipient description, color, caps, and expiry.
+Return true only for an approved request. A wildcard must be explicitly selected with
+`recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
+
+If the wallet loses the submission acknowledgement or receipt, `ContractPaymentOutcomeUnknown`
+carries the balanced transaction identifiers. Resolve them with the public data provider before
+requesting another signature.
+
+Run `npm run test:unshielded-contract-offline` after compiling the runtime. With fresh keys, run
+`npm run test:unshielded-contract-keyed` for single-intent assembly and
+`npm run test:unshielded-contract-localnet` for the funded two-account scenario. The
+[localnet receipts](evidence/unshielded-contract-payments/localnet.json)
+record twelve transfers on node 2.1.0-rc.4. For each of NIGHT and the faucet token, all six
+combinations of device or grant with Jubjub, K256, or P256 settled, and the payee spent the
+proceeds onward. In the [first funding run](evidence/unshielded-contract-payments/localnet-initial.json)
+the node refused a NIGHT deposit that created change (`OutsideTimeToDismiss`). Preparing a
+wallet output of exactly 360 raw NIGHT units allowed the deposit to settle. The
+[key inventory](evidence/unshielded-contract-payments/keys.json)
+records Compact 0.35.0, runtime 0.20.0, ZKIR 3.1.0-rc.1, and verifier hashes
+for the nine new circuits and the receiving deposit.
+
+The [offline payment suite](src/tests/unshielded-contract-payments.ts) checks the published
+challenges, rejects changed payment inputs and replay, and exercises grant permission, pin,
+cap, expiry, and revocation checks. The [keyed wallet suite](src/tests/unshielded-contract-ledger.ts)
+checks the amount, color, recipient, and segment of both actions. It covers a missing deposit
+operation and a different deposit verifier during wallet preparation. In each case the wallet
+refuses before signing or submitting and both account snapshots stay unchanged.
+The keyed suite also confirms that an absent deposit, or one with a different amount or color,
+leaves a ledger-v9 imbalance before submission. A [funded stale-state test](evidence/unshielded-contract-payments/localnet-stale.json)
+settled an intervening payee deposit first. The prepared payment then failed with `FailFallible`
+without advancing either account's balances, mirrors, rounds, or authorisation state.
+A rebuilt payment settled once. Node-level rollback for absent or mismatched receipts and
+settlement under concurrent payers still need separate evidence. Run
+`npm run ci:reference` for the existing user withdrawal and shielded payment
+regressions alongside the new offline cases.
+
+Use a fresh deployment for schema 5. Its grant record adds an operation flag. Existing deployments
+retain their original record layout, client bindings, and verifier keys. When connecting the reference
+client to a schema-4 deployment, supply its original compiled contract and pass that bundle’s
+`ledger` export as `options.schema4Ledger`. The client presents legacy records with the new
+permission disabled. An existing grant needs a new
+issuance to authorise contract payments. See the
+[merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
+[signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
 
 | Arm | Signature and binding | Implementation boundary |
 |---|---|---|
@@ -655,7 +709,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. This remains schema-4 mode 0.
+   envelope/policy fields where required. Fresh schema-5 deployments also support mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.

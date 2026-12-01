@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (53 circuits with signed passkey bootstrap):
+// deploys in budgeted waves (62 circuits in schema 5):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -61,6 +61,7 @@ import { ledger } from './contract.js';
 
 const GATED_BASES = [
   'withdraw_unshielded',
+  'withdraw_unshielded_to_contract',
   'append_inbox',
   'withdraw_shielded',
   'withdraw_shielded_to_contract',
@@ -72,6 +73,7 @@ const GATED_BASES = [
 /** The asset-releasing circuits that have a grantee twin (MIP 6.1). */
 const GRANT_TWIN_BASES = [
   'withdraw_unshielded',
+  'withdraw_unshielded_to_contract',
   'withdraw_shielded',
   'withdraw_shielded_to_contract',
 ] as const;
@@ -79,6 +81,7 @@ const GRANT_TWIN_BASES = [
 /** The grant-lifecycle circuits, authorised on a device arm (MIP 7). */
 const LIFECYCLE_BASES = [
   'issue_grant',
+  'issue_grant_v3',
   'revoke_grant',
   'revoke_all_grants',
 ] as const;
@@ -115,7 +118,7 @@ export const RECOVERY_SHARED_CIRCUITS = ['recover_submit', 'recover_finalise'];
 
 export const ARMS: readonly Arm[] = ['k256', 'jubjub', 'p256'];
 
-/** All 53 impure circuits: five shared and sixteen per credential arm. */
+/** All 62 impure circuits: five shared and nineteen per credential arm. */
 export const allCircuits = (): string[] => [
   ...SHARED_CIRCUITS,
   ...SIGNED_BOOTSTRAP_CIRCUITS,
@@ -364,7 +367,7 @@ export interface WaveDeployOptions {
 
 /**
  * Deploys the account contract in a planned sequence of waves and returns its
- * address. On return the contract carries all 53 operations and the
+ * address. On return the contract carries all 62 operations and the
  * constructor state.
  *
  * The maintenance authority, and why this retires it by default.

@@ -54,6 +54,8 @@ const addr = (c: CallContext | GrantContext) => ({ bytes: c.contractAddress });
 export const p256Challenges = {
   withdrawUnshielded: (c: CallContext, pk: P256PublicKey, color: Uint8Array, amount: bigint, recipient: Uint8Array) =>
     pureCircuits.challenge_withdraw_unshielded_with_p256(addr(c), pk, color, amount, { bytes: recipient }, c.authNonce),
+  withdrawUnshieldedToContract: (c: CallContext, pk: P256PublicKey, color: Uint8Array, amount: bigint, recipient: Uint8Array) =>
+    pureCircuits.challenge_withdraw_unshielded_to_contract_with_p256(addr(c), pk, color, amount, { bytes: recipient }, c.authNonce),
   withdrawShielded: (c: CallContext, pk: P256PublicKey, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin) =>
     pureCircuits.challenge_withdraw_shielded_with_p256(addr(c), pk, { bytes: recipient }, color, amount, coin, c.authNonce),
   withdrawShieldedToContract: (c: CallContext, pk: P256PublicKey, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin) =>
@@ -68,6 +70,8 @@ export const p256Challenges = {
     pureCircuits.challenge_remove_device_with_p256(addr(c), pk, entry, c.authNonce),
   issueGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>
     pureCircuits.challenge_issue_grant_with_p256(addr(c), pk, id, digest, c.authNonce),
+  issueGrantV3: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>
+    pureCircuits.challenge_issue_grant_v3_with_p256(addr(c), pk, id, digest, c.authNonce),
   revokeGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array) =>
     pureCircuits.challenge_revoke_grant_with_p256(addr(c), pk, id, c.authNonce),
   revokeAllGrants: (c: CallContext, pk: P256PublicKey) =>
@@ -82,6 +86,9 @@ export const p256Challenges = {
 export const p256GrantChallenges = {
   withdrawUnshielded: (g: GrantContext, pk: P256PublicKey, color: Uint8Array, amount: bigint, recipient: Uint8Array) =>
     pureCircuits.challenge_withdraw_unshielded_with_grant_p256(addr(g), pk, g.grantId, g.issuedAt,
+      color, amount, { bytes: recipient }, g.grantNonce),
+  withdrawUnshieldedToContract: (g: GrantContext, pk: P256PublicKey, color: Uint8Array, amount: bigint, recipient: Uint8Array) =>
+    pureCircuits.challenge_withdraw_unshielded_to_contract_with_grant_p256(addr(g), pk, g.grantId, g.issuedAt,
       color, amount, { bytes: recipient }, g.grantNonce),
   withdrawShielded: (g: GrantContext, pk: P256PublicKey, recipient: Uint8Array, color: Uint8Array, amount: bigint,
     changeEntry: Uint8Array, encPk: Uint8Array, coin: QualifiedCoin) =>

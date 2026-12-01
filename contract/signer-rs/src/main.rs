@@ -409,9 +409,15 @@ struct CallParams {
     auth_nonce: u64,
 }
 
+const CONTRACT_PAYMENT: &str = "withdraw_unshielded_to_contract";
+
+fn is_unshielded_withdrawal(circuit: &str) -> bool {
+    matches!(circuit, "withdraw_unshielded" | CONTRACT_PAYMENT)
+}
+
 fn call_params(req: &SignRequest) -> Result<CallParams> {
-    if req.circuit != "withdraw_unshielded" {
-        bail!("this reference signer implements the withdraw_unshielded challenge only");
+    if !is_unshielded_withdrawal(&req.circuit) {
+        bail!("this reference signer implements unshielded withdrawals only");
     }
     Ok(CallParams {
         contract_address: bytes32_from_hex(&req.contract_address)?,
@@ -420,6 +426,26 @@ fn call_params(req: &SignRequest) -> Result<CallParams> {
         amount: req.amount.parse().context("bad amount")?,
         auth_nonce: req.auth_nonce.parse().context("bad auth_nonce")?,
     })
+}
+
+fn jubjub_payment_challenge(
+    dst: &[u8; 32],
+    p: &CallParams,
+    sig_r: &EmbeddedGroupAffine,
+    pk: &EmbeddedGroupAffine,
+    grind_nonce: u64,
+) -> Result<[u8; 32]> {
+    persistent_hash(&[
+        el_bytes(32, dst),
+        el_bytes(32, &p.contract_address),
+        el_point(sig_r)?,
+        el_point(pk)?,
+        el_bytes(32, &p.color),
+        el_uint(16, p.amount),
+        el_bytes(32, &p.recipient),
+        el_uint(8, u128::from(p.auth_nonce)),
+        el_uint(8, u128::from(grind_nonce)),
+    ])
 }
 
 fn sign_jubjub(req: &SignRequest) -> Result<serde_json::Value> {
@@ -434,17 +460,7 @@ fn sign_jubjub(req: &SignRequest) -> Result<serde_json::Value> {
 
     let mut grind_nonce: u64 = 0;
     let challenge_bytes = loop {
-        let h = persistent_hash(&[
-            el_bytes(32, &dst),
-            el_bytes(32, &p.contract_address),
-            el_point(&sig_r)?,
-            el_point(&pk)?,
-            el_bytes(32, &p.color),
-            el_uint(16, p.amount),
-            el_bytes(32, &p.recipient),
-            el_uint(8, u128::from(p.auth_nonce)),
-            el_uint(8, u128::from(grind_nonce)),
-        ])?;
+        let h = jubjub_payment_challenge(&dst, &p, &sig_r, &pk, grind_nonce)?;
         if hash_below_r(&h) {
             break h;
         }

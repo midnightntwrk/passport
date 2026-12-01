@@ -1,0 +1,252 @@
+// Exercise both generated circuits and actual ledger-v9 transaction assembly. The fixture
+// supplies account snapshots, verifier keys, and simulated proving, balancing, and submission.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { ContractState as RuntimeState, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
+import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+import { ContractState, ContractOperation, LedgerParameters, ZswapChainState, ContractCall, ContractCallPrototype,
+  Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness, decodeRawTokenType, partitionTranscripts,
+  type UnprovenTransaction } from '@midnightntwrk/ledger-v9';
+import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
+import { AccountSim } from './sim.js';
+import { JubjubDevice, JubjubGrantee, authArgs, jubjubChallenges, scopeArgs, scopeDigest, spendScope, openingOf, originHash, type GrantOpening } from '../wallet/signer.js';
+import { CustodyAccount } from '../wallet/account.js';
+import { Contract } from '../wallet/contract.js';
+import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
+import { ContractPaymentOutcomeUnknown, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
+
+const receive = 'deposit_unshielded';
+const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url));
+const getVerifierKey = (id: string) => readFile(join(managed, 'keys', id + '.verifier'));
+
+async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') {
+  const send = route === 'device' ? 'withdraw_unshielded_to_contract_with_jubjub' : 'withdraw_unshielded_to_contract_with_grant_jubjub';
+  setNetworkId('undeployed');
+  const birth = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n };
+  const payer = await AccountSim.create(birth), payee = await AccountSim.createDormant(birth);
+  // An asymmetric color and a value spanning 64 bits catch byte reversal and
+  // narrowing even if the same mistake affects both roots.
+  const amount = route === 'device' ? 20n : (1n << 65n) + 258n;
+  const color = route === 'device' ? new Uint8Array(32) : Uint8Array.from({ length: 32 }, (_, i) => i + 1);
+  const raw = decodeRawTokenType(color);
+  const funding = amount + 40n;
+  await payer.call(receive, color, funding);
+  const grantee = JubjubGrantee.generate();
+  let opening: GrantOpening;
+  if (route === 'grant') {
+    const origin = originHash('https://grant.example'), salt = new Uint8Array(32).fill(9);
+    const id = grantee.grantId(payer.address, origin, 0n);
+    const scope = spendScope({ withdrawUnshieldedToContract: true, color, recipient: payee.address, cap: amount, expiresAt: 0n });
+    await payer.authorised('issue_grant_v3', (ctx, device) => jubjubChallenges.issueGrantV3(ctx, device.pk, id, scopeDigest(salt, scope)),
+      [id, ...scopeArgs(scope), salt]);
+    opening = openingOf(scope, salt, origin, 0n);
+  }
+  const states = new Map<string, RuntimeState>();
+  for (const [sim, circuitId] of [[payer, send], [payee, receive]] as const) {
+    const data = new RuntimeState();
+    data.data = sim.state;
+    const state = ContractState.deserialize(data.serialize());
+    if (sim === payer) state.balance = new Map([[{ tag: 'unshielded', raw }, funding]]);
+    const operation = new ContractOperation();
+    operation.verifierKey = await getVerifierKey(circuitId);
+    state.setOperation(circuitId, operation);
+    states.set(sim.addressHex, RuntimeState.deserialize(state.serialize()));
+  }
+  const blockHash = '11'.repeat(32);
+  const at = { type: 'blockHash', blockHash };
+  async function receivingAction(paymentColor: Uint8Array, paymentAmount: bigint) {
+    const state = states.get(payee.addressHex)!;
+    const operation = ContractState.deserialize(state.serialize()).operation(receive)!;
+    const context = createCircuitContext({ circuitId: receive, contractAddress: payee.addressHex,
+      contractState: state, coinPublicKeyOrZswapState: { bytes: new Uint8Array(32) },
+      privateState: emptyCoinStore(), time: Math.floor(Date.now() / 1000), parentBlockHash: blockHash });
+    const result = await new Contract(makeWitnesses()).impureCircuits.deposit_unshielded(context, paymentColor, paymentAmount);
+    const [frame] = result.context.callProofDataTrace;
+    const query = new QueryContext(ContractState.deserialize(state.serialize()).data, payee.addressHex);
+    query.block = frame.initialQueryContext.block;
+    const [[guaranteed, fallible]] = partitionTranscripts(
+      [new PreTranscript(query, frame.publicTranscript)], LedgerParameters.initialParameters());
+    const prototype = new ContractCallPrototype(payee.addressHex, receive, operation, undefined, fallible ?? guaranteed,
+      frame.privateTranscriptOutputs, frame.input, frame.output, communicationCommitmentRandomness(),
+      encodeContractKeyLocation({ contractAddress: payee.addressHex, circuitId: receive,
+        verifierKeyHash: hashVerifierKey(operation.verifierKey!) }));
+    return Intent.new(new Date(Date.now() + 60_000)).addCall(prototype).actions[0];
+  }
+  const order: string[] = [];
+  const finalId = '22'.repeat(32), ack = '33'.repeat(32);
+  let latestPayerReads = 0;
+  let failure: 'none' | 'acknowledgement' | 'observation' = 'none';
+  let missingLocalReceiveKey = false;
+  const providers = {
+    zkConfigProvider: { getVerifierKey: (id: string) => {
+      if (missingLocalReceiveKey && id === receive) throw new Error('key file missing');
+      return getVerifierKey(id);
+    } },
+    publicDataProvider: {
+      queryBlock: async () => ({ hash: blockHash }),
+      queryContractState: async (address: string, block: unknown) => {
+        if (block === undefined) {
+          assert.equal(address, payer.addressHex);
+          latestPayerReads++;
+        } else {
+          assert.deepEqual(block, at);
+        }
+        return states.get(address);
+      },
+      queryZSwapAndContractState: async (address: string, block: unknown) => {
+        assert.deepEqual(block, at);
+        return [new ZswapChainState(), states.get(address), LedgerParameters.initialParameters()];
+      },
+      watchForTxData: async (id: string) => {
+        assert.equal(id, ack);
+        if (failure === 'observation') throw new Error('indexer disconnected');
+        return { version: 'v9', status: 'SucceedEntirely', txId: ack };
+      },
+    },
+    proofProvider: { supportedEras: ['v9'],
+      proveTx: async (input: { version: 'v9'; tx: UnprovenTransaction }) => {
+        order.push('prove');
+        assert.equal(input.tx.intents.size, 1);
+        const [[segment, intent]] = input.tx.intents;
+        assert.ok(segment > 0, 'both roots must occupy one fallible segment');
+        assert.equal(intent.guaranteedUnshieldedOffer, undefined);
+        assert.equal(intent.fallibleUnshieldedOffer, undefined);
+        assert.deepEqual(intent.actions.map(action => {
+          assert.ok(action instanceof ContractCall);
+          assert.equal(action.guaranteedTranscript, undefined);
+          assert.ok(action.fallibleTranscript, 'root must execute in the payment segment');
+          const effects = action.fallibleTranscript.effects;
+          assert.deepEqual(effects.claimedContractCalls, []);
+          const token = { tag: 'unshielded', raw };
+          if (action.entryPoint === send) {
+            assert.deepEqual([...effects.unshieldedInputs], []);
+            assert.deepEqual([...effects.unshieldedOutputs], [[token, amount]]);
+            assert.deepEqual([...effects.claimedUnshieldedSpends], [[[token, { tag: 'contract', address: payee.addressHex }], amount]]);
+          } else {
+            assert.deepEqual([...effects.unshieldedInputs], [[token, amount]]);
+            assert.deepEqual([...effects.unshieldedOutputs], []);
+            assert.deepEqual([...effects.claimedUnshieldedSpends], []);
+          }
+          return [action.address, action.entryPoint];
+        }), [[payer.addressHex, send], [payee.addressHex, receive]]);
+        for (const s of new Set([0, segment])) {
+          for (const [token, delta] of input.tx.imbalances(s, 0n)) {
+            assert.equal(delta, 0n, `unbalanced ${JSON.stringify(token)} in segment ${s}`);
+          }
+        }
+        const beforeAccounts = [payer, payee].map(account => account.state.state.encode());
+        const beforeAuthNonce = payer.ledger().auth_nonce;
+        const grantId = route === 'grant' ? grantee.grantId(payer.address, opening!.originHash, opening!.slot) : undefined;
+        const beforeGrantNonce = grantId ? payer.ledger().grants.lookup(grantId).nonce : undefined;
+        const withoutReceipt = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', input.tx.serialize());
+        const incompleteIntents = withoutReceipt.intents!;
+        const incompleteIntent = incompleteIntents.get(segment)!;
+        incompleteIntent.actions = incompleteIntent.actions.slice(0, 1);
+        incompleteIntents.set(segment, incompleteIntent);
+        withoutReceipt.intents = incompleteIntents;
+        const missingDelta = [...withoutReceipt.imbalances(segment, 0n)]
+          .find(([token]) => token.tag === 'unshielded' && token.raw === raw)?.[1];
+        assert.equal(missingDelta, amount, 'withdrawal without a receive must have an unshielded imbalance');
+        for (const mismatch of ['amount', 'color'] as const) {
+          const altered = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', input.tx.serialize());
+          const alteredIntents = altered.intents!;
+          const alteredIntent = alteredIntents.get(segment)!;
+          const receivingColor = mismatch === 'color' ? Uint8Array.from(color, (value, i) => i === 0 ? value ^ 1 : value) : color;
+          alteredIntent.actions = [alteredIntent.actions[0],
+            await receivingAction(receivingColor, mismatch === 'amount' ? amount + 1n : amount)];
+          alteredIntents.set(segment, alteredIntent);
+          altered.intents = alteredIntents;
+          const imbalances = [...altered.imbalances(segment, 0n)];
+          const delta = imbalances
+            .find(([token]) => token.tag === 'unshielded' && token.raw === raw)?.[1];
+          assert.equal(delta, mismatch === 'amount' ? -1n : amount, `different receive ${mismatch} must leave an unshielded imbalance`);
+          if (mismatch === 'color') {
+            const receivedRaw = decodeRawTokenType(receivingColor);
+            assert.equal(imbalances.find(([token]) => token.tag === 'unshielded' && token.raw === receivedRaw)?.[1],
+              -amount, 'the other color cannot fund the signed withdrawal');
+          }
+        }
+        assert.deepEqual([payer, payee].map(account => account.state.state.encode()), beforeAccounts);
+        assert.equal(payer.ledger().auth_nonce, beforeAuthNonce);
+        if (grantId) assert.equal(payer.ledger().grants.lookup(grantId).nonce, beforeGrantNonce);
+        return input;
+      } },
+    walletProvider: { supportedEras: ['v9'], balanceTx: async () => {
+      order.push('balance'); return { version: 'v9', tx: { identifiers: () => [finalId] } };
+    } },
+    midnightProvider: { supportedEras: ['v9'], submitTx: async () => {
+      order.push('submit');
+      if (failure === 'acknowledgement') throw new Error('lost acknowledgement');
+      return ack;
+    } },
+  };
+  const account = Object.assign(Object.create(CustodyAccount.prototype), { providers, counters: new Map(),
+    address: payer.addressHex, addressBytes: payer.address }) as CustodyAccount;
+  const payFromWallet = () => route === 'device'
+    ? account.withdrawUnshieldedToContract(payer.device, color, amount, payee.address)
+    : account.withdrawUnshieldedToContractWithGrant(grantee, opening!, color, amount, payee.address);
+  assert.deepEqual(await payFromWallet(), { txId: ack });
+  // Only the grantee rechecks its current record after approval. Both signatures
+  // and both root executions otherwise use the pinned block from preflight.
+  assert.equal(latestPayerReads, route === 'grant' ? 1 : 0);
+  assert.deepEqual(order, ['prove', 'balance', 'submit']);
+
+  const supportedPayee = states.get(payee.addressHex)!;
+  for (const capability of ['missing deposit operation', 'unrecognised deposit verifier'] as const) {
+    await t.test(`${capability} is refused before approval or submission`, async t => {
+      const payeeFixture = new RuntimeState();
+      payeeFixture.data = supportedPayee.data;
+      const state = ContractState.deserialize(payeeFixture.serialize());
+      if (capability === 'unrecognised deposit verifier') {
+        const operation = new ContractOperation();
+        operation.verifierKey = await getVerifierKey(send);
+        state.setOperation(receive, operation);
+      }
+      states.set(payee.addressHex, RuntimeState.deserialize(state.serialize()));
+      const snapshot = () => [payer, payee].map(sim => states.get(sim.addressHex)!.serialize());
+      const before = snapshot();
+      const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+      order.length = 0;
+      await assert.rejects(payFromWallet, /unsupported_recipient/);
+      assert.equal(signer.mock.callCount(), 0);
+      assert.deepEqual(order, []);
+      assert.deepEqual(snapshot(), before);
+      states.set(payee.addressHex, supportedPayee);
+    });
+  }
+  await t.test('missing local deposit key is reported before signing or submission', async t => {
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    const before = [payer, payee].map(sim => states.get(sim.addressHex)!.serialize());
+    missingLocalReceiveKey = true;
+    order.length = 0;
+    try {
+      await assert.rejects(payFromWallet, /unsupported_recipient: local verifier key unavailable/);
+    } finally {
+      missingLocalReceiveKey = false;
+    }
+    assert.equal(signer.mock.callCount(), 0);
+    assert.deepEqual(order, []);
+    assert.deepEqual([payer, payee].map(sim => states.get(sim.addressHex)!.serialize()), before);
+  });
+  if (route === 'grant') return;
+  for (const lost of ['acknowledgement', 'observation'] as const) {
+    failure = lost;
+    order.length = 0;
+    const pay = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
+    const auth = payer.device.sign(jubjubChallenges.withdrawUnshieldedToContract(payer.callContext(), payer.device.pk,
+      color, amount, payee.address), 0n);
+    await assert.rejects(() => pay.submit(authArgs(auth)), (error: unknown) => {
+      assert.ok(error instanceof ContractPaymentOutcomeUnknown);
+      assert.deepEqual(error.transactionIds, lost === 'acknowledgement' ? [finalId] : [finalId, ack]);
+      return true;
+    });
+    await assert.rejects(() => pay.submit(authArgs(auth)), /already used/);
+    assert.deepEqual(order, ['prove', 'balance', 'submit']);
+  }
+}
+
+test('a device NIGHT payment builds matching roots in one fallible intent', t => exerciseWalletPayment(t, 'device'));
+test('a pinned grant pays the full non-native amount in one fallible intent', t => exerciseWalletPayment(t, 'grant'));

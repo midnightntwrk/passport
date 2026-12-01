@@ -1,0 +1,475 @@
+{
+  "testId": "224",
+  "name": "unshielded-contract-localnet",
+  "verdict": "PARTIAL",
+  "description": "Schema-5 device and grant contract payments with two root calls in one intent",
+  "note": "Six non-native contract payments and an onward spend settled. A later exact-value NIGHT deposit funded the same payer. The observed NIGHT transactions cover funding only.",
+  "details": {
+    "observations": [
+      {
+        "stage": "deploy two reference accounts",
+        "payer": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+        "payee": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+        "payerSchema": "5",
+        "payeeSchema": "5"
+      },
+      {
+        "stage": "mint non-native funding",
+        "faucet": "020ae2926e7c77f0ba410c520d91859ab8cacc3405214363e3cec82a93f28269",
+        "mint": "00dd3d1160afff4f3bbeb8a4bc55ee2b9ee88952574d593d76c243840e97cdedcf",
+        "token": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357"
+      },
+      {
+        "stage": "fund non-native payer mirror",
+        "txId": "008eaaeb0b2943abc6beea0f009a6b20e93ccc47e3d5eb0d7fba2673557b8b319d",
+        "funded": {
+          "balance": "360",
+          "mirror": "360",
+          "round": "4",
+          "authNonce": "2"
+        }
+      },
+      {
+        "stage": "k256 device non-native transfer",
+        "asset": "non-native",
+        "route": "device",
+        "arm": "k256",
+        "color": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357",
+        "amount": "10",
+        "txId": "00b9f5d02ad222c51897aa5155ff2f04d00449850589efa19c9e55c75010017b6a",
+        "txHash": "02deac4917fc83761dea1010da746ad0e5f3dc7d44676d7f985feb2c579b0786",
+        "blockHash": "fa332a7969b5cfb602af4cbc782bb0fe13a11d4b65121a9176c57839d8ff5d3f",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "360",
+            "mirror": "360",
+            "round": "4",
+            "authNonce": "2"
+          },
+          {
+            "balance": "0",
+            "mirror": "0",
+            "round": "1",
+            "authNonce": "0"
+          }
+        ],
+        "segments": [
+          {
+            "segment": 59349,
+            "calls": [
+              {
+                "address": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+                "circuit": "withdraw_unshielded_to_contract_with_k256"
+              },
+              {
+                "address": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "after": [
+          {
+            "balance": "350",
+            "mirror": "350",
+            "round": "5",
+            "authNonce": "3"
+          },
+          {
+            "balance": "10",
+            "mirror": "10",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ]
+      },
+      {
+        "stage": "issue k256 pinned non-native grant",
+        "txId": "0068729efc15f0c4f53961f34e9b5b4051ad8bea06e25c776750c903e0072a3819",
+        "id": "aea6113ad3b5911c9aa537d68b8150ebfc902eb494ed448a4720c83519cf9c00"
+      },
+      {
+        "stage": "k256 grant non-native transfer",
+        "asset": "non-native",
+        "route": "grant",
+        "arm": "k256",
+        "color": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357",
+        "amount": "10",
+        "txId": "00a3307cf47161a0e4db720c6576fe62fd0659293702bfd0f4f82b323054deceaf",
+        "txHash": "5d27dbbe4e8f8da39c18f4a29ee8ffa2385b1c5e7fda485adf1cbffd162115c6",
+        "blockHash": "c62d58e1c2e87579ce43f22482f74073b1a683c5d0dcc4adaf8320e98a14851b",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "350",
+            "mirror": "350",
+            "round": "6",
+            "authNonce": "4"
+          },
+          {
+            "balance": "10",
+            "mirror": "10",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ],
+        "segments": [
+          {
+            "segment": 23239,
+            "calls": [
+              {
+                "address": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+                "circuit": "withdraw_unshielded_to_contract_with_grant_k256"
+              },
+              {
+                "address": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "after": [
+          {
+            "balance": "340",
+            "mirror": "340",
+            "round": "7",
+            "authNonce": "4"
+          },
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "3",
+            "authNonce": "0"
+          }
+        ],
+        "capRefusals": [
+          "per-call",
+          "cumulative"
+        ]
+      },
+      {
+        "stage": "jubjub device non-native transfer",
+        "asset": "non-native",
+        "route": "device",
+        "arm": "jubjub",
+        "color": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357",
+        "amount": "10",
+        "txId": "000d66eeb08d0ed731d4c858c1b501d6181f9294b44374f40ab23fef91b2b98248",
+        "txHash": "3f4618bbcb641fe838d3e8c45ff5428c9ddafff4560944644704ca59f8e87e59",
+        "blockHash": "7dd8a4fa6137e2587409c1fd2db8af507e8a5683d4c8089cc8d9449e5b2fc2fd",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "340",
+            "mirror": "340",
+            "round": "7",
+            "authNonce": "4"
+          },
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "3",
+            "authNonce": "0"
+          }
+        ],
+        "segments": [
+          {
+            "segment": 49553,
+            "calls": [
+              {
+                "address": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+                "circuit": "withdraw_unshielded_to_contract_with_jubjub"
+              },
+              {
+                "address": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "after": [
+          {
+            "balance": "330",
+            "mirror": "330",
+            "round": "8",
+            "authNonce": "5"
+          },
+          {
+            "balance": "30",
+            "mirror": "30",
+            "round": "4",
+            "authNonce": "0"
+          }
+        ]
+      },
+      {
+        "stage": "issue jubjub pinned non-native grant",
+        "txId": "00734d1e37fd17f2ef11191c881d7c3f9054d57f8c630b12bdb167011705376e5f",
+        "id": "a7856e2b98d49f6bd0bafb600c003e11cb620ff8067a903fdcf56ceeaf781e32"
+      },
+      {
+        "stage": "jubjub grant non-native transfer",
+        "asset": "non-native",
+        "route": "grant",
+        "arm": "jubjub",
+        "color": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357",
+        "amount": "10",
+        "txId": "00ddd5f141205e30d65d95e8e87b54b38080cb32ff82bef65f3c922fd0369e00ad",
+        "txHash": "a8a43223519c34c1820a02298b36939c837d41af6cf0f37e4ead248a649eb63f",
+        "blockHash": "62407bb24e4f18bc6b3f711bd07f0abe1818dc31043f1037effa51f55cf72f05",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "330",
+            "mirror": "330",
+            "round": "9",
+            "authNonce": "6"
+          },
+          {
+            "balance": "30",
+            "mirror": "30",
+            "round": "4",
+            "authNonce": "0"
+          }
+        ],
+        "segments": [
+          {
+            "segment": 23729,
+            "calls": [
+              {
+                "address": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+                "circuit": "withdraw_unshielded_to_contract_with_grant_jubjub"
+              },
+              {
+                "address": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "after": [
+          {
+            "balance": "320",
+            "mirror": "320",
+            "round": "10",
+            "authNonce": "6"
+          },
+          {
+            "balance": "40",
+            "mirror": "40",
+            "round": "5",
+            "authNonce": "0"
+          }
+        ],
+        "capRefusals": [
+          "per-call",
+          "cumulative"
+        ]
+      },
+      {
+        "stage": "p256 device non-native transfer",
+        "asset": "non-native",
+        "route": "device",
+        "arm": "p256",
+        "color": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357",
+        "amount": "10",
+        "txId": "006bfe92bb8b01389e4c239dd9569d1e3a23e4ad3634bdeab4e3d8710272135a9f",
+        "txHash": "e3db4fc28f617bd75e8100cedbfb5276c2932672f92cc2334c3f4d8257602aee",
+        "blockHash": "d2ccbb99d4a79d70db1a26f153095f40cfe3e45a1cb10185d28ffdd82724e4f4",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "320",
+            "mirror": "320",
+            "round": "10",
+            "authNonce": "6"
+          },
+          {
+            "balance": "40",
+            "mirror": "40",
+            "round": "5",
+            "authNonce": "0"
+          }
+        ],
+        "segments": [
+          {
+            "segment": 39449,
+            "calls": [
+              {
+                "address": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+                "circuit": "withdraw_unshielded_to_contract_with_p256"
+              },
+              {
+                "address": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "after": [
+          {
+            "balance": "310",
+            "mirror": "310",
+            "round": "11",
+            "authNonce": "7"
+          },
+          {
+            "balance": "50",
+            "mirror": "50",
+            "round": "6",
+            "authNonce": "0"
+          }
+        ]
+      },
+      {
+        "stage": "issue p256 pinned non-native grant",
+        "txId": "0001c8bb80426f17ed8e53bf8386eee0eb98732c20cc5b15011c4ec3dcf65a073e",
+        "id": "29972c0eda5cb17371241a55a7101f8cb70e5ca1d8ff8d87c6ecdd758d3dd4b0"
+      },
+      {
+        "stage": "p256 grant non-native transfer",
+        "asset": "non-native",
+        "route": "grant",
+        "arm": "p256",
+        "color": "d94d73a4a39da1b483183560cbdf78ad1211f2f69fba8d682f5dec0eb7617357",
+        "amount": "10",
+        "txId": "0028d2aa50af6d81eff038bf40902cbefbb641d98e476620c9df0baf0aba28e0eb",
+        "txHash": "532b1ae86d9b6901597ca4447fda6eaf8c74774ac98144b82a4de1896a43dcf0",
+        "blockHash": "671d4b530862bf22181988c887edb686fcddc1f63da7a6fe614167d7f5ccbc6b",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "310",
+            "mirror": "310",
+            "round": "12",
+            "authNonce": "8"
+          },
+          {
+            "balance": "50",
+            "mirror": "50",
+            "round": "6",
+            "authNonce": "0"
+          }
+        ],
+        "segments": [
+          {
+            "segment": 21848,
+            "calls": [
+              {
+                "address": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+                "circuit": "withdraw_unshielded_to_contract_with_grant_p256"
+              },
+              {
+                "address": "df96d50af51c221c616934ad0a504fd6bc46ef2eb226f3f5c0d5583ffcf3fe0f",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "after": [
+          {
+            "balance": "300",
+            "mirror": "300",
+            "round": "13",
+            "authNonce": "8"
+          },
+          {
+            "balance": "60",
+            "mirror": "60",
+            "round": "7",
+            "authNonce": "0"
+          }
+        ],
+        "capRefusals": [
+          "per-call",
+          "cumulative"
+        ]
+      },
+      {
+        "stage": "refuse insufficient non-native payer funds",
+        "unchanged": [
+          {
+            "balance": "300",
+            "mirror": "300",
+            "round": "13",
+            "authNonce": "8"
+          },
+          {
+            "balance": "60",
+            "mirror": "60",
+            "round": "7",
+            "authNonce": "0"
+          }
+        ]
+      },
+      {
+        "stage": "payee spends received non-native onward",
+        "txId": "0088fd2861c656baf3b0db49b98c9ea5cbd8dbe531cd71fa3537467846bf8b6d55",
+        "txHash": "d55ff8e1f3b8da757c48ec2f1d0494fd5ed04ea9b7746d9aaa7db31620d47319",
+        "before": {
+          "balance": "60",
+          "mirror": "60",
+          "round": "7",
+          "authNonce": "0"
+        },
+        "after": {
+          "balance": "50",
+          "mirror": "50",
+          "round": "8",
+          "authNonce": "1"
+        }
+      },
+      {
+        "stage": "fund NIGHT payer mirror",
+        "error": {
+          "stage": "node mempool admission of the preceding wallet-funded deposit",
+          "rpcCode": 1010,
+          "customCode": 231,
+          "nodeReason": "Malformed(FeeCalculation(OutsideTimeToDismiss))",
+          "estimatedDismissalMs": 17.268,
+          "examples": [
+            {
+              "rejectedHash": "845800bfc4f44f34b9e2726c60b9f760615455731e90838f89f2c14830b54593",
+              "bytes": 8191,
+              "limitMs": 16.382
+            },
+            {
+              "rejectedHash": "48645402ef9e4f60de88e0c8e4ab1aa88399feed02d3a32521fec795fd718c23",
+              "bytes": 8228,
+              "limitMs": 16.456
+            }
+          ],
+          "nightContractTransfersAttempted": 0
+        }
+      }
+    ],
+    "exactValueNightFunding": {
+      "payer": "b32f9cec4952fb4d4b06e641772d91a793ec44c39c7ee9b65f49e6fa6050132e",
+      "rawColor": "0000000000000000000000000000000000000000000000000000000000000000",
+      "amount": "360",
+      "split": {
+        "txId": "000adb5718666a80679c8edc758941df80985057a8f48172058c6e970442f568c4",
+        "txHash": "de5c5eac6e72867a76b10851b7c78d4ffa788d43c9d3059e03d389e473df67ff",
+        "status": "SucceedEntirely",
+        "blockHash": "1044b2d0df73841607f2d04d69125d6bc031df86ac5d5ccb109302c9b4b3689d"
+      },
+      "deposit": {
+        "txId": "0045b47dfa05c90e441b4588be7ae3963eae46aa8cb9c9ca4a7e14e238dd928e32",
+        "txHash": "7c5355fc43df3e3b31c58c4bc455970d2b08918b60ff8064a34122f79d9f14b7",
+        "blockHash": "a420c2e046f4e024bcbfca185432b848d87f7e0c4ed0e499cd0497db712815e9",
+        "status": "SucceedEntirely",
+        "mirror": "360",
+        "balance": "360"
+      },
+      "verdict": "PASS",
+      "method": "The development wallet first transferred 360 raw NIGHT to its own unshielded address and waited for the exact-value UTXO. Its standard coin selector then spent that input in a permissionless deposit."
+    }
+  },
+  "ranAt": "2026-12-01T17:30:15.457Z",
+  "stack": {
+    "node": "midnightntwrk/midnight-node:2.1.0-rc.4",
+    "indexer": "ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-b5e6c809",
+    "proofServer": "midnightntwrk/proof-server:9.0.0-rc.8"
+  }
+}

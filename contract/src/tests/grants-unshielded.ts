@@ -594,9 +594,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
       + 'mirror by exactly the amount released, advances the record nonce by one, re-commits spent_commit to the cumulative '
       + 'value released (checked against derive_grant_spent_commit off-chain), advances round by one, and leaves auth_nonce, '
       + 'device_count, inbox_count, and the grant register size untouched. The k256 twin pays the address its scope pins at '
-      + 'recipient kind 1. There is no unshielded to-contract twin to run: the contract exports '
-      + 'withdraw_shielded_to_contract_with_grant_{jubjub,k256} and no unshielded counterpart, which the suite asserts against '
-      + 'the compiled roster rather than assuming.',
+      + 'recipient kind 1. Contract-recipient payments are exercised separately by the schema-5 payment suite.',
   },
   rejections: {
     testId: 'grants-e4-rejections',
@@ -891,9 +889,9 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
 
   const l0 = await account.ledgerState();
   fundDetails.specVersion = l0.spec_version.toString();
-  if (l0.spec_version !== 4n) {
+  if (l0.spec_version !== 5n) {
     setVerdict('funding', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 4`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 5`);
   }
   fundDetails.initialLedger = snapshotOf(l0, color);
 
@@ -914,31 +912,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
   fundDetails.crossArmEnrolmentTx = addTx.txId;
   fundDetails.afterEnrolment = snapshotOf(l1, color);
 
-  // ── The unshielded to-contract twin does not exist ───────────────────────
-  //
-  // Measured against the compiled roster rather than assumed: the third grant
-  // twin is the SHIELDED to-contract one, so the pricing table's shape (h) has
-  // no unshielded counterpart to run.
-  const roster = allCircuits();
-  const unshieldedToContract = roster.filter((c) => /withdraw_unshielded_to_contract/.test(c));
-  const shieldedToContractTwins = roster.filter((c) => /withdraw_shielded_to_contract_with_grant_/.test(c));
-  fundDetails.toContractTwin = {
-    unshieldedToContractCircuits: unshieldedToContract,
-    shieldedToContractGrantTwins: shieldedToContractTwins,
-    finding:
-      unshieldedToContract.length === 0
-        ? 'There is no unshielded to-contract twin in the compiled roster: the contract exports '
-          + `${shieldedToContractTwins.join(' and ')} and no withdraw_unshielded_to_contract counterpart. The pricing `
-          + 'table\'s shape (h) is therefore a SHIELDED shape, already built, proved, and submitted on node by GRANTS-E2, '
-          + 'and this suite has no unshielded to-contract call to make.'
-        : `UNEXPECTED: the roster carries ${unshieldedToContract.join(', ')}; the run should exercise it.`,
-  };
-  if (unshieldedToContract.length !== 0) {
-    setVerdict('funding', 'PARTIAL');
-    console.log('  ⚠ the roster carries an unshielded to-contract circuit after all; recorded');
-  } else {
-    console.log('  ✓ no unshielded to-contract twin exists in the roster (pricing-table shape (h) is shielded)');
-  }
+  fundDetails.toContractTwins = allCircuits().filter(c => c.startsWith('withdraw_unshielded_to_contract_with_grant_'));
 
   // ══ S1 funding ════════════════════════════════════════════════════════════
 

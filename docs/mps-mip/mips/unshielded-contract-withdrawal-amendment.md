@@ -95,17 +95,26 @@ deposit advances neither.
 writes. A stale attempt must leave no partial payment. Before retrying, resolve the previous
 submission's settlement status, refresh the relevant state, and check the signed inputs. Once
 conflicting writes cease, a still-valid payment rebuilt against the settled state should be able
-to settle under normal inclusion conditions. #224 must measure the pinned stack's behaviour.
-Binding a callable handle would leave this shared write in place.
+to settle under normal inclusion conditions. On node 2.1.0-rc.4, a funded deposit at the payee
+ahead of a prepared K256 device payment made that payment `FailFallible`. Both balances,
+mirrors, rounds, and payer authorisation state stayed at their post-deposit values. Rebuilding
+against the settled state succeeded. Concurrent payer cases remain open. Binding a callable
+handle would leave this shared write in place.
+[Stale-payment receipts](../../../contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
 [Pinned deposit circuit](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L1056-L1062) ·
 [MIP-0012 invariants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#7-invariants)
 
 **Evidence boundary.** P6 settled 100 mint-funded test tokens on node 2.1.0. The payer went from
 1,000 to 900 and the Till received 100. Inside its own `pay_unshielded` circuit, the payer
 called `sendUnshielded` and then `till.take_unshielded` through the handle fixed at
-construction. That receipt demonstrates a nested contract call. Settlement of two independently
-composed root calls remains unverified. #224 must produce a separate receipt for the §1.4
-composition and test the address, color, amount, and entry-point assumptions in §4.
+construction. That receipt demonstrates a nested contract call. The schema-5 reference wallet
+also settled two independent roots on node 2.1.0-rc.4. It placed both complete transcripts
+in the same fallible segment. In the first K256 device payment the payer's actual and
+mirrored non-native balances fell from 360 to 350 and the payee's rose from 0 to 10.
+The funded two-account run settled all twelve combinations of signing arm, device or grant
+authorisation, and asset (NIGHT or the faucet token). Each receipt records the selected
+addresses, entry points, segment, and block hash alongside the before-and-after balances.
+[Schema-5 settlement evidence](../../../contract/evidence/unshielded-contract-payments/localnet.json)
 [P6 payer](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/contracts/payer.compact) ·
 [P6 transaction and balance attestations](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/evidence/p6-unshielded-value.json)
 
@@ -373,9 +382,11 @@ missing or mismatched receive and alternate-entry-point controls above. Record t
 observed result of each control. If the stack cannot settle this composition or the observed
 matching rules differ, revise §1.4 before claiming implementation conformance.
 
-#224 must determine whether the pinned stack supports a callable handle that the circuit can
-bind to the signed address to enforce the deposit entry point. Even a verified call to that
-entry point would leave the payee in control of onward spending. On-chain rejection of an otherwise value-matched
-alternate entry point is an acceptance case only for a future ABI that binds the callable
-handle. If #224 introduces that ABI, update its signing rules and report the rejection there.
-If funding or toolchain support prevents a case, identify the missing evidence by case.
+Callable handles can force a receiving entry point, as P6 demonstrates. Its payer stores the
+`Till` handle and the raw `ContractAddress` separately, with no in-circuit equality between
+them. The schema-5 wallet composes the deposit root for the signed address, but the payer circuit
+still cannot verify that a dynamically selected handle targets that address. A future ABI must
+establish this binding before requiring on-chain rejection of another value-matched receiving
+entry point. Even a verified deposit call leaves the payee in control of onward spending.
+If a future ABI introduces the binding, update its signing rules and test the rejection there.
+[P6 payer](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/contracts/payer.compact)

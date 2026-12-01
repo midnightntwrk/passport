@@ -272,3 +272,43 @@ test('finite grant issue, spend, and revocation exercise generated account circu
   await assert.rejects(() => account.withdrawUnshieldedWithGrant(grantee, { ...opening, spentPrev: 2n }, b(5), 1n, b(8), options), expectCode('inactive'));
   assert.equal(signs, 1); assert.equal(submissions, before);
 });
+
+test('contract-payment issuance defaults to a contract pin and separates wildcard consent', async () => {
+  const { describeContractGrantRecipient, contractPaymentGrantId } = await import('../wallet/contract-payment-grant.js');
+  const opts = { withdrawUnshieldedToContract: true, cap: 20n, perCallCap: 10n, expiresAt: 0n, color: b(7) };
+  assert.throws(() => spendScope(opts), /recipient or an explicit wildcard/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 3n }), /recipient or an explicit wildcard/);
+  const pinned = spendScope({ ...opts, recipient: b(9) });
+  assert.equal(pinned.recipientKind, 3n);
+  assert.equal(pinned.maxCoinValue, 10n);
+  assert.match(describeContractGrantRecipient(pinned), new RegExp(bytesToHex(b(9))));
+  const wildcard = spendScope({ ...opts, recipientKind: 0n });
+  assert.match(describeContractGrantRecipient(wildcard), /including one it controls/);
+  assert.match(describeContractGrantRecipient({ ...wildcard, recipient: b(9) }), /any contract/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 0n, recipient: b(9) }), /without a recipient kind/);
+  assert.throws(() => spendScope({ ...opts, recipient: b(9), caller: b(1) }), /invalid_scope/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 1n, recipient: b(9) }), /incompatible/);
+  assert.doesNotThrow(() => spendScope({ ...opts, withdrawUnshielded: true, recipientKind: 1n, recipient: b(9) }));
+  let confirmations = 0;
+  const target = { grantee: new K256Grantee(17n, 1n), originHash: b(1), slot: 2n, confirm: () => { confirmations++; return true; } };
+  assert.throws(() => contractPaymentGrantId(b(7), target, pinned), /unsupported_scheme/);
+  const f = fixture();
+  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), target, pinned, b(2)), /unsupported_scheme/);
+  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), b(3), pinned, b(2)), /grantee credential/);
+  assert.equal(confirmations, 0);
+  assert.equal(f.state.submissions, 0);
+});
+
+test('schema-4 records expose an absent contract payment permission through lookup and iteration', async () => {
+  const { readSchema4Ledger } = await import('../wallet/schema4-ledger.js');
+  const tag = b(6), record = { active: true, scope: { op_withdraw_unshielded: true, object_commit: b(3) } };
+  const old = { spec_version: 4n, grants: { lookup: () => record,
+    *[Symbol.iterator]() { yield [tag, record]; } } };
+  const current = readSchema4Ledger(() => old as any, undefined);
+  const lookup = current.grants.lookup(tag);
+  assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);
+  assert.equal(lookup.scope.op_withdraw_unshielded, true);
+  assert.deepEqual(lookup.scope.object_commit, b(3));
+  assert.deepEqual([...current.grants], [[tag, lookup]]);
+  assert.equal('op_withdraw_unshielded_to_contract' in record.scope, false);
+});

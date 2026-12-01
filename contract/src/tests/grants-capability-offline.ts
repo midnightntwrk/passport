@@ -23,7 +23,7 @@ void runScenario('grants-capability-offline', async () => {
     callContext: async () => { signingContexts++; throw new Error('unexpected signing context'); },
     handle: { callTx: { issue_grant_with_jubjub: async () => {
       submissions++;
-      return { public: { txId: 'accepted-v4' } };
+      return { public: { txId: 'accepted' } };
     } } },
   });
 
@@ -36,10 +36,10 @@ void runScenario('grants-capability-offline', async () => {
   assert.equal(signingContexts, 0);
   assert.equal(submissions, 0);
 
-  step('schema 3 and current schema 4 permit externally signed grants to reach submission');
-  for (const version of [3n, 4n]) {
+  step('schema 3, schema 4, and current schema 5 permit legacy externally signed grants');
+  for (const version of [3n, 4n, 5n]) {
     Object.assign(account, { ledgerState: async () => ({ spec_version: version }) });
-    assert.deepEqual(await account.issueGrantWithAuth(bytes, scope, bytes, auth), { txId: 'accepted-v4' });
+    assert.deepEqual(await account.issueGrantWithAuth(bytes, scope, bytes, auth), { txId: 'accepted' });
   }
-  assert.equal(submissions, 2);
+  assert.equal(submissions, 3);
 });

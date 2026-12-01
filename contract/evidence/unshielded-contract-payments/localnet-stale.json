@@ -1,0 +1,100 @@
+{
+  "testId": "224",
+  "name": "unshielded-contract-localnet",
+  "verdict": "PASS",
+  "description": "Schema-5 device and grant contract payments with two root calls in one intent",
+  "note": "stale payee write and rebuilt payment",
+  "details": {
+    "observations": [
+      {
+        "stage": "deploy two reference accounts",
+        "payer": "01677a2ab858fd072c7fcef9fb244d504be433a67c58f0411b516bc39094f462",
+        "payee": "dce53aedde7eb028784318f4481b3469a448d650dd542d9c4ec268c9e3df6fa2",
+        "payerSchema": "5",
+        "payeeSchema": "5"
+      },
+      {
+        "stage": "payee deposit before prepared payment",
+        "color": "c8ad663fc9fd9c3e79021dfc941111e4469c26931a90e5fcc9cfc90e08abbc6e",
+        "deposit": {
+          "txId": "002d808bc700237c9a0851f2b24759e192a3b34f601216bc1fe3df8bffaa43d428"
+        },
+        "before": [
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "2",
+            "authNonce": "0"
+          },
+          {
+            "balance": "1",
+            "mirror": "1",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ],
+        "refusal": {
+          "txId": "00c909b9f7cfdc2344ae49773698c0ca4c95df77a584537a63970e94fc3051cc8d",
+          "txHash": "cca57b6bb2f50ce7fdc6f4ea732dec889b9451778e284b216dbda02330efb0f3",
+          "blockHash": "3628bb0bc587d99c69cfc62b73bbba8039d85c0288768a3e1736b4db2328dfa2",
+          "status": "FailFallible",
+          "message": "payment 00c909b9f7cfdc2344ae49773698c0ca4c95df77a584537a63970e94fc3051cc8d ended with FailFallible"
+        },
+        "after": [
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "2",
+            "authNonce": "0"
+          },
+          {
+            "balance": "1",
+            "mirror": "1",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ]
+      },
+      {
+        "stage": "rebuilt payment after payee deposit",
+        "txId": "007d9f5e5100100874d173d8b39ed20cbae7ff0172a0dcdd50f8360429a1ec89dd",
+        "txHash": "e235c331a9ebd757ed446c6336736b8f336684e222aa0043b3bfbfdbf68582ee",
+        "status": "SucceedEntirely",
+        "before": [
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "2",
+            "authNonce": "0"
+          },
+          {
+            "balance": "1",
+            "mirror": "1",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ],
+        "after": [
+          {
+            "balance": "10",
+            "mirror": "10",
+            "round": "3",
+            "authNonce": "1"
+          },
+          {
+            "balance": "11",
+            "mirror": "11",
+            "round": "3",
+            "authNonce": "0"
+          }
+        ]
+      }
+    ]
+  },
+  "ranAt": "2026-12-01T19:57:14.525Z",
+  "stack": {
+    "node": "midnightntwrk/midnight-node:2.1.0-rc.4",
+    "indexer": "ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-b5e6c809",
+    "proofServer": "midnightntwrk/proof-server:9.0.0-rc.8"
+  }
+}

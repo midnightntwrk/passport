@@ -1,0 +1,252 @@
+{
+  "recordedAt": "2026-12-01T17:21:47.770Z",
+  "compilerVersion": "0.35.0",
+  "runtimeVersion": "0.20.0",
+  "zkirVersion": "midnight-zkir 3.1.0-rc.1",
+  "nodeVersion": "v22.22.2",
+  "sources": {
+    "contracts/account.compact": "6f33e88ae126aae5f9a3d38004d2a239269690b288e05d5d1231d50bdc61014c",
+    "contracts/account-p256.compact": "c4353441d8887ee901d5e197648d4841d0261d90a66b44363be4b717e84e185f",
+    "contracts/account-bootstrap.compact": "3dd649f3bdd8d18d856d1e9f31cdfe4f154375f4580d34a628b79d9dc9d8f3e7",
+    "contracts/webauthn.compact": "16eaf754400718abb2f39c3fdd68feceb8b33304316c525da550f1ce36674315"
+  },
+  "packageLockSha256": "a57a8056dfa3989a6fb237f0ff071b172f4864082173ba9c4274c09eac9bee51",
+  "manifest": {
+    "sha256": "7e85ac3ede8e34375bfd06345f6fbd57b1ffe9edf8c9bf19be6843427c0e70f4",
+    "verifiedFiles": 252,
+    "expectedVkCount": 62
+  },
+  "accountCircuits": 62,
+  "circuits": [
+    {
+      "name": "deposit_unshielded",
+      "k": 9,
+      "rows": 348,
+      "assets": {
+        "zkir": {
+          "bytes": 5106,
+          "sha256": "b25c5d659f10e7678f3d8e68202a531db300203b301fc0e36c1e6401228a3f14"
+        },
+        "bzkir": {
+          "bytes": 1688,
+          "sha256": "21e12f1f1e78641d121a58e8549fc8a890b424a26780d3b31f974298e86bc689"
+        },
+        "prover": {
+          "bytes": 446824,
+          "sha256": "6d0d4b4bb66b04d1ca522b95989c93ae72d41698213bb0e66fa7c21d67194bf3"
+        },
+        "verifier": {
+          "bytes": 1353,
+          "sha256": "83a07d5543896b192a2b61ac33d2554fae0b82bc6e7f4c31867de3cb9e13da19"
+        }
+      }
+    },
+    {
+      "name": "issue_grant_v3_with_jubjub",
+      "k": 16,
+      "rows": 60020,
+      "assets": {
+        "zkir": {
+          "bytes": 33647,
+          "sha256": "3bdf1a20cc260046100d33b48f2673706a69bf2b1b19cee190cca143ed345c9f"
+        },
+        "bzkir": {
+          "bytes": 10948,
+          "sha256": "2eaaafd8a185a1be50a4fc5d07f8f2af539ecc098ffe4a8634f8111219e0afab"
+        },
+        "prover": {
+          "bytes": 98581860,
+          "sha256": "493504db1f85b1ac00007e1eb48256147b4166a5b55cd83e3d1a2fe5de4f2b88"
+        },
+        "verifier": {
+          "bytes": 2313,
+          "sha256": "17153b4801b42352f5a5868030f417fa9c3297452331d94612149ca16f6eb361"
+        }
+      }
+    },
+    {
+      "name": "issue_grant_v3_with_k256",
+      "k": 17,
+      "rows": 95012,
+      "assets": {
+        "zkir": {
+          "bytes": 44517,
+          "sha256": "44ca382af65cfcb7bf2c045fc166b3edf58325e4a11f21e3967f19e25f36d15c"
+        },
+        "bzkir": {
+          "bytes": 14062,
+          "sha256": "275d0e52f46cbf8e866c568281fd1556aa100bdecc457687b0c36cd0e2baf584"
+        },
+        "prover": {
+          "bytes": 234900754,
+          "sha256": "057446c95fd19fa26d6d1da369bfb21d82a8cae9d06cff6cae3a9a3fd9f76d59"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "98209a8e7678134813ee287d287e7d4f5dbc8a9130f78db030f7c30902905620"
+        }
+      }
+    },
+    {
+      "name": "issue_grant_v3_with_p256",
+      "k": 18,
+      "rows": 196562,
+      "assets": {
+        "zkir": {
+          "bytes": 860133,
+          "sha256": "96f9a6a36d34cb65accc6128fa7ca408dd6096fff810b35a2e849184ab6b64be"
+        },
+        "bzkir": {
+          "bytes": 282989,
+          "sha256": "23cb17698bb15d24b5489916ade2d5c4c5e2f407e230d7d1e81c37b68d99665e"
+        },
+        "prover": {
+          "bytes": 470050707,
+          "sha256": "3d6360680b13df9302d8045ffd974b5a22b2a3dc9b184fa5f63a8f94214adbc3"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "b844df69554f7e7362709b8d9c2b85cf1d387d7a6a4b74f5a2e2bc717c72a46e"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_grant_jubjub",
+      "k": 16,
+      "rows": 42493,
+      "assets": {
+        "zkir": {
+          "bytes": 29027,
+          "sha256": "ac27e9bdf80f2a134873d4bd2f02da4ad4befa58547177519fbcf0dad4427785"
+        },
+        "bzkir": {
+          "bytes": 8985,
+          "sha256": "11390fdea7c96e3c93f4f66a321efc15355e277c53aea7c5cb4a10d68c5a3b5f"
+        },
+        "prover": {
+          "bytes": 98579897,
+          "sha256": "eab8cbe84e956994e88c465104d26e33a534efa601628c30ee2a7e86d2f41667"
+        },
+        "verifier": {
+          "bytes": 2313,
+          "sha256": "7f02ab660fc2ecd5a2f7ce1cc5e951f4088c9a676b3eca8f586d98fd2f34cce7"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_grant_k256",
+      "k": 17,
+      "rows": 76948,
+      "assets": {
+        "zkir": {
+          "bytes": 39458,
+          "sha256": "ebb7ea302ce4605059d0d543c716d384303cd0e4adca6a6c66d2f3f97965e9d1"
+        },
+        "bzkir": {
+          "bytes": 11969,
+          "sha256": "bef170cac1a027311c965893c96cfb6f26c1e5a1aebc121beb1537682f19ed9f"
+        },
+        "prover": {
+          "bytes": 234898661,
+          "sha256": "5d10a54811333b1364b674d4bae26031c5c95048ac06b4349470b04eb95176a8"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "420c56d7871ee07bd2c0baddda7cfbaef6a09f9c017fdc1f9707a29beb8ca524"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_grant_p256",
+      "k": 18,
+      "rows": 180437,
+      "assets": {
+        "zkir": {
+          "bytes": 856155,
+          "sha256": "0af7532ace6c6c2427601f98e4c0887886eecc5a7391ff4672df98dfa12d6013"
+        },
+        "bzkir": {
+          "bytes": 281269,
+          "sha256": "340b6b59e41f9eeb0a51ec3a0d5cbdd92c42ca6fda4ca5787b31ea8e38d23465"
+        },
+        "prover": {
+          "bytes": 470048987,
+          "sha256": "09d549ce3c3be97d58b16d09a6020b6574120ebab22cd703f1800b93756ea17d"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "54710718aa3a6fc5b129f6909ed2521fcde6f8ab6882f715e846e86b03193f9b"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_jubjub",
+      "k": 15,
+      "rows": 29001,
+      "assets": {
+        "zkir": {
+          "bytes": 18164,
+          "sha256": "884897baa5c9906d8bd0262e381f14ec55cfc2fffa47dbf1cc72dfd4af972e6f"
+        },
+        "bzkir": {
+          "bytes": 5670,
+          "sha256": "af915ad82db60dce76c4e71452f0cbeb79e50babe517ed91dca44a301c0b6d7d"
+        },
+        "prover": {
+          "bytes": 49293510,
+          "sha256": "cc087ab238da35b1123566e61ca8bde7562bbe693bcbebdb5348c22d58612250"
+        },
+        "verifier": {
+          "bytes": 2313,
+          "sha256": "35673d779cb98badf39bd5ce0909b4029c9fcdbe24e073a86effab35aee71e63"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_k256",
+      "k": 17,
+      "rows": 63987,
+      "assets": {
+        "zkir": {
+          "bytes": 29001,
+          "sha256": "a0c612a5ec406108d7ea5642c4cc84cdac08a327ee287ad13b3f7fdda90ee6fc"
+        },
+        "bzkir": {
+          "bytes": 8751,
+          "sha256": "495449db15387e1013192017f8cd7088fcd23e6cddcd5a304bb97306c2c21f10"
+        },
+        "prover": {
+          "bytes": 234895443,
+          "sha256": "4cae2d6ba5d85e499e38ecc9d86669baa47a3c4592bd59b262c8ea6253fc105c"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "daffbb8fb119050e5d3dfc1f86b176397ee33322a7049155332fd8573fd3dd4a"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_p256",
+      "k": 18,
+      "rows": 165538,
+      "assets": {
+        "zkir": {
+          "bytes": 844323,
+          "sha256": "197afe952b548e9792a4043f09558ffee086e31e722afd4fbdc62b79a6d38acb"
+        },
+        "bzkir": {
+          "bytes": 277384,
+          "sha256": "ac648679c18dafef600a006279ee827a5d29f4abad9999c35ef75adc0aeb6b78"
+        },
+        "prover": {
+          "bytes": 470045102,
+          "sha256": "20bc3b317d2f3aeade49829bc64f61a60319fcace33c971415d423727f2a1ab8"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "bb437b137f9b3ca0f3600fe831ee65ca78cf449229fd56bcd02829e1c7d3edbf"
+        }
+      }
+    }
+  ]
+}
