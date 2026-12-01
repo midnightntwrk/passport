@@ -7,7 +7,7 @@ live Passport grant. For example, a name registry can ask the name owner's accou
 (ACC) to authenticate the key that signed a resolver update. The signature covers the name and new
 resolver, and the update and grant nonce advance together.
 
-This text amends §§3–7, 9–14, and Testing of
+This text amends §§3–7, 9, 11–14, and Testing of
 [MIP-0033 at `7145bf20`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/7145bf20f76f11224462ae4d16d6096769370311/mips/mip-0033-scoped-grants.md).
 It builds on the
 [resolver experiment in #218](https://github.com/midnightntwrk/passport/tree/8656d23a22d372400c97649c096fc8b04bc36ce7/experiments/non-payment-grant)
@@ -35,19 +35,13 @@ the expected arm, construct O and D from the action it will perform, and require
 the same atomic execution as its state change. Success returns unit. The result concerns this action and
 this key, with no assertion about the human operator or the origin of the current request.
 
-**Eligibility for MIP-0033 §10 sign-in.** On an account with this extension, the relying party MUST read
-`grants[id]` and `auth_policies[id]` at the same chain state. If the companion exists and its
-`issued_at` equals the grant's `issued_at`, the relying party MUST reject sign-in, even with a valid
-MIP-0033 §10 signature and a live grant. A companion from an earlier issuance has no effect on the current
-grant's eligibility. The verifier MUST also confirm that the current record carries a read or spend
-permission recognised for that layout. An all-false record is ineligible even if the companion is
-missing. All other MIP-0033 §10 checks still apply to an eligible grant, including equality between the signed
-incarnation and the current `issued_at`.
-
-A relying party MUST recognise the account layout before accepting MIP-0033 §10 sign-in. On an extended
-account, only a successful state read can establish the presence or absence of a companion. A
-verifier that cannot establish eligibility MUST refuse sign-in. A verifier that checks only MIP-0033 §10 liveness
-can accept an authentication-only grant on an extended account.
+**Eligibility for MIP-0033 §10 sign-in.** An action-authentication grant exists only in
+`auth_grants[id]`. MIP-0033 §10 requires a live ordinary record in `grants[id]` and checks the
+incarnation in the signed message against that record's `issued_at`. The issuance rules below
+ensure that while an authentication grant is live, the ordinary slot at the same id is absent,
+revoked, or invalidated by epoch or generation. The existing MIP-0033 §10 verifier therefore rejects even
+a correctly signed sign-in message for the authentication grant. A relying party MUST use the ordinary
+map for MIP-0033 §10. Another live ordinary grant for the same key at a different id retains its own authority.
 
 ## 2. Issuing an authentication grant
 
@@ -60,11 +54,33 @@ or audience. Issuance confers no custody withdrawal, viewing, device-management,
 The owner must consider the effects exposed by each named contract, including changes to its code after
 maintenance.
 
-Use SHA-256 for H. The byte operator `||` concatenates without framing. `padN` right-pads the literal
-ASCII string with zero bytes to exactly N bytes. All fixed-width unsigned integers below are
-little-endian. Contract addresses are their raw 32 bytes. O is a nonzero application-defined identifier.
-The application publishes its operation identifier and an unambiguous, domain-separated argument
-encoding.
+Use SHA-256 for H. The byte operator `||` concatenates without framing. Contract addresses are
+their raw 32 bytes. Fixed-width unsigned integers are little-endian. O is a nonzero,
+application-defined identifier. The application publishes its operation identifier and an
+unambiguous, domain-separated argument encoding.
+
+**Domain separators.** MIP-0021 assigns contract constructions defined by a numbered MIP to the
+`mip-NNNN:` namespace. It requires an ASCII separator of at most 32 bytes ending in `[vN]`, as the
+first element of the hashed value. The following are the exact separators for this amendment. Use
+the literal bytes in a Compact `Bytes<n>` of the listed width, without a length prefix, NUL
+padding, or hashing the separator first. The account address A is a separate field, taken from
+`kernel.self()` after deployment. [MIP-0021 convention and encoding at the same upstream revision](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/7145bf20f76f11224462ae4d16d6096769370311/mips/mip-0021-domain-separation.md#the-convention)
+
+| Symbol | Exact ASCII | Bytes |
+|---|---|---:|
+| POLICY | `mip-0033:grant:auth-policy[v1]` | 30 |
+| SCOPE | `mip-0033:grant:auth-scope[v1]` | 29 |
+| ISSUE(jubjub) | `mip-0033:grant:issue-auth:jj[v1]` | 32 |
+| ISSUE(k256) | `mip-0033:grant:issue-auth:k1[v1]` | 32 |
+| ISSUE(p256) | `mip-0033:grant:issue-auth:r1[v1]` | 32 |
+| USE(jubjub) | `mip-0033:grant:use-auth:jj[v1]` | 30 |
+| USE(k256) | `mip-0033:grant:use-auth:k1[v1]` | 30 |
+
+MIP-0033 §14 documents the existing `midnight:account:` compatibility forms. Continue to use
+the established grant-ID, origin, and device-entry recipes when deriving those values. Each new
+construction above has exactly one encoding. Implementations MUST reject signatures made under
+the padded domains in earlier local drafts. The application-specific resolver bytes in the worked
+example reproduce the existing #218 fixture.
 
 The authentication-capable ACC MUST seal a 32-byte deployment context N at construction, for either
 bootstrap mode. Derive N from the configured chain ID, genesis hash, and fixed checkpoint using the exact
@@ -83,8 +99,8 @@ other representation. Draw a fresh secret 32-byte scope salt S from a cryptograp
 source for every issue, including reissue (MIP-0033 §4.2).
 
 ```text
-policy       = H(pad64("midnight:account:grant:auth:policy:v1") || S || O || u8(count) || C0 || C1)
-scope_digest = H(pad64("midnight:account:grant:auth:issue:v1") || N || policy || u64(expires_at))
+policy       = H(POLICY || A || S || O || u8(count) || C0 || C1)        // 191 input bytes
+scope_digest = H(SCOPE || A || N || policy || u64(expires_at))      // 133 input bytes
 ```
 
 ### Owner authorisation and state
@@ -97,32 +113,57 @@ to be enrolled as a device of the same account (MIP-0033 §3.3). The issuer acce
 establishes neither the scheme nor possession of a valid key. The use circuit enforces both.
 
 The issuing circuit MUST assert that O differs from 32 zero bytes before accepting the policy. It
-derives the policy and scope digest from the arguments it will record. Run the ordinary device issuance seam for
-the installed owner profile, with operation name `issue_auth_grant` and operation arguments
-`id || scope_digest`. Concretely, substitute that operation name in the existing owner `issue_grant`
-domain for that arm, retain the device preimage order, key, envelope, signature checks, and current
-pre-call owner nonce, and apply the same owner-side state transition once. A regular issue signature
-cannot be presented to this entry point.
+derives the policy and scope digest from the approved fields. Let U be the pre-call owner
+`auth_nonce`, K the owner's public key, and R the Jubjub owner's announcement. Encode points as
+in the existing owner `issue_grant` challenge. Hash the following bytes to obtain the device
+challenge for the installed owner arm.
+
+```text
+jubjub: ISSUE(jubjub) || A || R || K || id || scope_digest || u64(U) || u64(grind_nonce)
+k256:   ISSUE(k256)   || A || K || id || scope_digest || u64(U)
+p256:   ISSUE(p256)   || A || K || id || scope_digest || u64(U)
+```
+
+The Jubjub owner preimage is 272 bytes. Both ECDSA owner preimages are 200 bytes. Retain the owner arm's signature
+and envelope checks and apply its normal device state transition exactly once.
 [Owner issuance vector](grant-authentication-issuance-vector.json)
 
-Write the following atomically after validating the device signature and applying the collision
-check in MIP-0033 §7.1. An active record in the current epoch and generation occupies its slot even after its expiry. The
-owner must revoke it before replacement.
+Add `auth_grants: Map<Bytes<32>, AuthGrant>` to the ACC. Each entry holds the following fields.
 
-- In the existing `grants[id]` map, initialise epoch, generation, post-device-seam `issued_at`, active
-  status, zero grant nonce, and window fields as in MIP-0033 §7.1. Set every spend/read flag false, expiry to the
-  approved value, and every clear cap, window bound, read-key hash, and legacy caller commitment to zero.
-  Derive the object, RP, and initial spent commitments per MIP-0033 §4.5 from S and their canonical all-zero
-  plaintext inputs. The authentication issuer alone may create this all-false record. Each existing
-  issuer keeps its ordinary scope checks.
-- In a companion map `auth_policies[id]`, write `{issued_at: Uint<64>, policy: Bytes<32>}` for this
-  exact issuance. Each authentication requires both records and matching issuance. Old or missing
-  companion entries carry no authority. Ordinary issuance MUST never attach an auth policy. Reuse after
-  clearing a map, revocation, recovery, or switching grant types MUST never cause an old policy to match
-  a new issuance. Implementations MUST prevent counter wrap and may remove stale companion entries.
-- Preserve ordinary per-slot revocation, revoke-all generation, and recovery epoch checks. An
-  authentication-only record cannot pass any spending twin's operation flag or trigger a viewing-key
-  handover. An account that adds further spend flags MUST initialise those to false as well.
+| Field | Type | Value at issue |
+|---|---|---|
+| `epoch`, `gen` | `Uint<32>` each | The current `device_epoch` and `grant_generation`, respectively |
+| `issued_at` | `Uint<64>` | The owner’s `auth_nonce` after the device seam advances it |
+| `nonce` | `Uint<64>` | Zero |
+| `active` | `Boolean` | True |
+| `expires_at` | `Uint<64>` | The approved expiry |
+| `policy` | `Bytes<32>` | The commitment computed from the approved operation, audience, and salt |
+
+Both grant kinds retain the MIP-0033 §4.3 identity. A record *occupies* its id when it is present,
+active, and matches both the current epoch and generation. As in MIP-0033 §7.1, expiry prevents use
+but does not free an occupied id. For **every** issuance on an extended account, the circuit MUST
+test occupancy in both maps at that id and abort if either is occupied. Guard each lookup with the
+corresponding membership test. This applies to every existing ordinary issuer as well as each new
+authentication issuer. Every installed issuance verifier must enforce this rule, including those
+available through a legacy ABI.
+
+After those checks and the owner signature succeed, authentication issuance writes the new record
+only to `auth_grants[id]`. Ordinary issuance writes only to `grants[id]` with its existing field
+values and scope rules. The occupancy reads, device transition, and selected map write MUST settle
+atomically. Concurrent issuance at the same id can therefore create at most one occupied record.
+A stale entry may remain in the other map. Fresh owner consent, a fresh scope salt, and a fresh
+`issued_at` are required on reissue, including when switching grant kinds. Implementations MUST reject
+counter exhaustion before any wrap could reactivate an old credential or signature.
+
+The existing device-authorised `revoke_grant_with_<device_arm>` keeps its signed id and dispatches
+to the occupying record in either map. It marks that record inactive, including when it has expired.
+An inert ordinary entry MUST NOT shadow an occupying authentication entry or vice versa. If neither
+map has an occupying entry, the existing MIP-0033 §7.1 ordinary revocation rules apply to the ordinary
+map. An already-inert authentication grant requires no revocation before reissue. Revocation uses one
+device transition. Revoke-all advances the shared generation once, and recovery finalisation advances
+the shared epoch. Clients and circuits MUST use the current epoch and generation when evaluating grant liveness,
+regardless of whether either map is cleared. The owner’s local roster records the grant kind together with the id, incarnation, and
+approved scope so that clients can find the authoritative record.
 
 ### Request, consent, and discovery
 
@@ -141,16 +182,16 @@ with explicit consent. Adding or replacing a caller or operation requires a new 
 approved authentication scope as a `scope` object containing exactly `operation`, `callers`, and
 `expires_at` using the above field encodings. Encode each response object as specified in MIP-0033 §9.6.
 Return the id and salt by the existing response mechanism and omit a view seal for this element. The
-grantee checks attenuation, recomputes id and policy, and confirms the live on-chain record, its fields,
-and matching companion issuance before use. Pending responses require chain confirmation.
+grantee checks attenuation, recomputes id and policy, and confirms the corresponding live on-chain
+authentication record before use. Pending responses require chain confirmation.
 
 For MIP-0033 §9.4 step 8, each authentication element uses the owner challenge for `issue_auth_grant` above. For
 MIP-0033 §9.7, the returned operation MUST equal the requested operation, the approved audience MUST be a
 nonempty subset of the requested audience, and approved expiry MUST be at most the requested expiry when
-0 is treated as infinity. The on-chain expiry MUST exactly equal the approved expiry. Open the on-chain
-companion policy with the returned audience, operation, and salt. Check that the base record has the
-authentication-only field values in this amendment’s §2 and that its epoch and generation are current. Apply the base
-MIP's mismatch handling. The owner's sign-in to the authoriser (MIP-0033 §9.4 step 6) still precedes consent.
+0 is treated as infinity. The on-chain expiry MUST exactly equal the approved expiry. Read
+`auth_grants[id]`, `device_epoch`, and `grant_generation` at the same chain state. Check membership, active status, current epoch and generation, expiry, and
+the policy opening under A, the returned audience, operation, and salt. An ordinary record at the same id
+cannot satisfy this return check. Apply the base MIP's mismatch handling. The owner's sign-in to the authoriser (MIP-0033 §9.4 step 6) still precedes consent.
 Silent reconnect (MIP-0033 §9.8) may rediscover the approved live authentication grant. Rediscovery cannot
 establish a MIP-0033 §10 session or return a view seal for that element. Issuing, replacing, or broadening an
 authentication permission always requires owner consent.
@@ -198,29 +239,26 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
 
 1. Require normal activated-account grant use. Read A from `kernel.self()`. Require `kernel.caller()` to
    contain a contract address and take C directly from it. Direct and user-address calls abort. Verify
-   key admissibility per MIP-0033 §3.3. This profile tightens the Jubjub rule for both the public
-   key `pk` and the signature announcement `R`. For each point P, the verifier MUST enforce canonical
-   on-curve coordinates, P distinct from the identity, and membership in the subgroup of prime order
-   `r_J` (equivalently, `[r_J]P` is the identity). Checking only `[8]P` against the identity is
-   insufficient. The k256 verifier MUST derive id with envelope fixed to 0. The Jubjub verifier
+   key admissibility per MIP-0033 §3.3. Apply the Jubjub point check below independently to the
+   public key `pk` and the signature announcement `R`. The k256 verifier MUST derive id with envelope fixed to 0. The Jubjub verifier
    uses the arm-specific identity tag and no envelope byte. Derive id with MIP-0033 §4.3 and
-   require exact equality with `expected_id`. Assert `grants.member(id)` and `auth_policies.member(id)`
-   for that derived id. If either assertion fails, abort. After both succeed, read
-   `g = grants.lookup(id)` and `companion = auth_policies.lookup(id)`.
-2. Require g to be active in the current device epoch and grant generation, require
-   `companion.issued_at == g.issued_at`, and require all spend/read flags to be false.
-   At nonzero expiry, require `kernel.blockTimeLessThan(expires_at)`. Zero skips the time query.
+   require exact equality with `expected_id`. Assert `auth_grants.member(id)` for that derived id.
+   If absent, abort. Only after membership succeeds, read `g = auth_grants.lookup(id)`.
+2. Require `g.active`, `g.epoch == device_epoch`, and `g.gen == grant_generation`. At nonzero
+   `g.expires_at`, require `kernel.blockTimeLessThan(g.expires_at)`. Zero skips the time query.
    Assert that the supplied operation differs from 32 zero bytes. Recompute the policy commitment
-   from that operation, the salt, and the canonical audience encoding in this amendment’s §2.
-   Require it to equal `companion.policy` and require C to equal one of the occupied caller addresses.
+   from A, that operation, the salt, and the canonical audience encoding in this amendment’s §2.
+   Require it to equal `g.policy` and require C to equal one of the occupied caller addresses.
 3. Construct and verify the challenge below. An implementation MUST reject malformed coordinates,
    points, signatures, and out-of-range scalars in its proof relation. On success increment only
    `g.nonce` and the account's ordinary `round`, once each and with checked arithmetic. The
-   authentication call preserves `spent_commit`, balances, device nonce, epoch, counters, permissions,
-   and recovery state apart from those two increments. A failed call or failed consuming action commits
-   neither transition. Place both actions in the same atomic segment when constructing the transaction.
+   authentication call writes the nonce back to `auth_grants[id]` and preserves every other field of
+   that record. Ordinary grants, balances, device state, and recovery state retain their values. A
+   failed call or failed consuming action commits neither transition. Both actions MUST occupy the
+   same atomic segment.
 4. The public call relationship, entry point, id, operation, and argument digest can link uses. The
-   nonce, expiry, and record writes have the ordinary ledger visibility. The set of all authorised
+   map name and membership reveal the grant kind. The id, epoch, generation, issuance, nonce, active
+   status, expiry, and policy commitment are public record data. The set of all authorised
    callers and the plaintext operation are hidden at issuance by the salted policy commitment. Use
    reveals the immediate caller and O. The ACC MUST keep the grantee key, origin, slot, salt,
    other caller, raw application arguments, and signature out of its public call and write-back. Knowing a candidate public key and likely
@@ -228,26 +266,59 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
    arguments may also be recoverable by guessing D. The consumer’s own registration and action
    disclosures may reveal more.
 
+### Jubjub point check
+
+For each P, interpret its two 32-byte little-endian coordinates as unsigned integers. Require
+`x < q` and `y < q` before field conversion, where `q = 0x73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001`.
+Require the Jubjub equation `y² − x² = 1 + d·x²·y²` over Fq, where `d = −10240/10241`,
+and reject the identity `(0,1)`. In Compact the same identity is `ecMulGenerator(0 as JubjubScalar)`.
+The proof MUST bind those exact coordinates to the point used in the signature equation and to its
+serialisation in every applicable hash (grant ID for pk, signing challenge for both).
+
+The following proof relation enforces prime-order membership. Supply a private point Q on the same
+curve, enforce its curve equation, double it three times, and constrain both output coordinates to
+equal the original `(x,y)`. For each doubling of `(u,v)` to `(u′,v′)`, set `t = d·u²·v²`
+and constrain `(1+t)·u′ = 2uv` and `(1−t)·v′ = v²+u²`, with both denominators nonzero in Fq.
+The full curve has order `8·r_J`, where
+`r_J = 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7`. The image of
+multiplication by eight is exactly its prime-order subgroup. For a valid P a prover can obtain
+Q as `[8⁻¹ mod r_J]P`.
+
+An implementation MAY reuse a checked point-construction gadget that enforces this relation or an
+equivalent one. The Midnight circuits 7.2.4 gadget assigns a cofactor root and equates both
+coordinates of the resulting point to its inputs. In #229, inspect the emitted constraints for both
+pk and R and exercise each input independently. Host decoding and the test `[8]P ≠ (0,1)` alone cannot establish this property.
+[Coordinate equality](https://github.com/midnightntwrk/midnight-zk/blob/cfa6250fda094bc62ddd2050c001024052624173/circuits/src/ecc/native/edwards_chip.rs#L786-L800) · [Cofactor-root assignment](https://github.com/midnightntwrk/midnight-zk/blob/cfa6250fda094bc62ddd2050c001024052624173/circuits/src/ecc/native/edwards_chip.rs#L841-L855)
+
+An independent full-curve check can start at `(0,1)`, scan the bits of the integer `r_J` from
+most to least significant, double for each bit and add P for each set bit. The final point must
+equal `(0,1)`. This check uses integer bits without scalar reduction. Implementations MUST NOT
+use `ecMul(P,r_J)` as the subgroup test. Reducing that scalar modulo `r_J` yields zero and
+makes the identity test vacuous. Compact 0.35.0
+(`debb05f94`) refused a bare `r_J as JubjubScalar` literal at its unsigned-integer width check.
+With an intervening `as Field` cast, the generated pure circuit passed the integer to runtime
+0.20.0, which returned the identity for `ecMul(G,r_J)`. An operation on an already decoded
+subgroup point does not test the original coordinates.
+
 ### Challenge
 
 Let `pk` and Jubjub announcement R each denote affine `x || y`, 32 bytes per coordinate, little-endian
 and canonical. Encode a Jubjub signature as `R.x || R.y || u256(s)`.
 Let I be the MIP-0033 §4.3 grant id, D the application's 32-byte argument hash, and `issued_at`
-and `nonce` the base record's current counters. The grantee reads N, A, policy, and both counters before
+and `nonce` the counters read from `auth_grants[I]`. The grantee reads N, A, policy, and both counters before
 signing. The caller address signed is the contract that will call the ACC on this route. Re-read state
 and sign again if the counters or issuance change.
 
 ```text
-DST = H(pad64("midnight:account:grant:auth:" || marker || "v1:authenticate"))
-k1: preimage = DST || A || pk || I || u64(issued_at) || N || C || O || D || u64(nonce)
-v1: preimage = DST || A || R || pk || I || u64(issued_at) || N || C || O || D || u64(nonce) || u64(grind_nonce)
+k1: preimage = USE(k256)   || A || pk || I || u64(issued_at) || N || C || O || D || u64(nonce)
+v1: preimage = USE(jubjub) || A || R || pk || I || u64(issued_at) || N || C || O || D || u64(nonce) || u64(grind_nonce)
 h = H(preimage)
 ```
 
-| Grantee profile | Marker and preimage width | Verification |
+| Grantee profile | Preimage width | Verification |
 |---|---|---|
-| MIP-0033 `schnorr_jubjub` (v1) | empty, 376 bytes | Use the MIP-0033 §6.2 ground Schnorr challenge. Decode c as the unsigned little-endian integer represented by h and require `c < r_J`, canonical prime-order nonidentity pk and R, and canonical response `s < r_J`. Verify `[s]G = R + [c]pk`. Sign with fresh secret nonce r, R = [r]G, and `s = (r + c·sk) mod r_J`, grinding the unsigned 64-bit suffix for an admissible c. |
-| MIP-0033 `ecdsa_secp256k1_sha256` (k1), envelope 0 | `k1:`, 304 bytes | The fixed zero envelope byte is included in I. Verify ECDSA over `H(h)` as specified by MIP-0033 §§3.1, 3.3, and 6.2. Interpret the signing digest big-endian. Accept both high-S and low-S canonical scalars and convert each wire scalar from its 32-byte little-endian encoding. |
+| MIP-0033 `schnorr_jubjub` (v1) | 374 bytes | Use the MIP-0033 §6.2 ground Schnorr challenge. Decode c as the unsigned little-endian integer represented by h and require `c < r_J`, canonical prime-order nonidentity pk and R, and canonical response `s < r_J`. Verify `[s]G = R + [c]pk`. Sign with fresh secret nonce r, R = [r]G, and `s = (r + c·sk) mod r_J`, grinding the unsigned 64-bit suffix for an admissible c. |
+| MIP-0033 `ecdsa_secp256k1_sha256` (k1), envelope 0 | 302 bytes | The fixed zero envelope byte is included in I. Verify ECDSA over `H(h)` as specified by MIP-0033 §§3.1, 3.3, and 6.2. Interpret the signing digest big-endian. Accept both high-S and low-S canonical scalars and convert each wire scalar from its 32-byte little-endian encoding. |
 
 This first profile defines the two entry points above. Envelope 1 retains its read-only rule.
 P-256/WebAuthn authentication would need a specified RP/origin binding for this operation, a bounded
@@ -263,8 +334,14 @@ Each entry in `jubjub_refusals` replaces one input to the Jubjub signature verif
 vector. Decode `replacement_le` as a scalar or as affine `x || y`, according to `field`. The verifier
 checks the input before evaluating the signature equation. The cases distinguish scalar bounds,
 noncanonical coordinates, off-curve points, the identity, and subgroup membership for both pk and R.
-The `operation_refusals` entries exercise the 32-byte nonzero operation rule shared by the two
-encoders. These are off-chain checks. Issue [#229](https://github.com/midnightntwrk/passport/issues/229)
+The vector runner also constructs a cofactor root for the valid pk and R, doubles it three times,
+and compares both recovered coordinates. Applying the same construction to each mixed-order
+substitution fails equality to the supplied point. The `operation_refusals` entries exercise the 32-byte nonzero operation rule shared by the two
+encoders. The generator checks that three doublings reproduce the original coordinates of each valid pk and R
+and distinguish an on-curve torsion substitution. It also evaluates the base MIP-0033 §10 chain-state predicate against ordinary
+and authentication record snapshots. The predicate reads only `grants[id]` and evaluates the ordinary
+record’s nested `scope.expires_at`. The other sign-in requirements, including a valid §10 message and
+signature, are preconditions for these cases. A separate Compact 0.35.0 pure-circuit check reproduced the policy and scope digests, the k256 owner challenge, and both use challenges with each tested caller. These are off-chain checks. Issue [#229](https://github.com/midnightntwrk/passport/issues/229)
 covers enforcement by the ACC.
 
 To verify owner issuance and reproduce the signing and refusal vectors, use Node 22 with the locked
@@ -278,6 +355,7 @@ node ../docs/mps-mip/mips/grant-authentication-vectors.mjs | cmp - ../docs/mps-m
 
 A registry stores the owner ACC for a name and the expected I established under this amendment’s §1. It verifies the
 actual name against the stored record and constructs the following values from its own circuit inputs.
+Here `pad32` right-pads the fixture’s application strings with zero bytes to 32 bytes.
 
 ```text
 O = pad32("registry:set_resolver:v1")
@@ -305,9 +383,10 @@ require the checks below.
 
 ## 5. Compatibility and conformance for #229
 
-Introduce the companion map and sealed context on a fresh reference deployment. Existing grant IDs,
-spending challenges, issue/revoke entry points, and stored spend scopes retain their encodings. A missing
-companion record always denies authentication. Do not infer this capability from schema 4 or the
+Deploy the separate authentication map, sealed context, and coordinated issuance and revocation
+verifiers together on a fresh reference account. Ordinary grant IDs, spending challenges, owner
+issue/revoke signing bytes, and stored spend scopes retain their encodings. The new layout requires
+updated verifiers behind the existing owner ABIs. Do not infer this capability from schema 4 or the
 [schema 5 proposed for unshielded transfers](https://github.com/midnightntwrk/passport/pull/226). Assign
 the combined deployment's schema identifier against the then-current layout in #229 and advertise the
 installed feature and profiles explicitly. Existing deployments and saved grants require no
@@ -316,22 +395,21 @@ reinterpretation or implicit migration.
 Apply these changes to the base MIP's combined conformance profile.
 
 - **MIP-0033 §12 AUTH-1 and §13 GR-1/2.** Admit the two authentication entry points in this amendment’s §3. Each verifies the key
-  against its live grant and matching companion policy in the ACC. Only the device seam may issue that
-  pair. No application can turn an authentication result into a grant withdrawal.
+  against its live record and policy in `auth_grants`. Only the device seam may issue that record. No application can turn an authentication result into a grant withdrawal.
 - **GR-3/4/7/13/16.** Authentication uses the existing id, issuance, and per-grant nonce. Its signed
   fields and committed policy replace the asset arguments for this operation. Grant use increments the
   nonce and round. The issuer binds the approved operation, audience, deployment, and expiry through the
   authentication issue digest.
 - **GR-15/19.** The legacy caller commitment continues to govern spending. Authentication always checks
-  the actual immediate caller against the opened audience, even though the legacy commitment in this
-  record is zero. The exercised caller, O, and D have the disclosure boundary in this amendment’s §3.
+  the actual immediate caller against the opened audience in its dedicated record. The exercised caller, O, and D have the disclosure boundary in this amendment’s §3.
 
 | Case | Required observation |
 |---|---|
-| Independent signing | Recompute the owner scope digest and signed issuance, and both grantee preimages and signatures from the vectors. Verify them against the compiled entry points and with an independent signer. Flip the owner-approved operation, caller, expiry, or deployment and require rejection. |
+| Independent signing | Recompute the owner scope digest and signed issuance, and both grantee preimages and signatures from the vectors. Verify them against the compiled entry points and with an independent signer. Flip the owner-approved operation, caller, expiry, or deployment and require rejection. Reject padded and prehashed variants of the new separators. Verify every installed issuer against its specified tag. |
 | Consumer and credential | For each supported grantee profile, issue a grant, execute a resolver change, and trace the nonce and round. With a second *live* grant to a different key, swap expected id, key, arm, origin, slot, or target ACC. Try a valid signature from the other key. Each substitution fails. Exercise malformed keys/announcements including small- and mixed-order Jubjub, invalid signature scalars, and both valid k1 S forms. Request k1 envelope 1 and verify the authoriser refuses. Issue an opaque envelope-1 id directly and confirm the k256 authentication verifier rejects it. |
 | Caller and payload | Exercise one- and two-member audiences, both immediate callers, and both relay directions. Refuse direct/user calls, an unlisted child of a listed parent, a signature for the other listed address, changed operation/name/resolver, and a substituted policy opening. Reject a zero operation in a request, in direct owner issuance, and at use. Reject empty, duplicate, or unsorted audiences and a nonzero padded caller. |
-| Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces, and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry, slot revoke, revoke-all, recovery epoch change, and reissue with nonce reset. Old signatures and old companion entries must fail under the new issuance. Test counter exhaustion and differing N. |
-| Off-chain sign-in | Present an otherwise valid MIP-0033 §10 message for a live authentication-only grant and require refusal. Revoke it and issue an ordinary grant with the same id. With the old companion retained, a fresh MIP-0033 §10 message for the new issuance must pass, and the old incarnation must fail. Repeat with the stale companion removed. Refuse an all-false grant with a missing companion. Refuse sign-in if the verifier cannot read the companion state or recognise the layout. |
+| Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces, and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry, slot revoke, revoke-all, recovery epoch change, and reissue with nonce reset. Fresh issuance in either map must not reactivate any earlier signature. Verify both retained and cleared stale records after epoch and generation changes. Test counter exhaustion and differing N. |
+| Off-chain sign-in | Run an unchanged MIP-0033 §10 verifier against an otherwise valid sign-in message for a live authentication grant. Require refusal with the ordinary slot absent, revoked, and stale by epoch or generation. After revoke and ordinary reissue at the same id, a fresh ordinary sign-in must pass and a message naming the earlier issuance must fail. Retain the old authentication tombstone during the test. |
+| Cross-map exclusivity | Try both issuance orders at one id through every installed owner issuer, including legacy ordinary ABIs. Reject replacement of an occupying record, including after expiry. Race ordinary and authentication issuance from one pre-state and verify that at most one settles. Revoke the occupying record with a stale entry in the opposite map, then reissue the other kind with a fresh incarnation. Confirm failed issuance and revocation have no partial state effects. |
 | Atomicity and authority | Force the registry action to fail after a valid ACC check. Compare pre/post registry state, grant nonce, round, and custody state on failure. On success verify the one application update plus the two specified ACC increments. Refuse authentication on a spending or read-only grant, and refuse withdrawal with an authentication grant. Revoke the authentication grant and successfully issue an ordinary grant at the same id. Authentication must then fail with either an old or a fresh signature. |
 | Disclosure and deployment | Inspect call transcripts and issued records for the stated public fields. Report enforcing layers for each case, installed verifier roster, circuit sizes, and reproducible test commands. Record which paths settle on a node and which run only in the simulator, prover, or in-memory ledger. |

@@ -21,6 +21,13 @@ function padAscii(value, width = 32) {
   return bytes;
 }
 
+function proposedDomain(label, width) {
+  assert.match(label, /^mip-0033:grant:[a-z0-9-]+(?::[a-z0-9]+)?\[v1\]$/);
+  const bytes = Buffer.from(label, 'ascii');
+  assert.equal(bytes.length, width);
+  return bytes;
+}
+
 function le(value, width) {
   return Buffer.from(BigInt(value).toString(16).padStart(2 * width, '0'), 'hex').reverse();
 }
@@ -101,8 +108,8 @@ function verifyK256(pk, message, signature) {
 function signVector(arm) {
   const jubjub = arm === 'v1';
   const marker = jubjub ? '' : 'k1:';
-  const tag = 'midnight:account:grant:auth:' + marker + 'v1:authenticate';
-  const dst = sha256(padAscii(tag, 64));
+  const tag = jubjub ? 'mip-0033:grant:use-auth:jj[v1]' : 'mip-0033:grant:use-auth:k1[v1]';
+  const tagBytes = proposedDomain(tag, 30);
   const pk = jubjub ? ecMulGenerator(secret) : secp256k1.Point.BASE.toAffine();
   const key = pointBytes(pk);
   const idTag = padAscii('midnight:account:grant:id:' + marker + 'v1');
@@ -112,7 +119,7 @@ function signVector(arm) {
   const nonceScalar = 2n;
   const announcement = jubjub ? ecMulGenerator(nonceScalar) : null;
   function preimage(immediateCaller, grindNonce) {
-    const parts = [dst, self];
+    const parts = [tagBytes, self];
     if (jubjub) parts.push(pointBytes(announcement));
     parts.push(key, grantId, le(issuedAt, 8), deploymentTag, immediateCaller, checkedOperation(operation), argsHash, le(nonce, 8));
     if (jubjub) parts.push(le(grindNonce, 8));
@@ -126,12 +133,12 @@ function signVector(arm) {
     bytes = preimage(caller, ++grindNonce);
     h = sha256(bytes);
   }
-  assert.equal(bytes.length, jubjub ? 376 : 304);
+  assert.equal(bytes.length, jubjub ? 374 : 302);
 
   const otherCaller = Buffer.alloc(32, 0x67);
   const wrongChallenge = sha256(preimage(otherCaller, grindNonce));
   const vector = {
-    arm, tag, dst: hex(dst), pk_xy_le: hex(key), grant_id: hex(grantId),
+    arm, tag, tag_hex: hex(tagBytes), pk_xy_le: hex(key), grant_id: hex(grantId),
     preimage: hex(bytes), challenge: hex(h),
     substituted_caller: hex(otherCaller), substituted_caller_challenge: hex(wrongChallenge),
   };
@@ -150,6 +157,10 @@ function signVector(arm) {
     // Verify with OpenSSL over the challenge as message, independently of the signer.
     assert(verifyK256(pk, h, signature));
     assert(!verifyK256(pk, wrongChallenge, signature));
+    const body = bytes.subarray(tagBytes.length);
+    for (const wrongPrefix of [sha256(tagBytes), padAscii(tag, 64), sha256(padAscii(tag, 64))]) {
+      assert(!verifyK256(pk, sha256(wrongPrefix, body), signature));
+    }
     Object.assign(vector, {
       envelope: 0, signed_digest: hex(digest),
       r_le: hex(Buffer.from(signature.subarray(0, 32)).reverse()),
@@ -185,13 +196,13 @@ function verifyIssuance(grant) {
   assert.equal(scope.caller_count, 2);
   assert(bytes(scope.caller0).compare(bytes(scope.caller1)) < 0);
   const policy = Buffer.concat([
-    padAscii('midnight:account:grant:auth:policy:v1', 64), bytes(scope.scope_salt), scopeOperation,
+    proposedDomain('mip-0033:grant:auth-policy[v1]', 30), self, bytes(scope.scope_salt), scopeOperation,
     le(scope.caller_count, 1), caller, bytes(scope.caller1),
   ]);
   assert.equal(scope.policy_preimage, hex(policy));
   assert.equal(scope.auth_policy, hex(sha256(policy)));
   const issueScope = Buffer.concat([
-    padAscii('midnight:account:grant:auth:issue:v1', 64), deploymentTag, sha256(policy), le(scope.expires_at, 8),
+    proposedDomain('mip-0033:grant:auth-scope[v1]', 29), self, deploymentTag, sha256(policy), le(scope.expires_at, 8),
   ]);
   assert.equal(scope.scope_preimage, hex(issueScope));
   assert.equal(scope.scope_digest, hex(sha256(issueScope)));
@@ -205,10 +216,10 @@ function verifyIssuance(grant) {
     padAscii('midnight:account:device:k1:v2'), self, key, le(owner.envelope, 1),
     le(owner.device_epoch, 4), le(owner.use_counter, 8),
   )));
-  assert.equal(issuance.tag, 'midnight:account:auth:k1:v1:issue_auth_grant');
-  const dst = sha256(padAscii(issuance.tag, 64));
-  assert.equal(issuance.dst, hex(dst));
-  const preimage = Buffer.concat([dst, self, key, bytes(grant.grant_id), sha256(issueScope), le(owner.auth_nonce, 8)]);
+  assert.equal(issuance.tag, 'mip-0033:grant:issue-auth:k1[v1]');
+  const tagBytes = proposedDomain(issuance.tag, 32);
+  assert.equal(issuance.tag_hex, hex(tagBytes));
+  const preimage = Buffer.concat([tagBytes, self, key, bytes(grant.grant_id), sha256(issueScope), le(owner.auth_nonce, 8)]);
   const challenge = sha256(preimage);
   assert.equal(issuance.preimage, hex(preimage));
   assert.equal(issuance.challenge, hex(challenge));
@@ -221,6 +232,27 @@ function verifyIssuance(grant) {
 }
 
 // A refusal vector replaces exactly one input of the v1 signing vector.
+// Exercise the amendment’s three-doubling relation separately from Noble’s subgroup predicate.
+function checkCofactorRootRelation({ pk, R }) {
+  const inverseCofactor = Jubjub.Fn.inv(8n);
+  const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
+  for (const original of [pk, R]) {
+    const point = Jubjub.fromAffine(original);
+    point.assertValidity();
+    assert(!point.is0());
+    const root = point.multiply(inverseCofactor);
+    root.assertValidity();
+    const recovered = root.double().double().double().toAffine();
+    assert.deepEqual(recovered, original);
+    const mixed = point.add(orderTwo);
+    mixed.assertValidity();
+    assert(!mixed.is0());
+    const candidate = mixed.multiply(inverseCofactor);
+    assert.deepEqual(candidate.double().double().double().toAffine(), original);
+    assert.notDeepEqual(recovered, mixed.toAffine());
+  }
+}
+
 // Check the admissibility predicate itself before asking the signature verifier.
 function jubjubRefusals(vector) {
   const point = xy => {
@@ -233,6 +265,7 @@ function jubjubRefusals(vector) {
     s: intLE(Buffer.from(vector.s_le, 'hex')), c: intLE(Buffer.from(vector.challenge, 'hex')),
   };
   assert.equal(jubjubInputError(base), null);
+  checkCofactorRootRelation(base);
   const cases = [];
   function check(name, field, replacement, expectedError) {
     const inputs = { ...base, [field]: replacement };
@@ -267,7 +300,59 @@ function jubjubRefusals(vector) {
   return cases;
 }
 
+// Verify the chain-state clause of base MIP-0033 §10 on independent ledger snapshots.
+// Message, origin, signature, time-of-message and relying-party nonce checks precede this clause.
+function legacySignInState(ledger, grantId, incarnation, now) {
+  const g = ledger.grants[grantId];
+  return !!g && g.active && g.epoch === ledger.device_epoch && g.gen === ledger.grant_generation &&
+    (g.scope.expires_at === 0 || now < g.scope.expires_at) && g.issued_at === incarnation;
+}
+
+function checkLegacySignInLookup(grantId) {
+  const now = 1800000000;
+  const old = { active: true, epoch: 2, gen: 3, scope: { expires_at: now + 1 }, issued_at: 256 };
+  const authOnly = { active: true, epoch: 2, gen: 3, expires_at: now + 1, issued_at: 257 };
+  const next = { ...old, issued_at: 258 };
+  const ledger = (ordinary, auth, epoch = 2, generation = 3) => ({
+    device_epoch: epoch, grant_generation: generation,
+    grants: ordinary ? { [grantId]: ordinary } : {},
+    auth_grants: auth ? { [grantId]: auth } : {},
+  });
+  // Settled snapshots for each issuance, including switches between grant types.
+  const before = ledger(old);
+  const auth = ledger(null, authOnly);
+  const ordinary = ledger(next);
+  const revokedOrdinary = ledger({ ...old, active: false }, authOnly);
+  const staleEpoch = ledger({ ...old, epoch: 1 }, authOnly);
+  const staleGeneration = ledger({ ...old, gen: 2 }, authOnly);
+  const revokedAuth = ledger(next, { ...authOnly, active: false });
+  const checks = [
+    [before, old.issued_at, true, 'ordinary grant before replacement'],
+    [auth, authOnly.issued_at, false, 'live auth grant hidden from legacy lookup'],
+    [auth, old.issued_at, false, 'ordinary grant replaced by auth grant'],
+    [revokedOrdinary, old.issued_at, false, 'retired ordinary record alongside live auth grant'],
+    [revokedOrdinary, authOnly.issued_at, false, 'auth incarnation alongside retired ordinary record'],
+    [staleEpoch, old.issued_at, false, 'stale ordinary epoch alongside live auth grant'],
+    [staleEpoch, authOnly.issued_at, false, 'auth incarnation alongside stale ordinary epoch'],
+    [staleGeneration, old.issued_at, false, 'stale ordinary generation alongside live auth grant'],
+    [staleGeneration, authOnly.issued_at, false, 'auth incarnation alongside stale ordinary generation'],
+    [ordinary, next.issued_at, true, 'auth grant replaced by ordinary grant'],
+    [revokedAuth, next.issued_at, true, 'ordinary reissue alongside retired auth grant'],
+    [revokedAuth, authOnly.issued_at, false, 'retired auth incarnation alongside ordinary reissue'],
+    [ordinary, authOnly.issued_at, false, 'old auth incarnation after ordinary reissue'],
+    [ledger({ ...next, active: false }), next.issued_at, false, 'revoked ordinary grant'],
+    [ledger(next, null, 3), next.issued_at, false, 'recovery changed device epoch'],
+    [ledger(next, null, 2, 4), next.issued_at, false, 'revoke-all changed grant generation'],
+    [ledger({ ...next, scope: { expires_at: now } }), next.issued_at, false, 'expiry at the current second'],
+    [ledger({ ...next, scope: { expires_at: 0 } }), next.issued_at, true, 'unbounded ordinary grant'],
+  ];
+  for (const [snapshot, incarnation, expected, name] of checks) {
+    assert.equal(legacySignInState(snapshot, grantId, incarnation, now), expected, name);
+  }
+}
+
 const vectors = ['v1', 'k1'].map(signVector);
+checkLegacySignInLookup(vectors[0].grant_id);
 verifyIssuance(vectors[0]);
 const operation_refusals = [Buffer.alloc(32), Buffer.alloc(31, 1)].map(bytes => {
   assert.throws(() => checkedOperation(bytes), /operation must be 32 bytes and nonzero/);
