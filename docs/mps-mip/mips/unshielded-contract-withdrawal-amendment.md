@@ -208,10 +208,14 @@ the actual color and limits alongside that choice. The response may narrow a req
 §9 but cannot add this permission.
 
 **Recipient pin.** Wire `bounds.recipient = {"kind":"contract","value":"<64 hex>"}` encodes kind
-3 and the actual contract-address bytes. At use require kind 3 and equality to the signed
-recipient, or kind 0 (wildcard, canonical zero pin bytes) and a signed contract address chosen
-for this call. A user or Zswap pin cannot admit this operation, even with equal bytes. A contract pin binds
-only the first receiving address. The payee can spend or forward funds after receipt. For a
+3 and the actual contract-address bytes. Every schema-5 issuance circuit, including the legacy
+issue ABI, MUST reject `recipient_kind == 0` unless the supplied `recipient: Bytes<32>` is
+32 zero bytes. Apply this check to the supplied scope before writing the grant. Silently
+zeroing the bytes would change the scope the device signed.
+
+At spend, kind 3 requires equality between the pin and the signed contract address. Kind 0
+admits any signed contract address within the grant's operation and spending bounds. A user or
+Zswap pin cannot admit this operation, even with equal bytes. A contract pin binds only the first receiving address. The payee can spend or forward funds after receipt. For a
 wildcard, assume the grantee can direct the entire permitted amount to itself, subject to the
 color, per-call and cumulative caps, expiry, and caller restriction. A recipient kind
 incompatible with every requested operation is invalid at issue. Each twin
@@ -231,7 +235,7 @@ reject other widths before enrolling a device or issuing a P256 grant. Never pad
 the origin. The general grant-ID recipe below accepts the canonical client ID at its own
 length. Both P256 fixture origins satisfy the reference profile.
 [Reference profile](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L7) ·
-[P256 grant origin check](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account-p256.compact#L323-L327)
+[P256 grant origin check](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account-p256.compact#L325-L326)
 
 ```text
 origin_hash = H(pad(32, "midnight:account:grant:origin:v1") || ASCII(client_id))
@@ -296,10 +300,11 @@ value against `max_coin_value`.
 **Legacy grants.** Existing deployments continue to use their own schema and verifiers. On
 schema 5 the legacy issue ABI and challenge still take their original fields and scope digest,
 and MUST write the new permission as false. A client reading an older record treats the missing
-flag as false. A wildcard broadens the choice of recipient within an explicitly granted
-operation. A kind-3 pin can restrict a legacy shielded contract payment. Neither grants
-unshielded contract spending. Only a fresh, explicitly consented issuance can enable contract
-payments. A live record must be revoked before same-ID replacement. The new issuance's
+flag as false. Baseline issuance can accept a spend grant with kind 0 and nonzero recipient
+bytes. Those bytes still enter the object commitment and must be preserved to open it. Wallets
+MUST display an existing kind-0 grant as unrestricted within its granted operations, even if the
+committed bytes resemble an address. A kind-3 pin can restrict a legacy shielded contract payment.
+Enabling unshielded contract payments requires a fresh, explicitly consented issuance. A live record must be revoked before same-ID replacement. The new issuance's
 `issued_at` invalidates outstanding spend signatures even if the per-grant nonce restarts. Issue
 #224 targets redeployment for the layout change. Installing a verifier on a schema-4 account alone
 cannot change its record layout.
@@ -333,6 +338,7 @@ construction.
 | Concurrent payers | Prepare A→B and C→B from the same B state and submit for the same block. Cover same-color and different-color receipts. Record the actual ordering and which attempts settle or become stale. Rebuild outstanding payments after contention ceases. Verify one debit per payer, both credits exactly once, and B's round +2 after both settle. |
 | Deposit ordered first | Test a pending inbound payment and a pending outbound payment in separate cases. In each, order one funded receipt at B ahead of the prepared payment. Record round and balance reads, settlement or refusal, and retries. Once the competing receipt has settled, verify recovery to one payment with no duplicate debit or credit. A refused attempt consumes no authorisation counter. |
 | Entry-point selection | A conforming wallet refuses to compose an alternative receive circuit on B. For #224, record the separate ledger result with the same signed B, color, and amount on device and grant routes. On the grant route omit the wallet check in the control. Check actual balances and B's mirror independently. A changed immediate address must fail verification against the original signature or any applicable grant pin. |
+| Wildcard issuance | For each schema-5 issuing arm and both issue ABIs, sign an otherwise valid spend scope with kind 0 and one nonzero recipient byte. The circuit must refuse even with a valid signature, leaving the grant map, device entry, account nonce, and round unchanged. With a fresh signature over 32 zero recipient bytes, issuance must succeed. Verify that a pre-existing legacy kind-0 spend grant with nonzero pin bytes displays as unrestricted and still opens with its original bytes. |
 | Wildcard consent | Confirm the default shows the intended pinned address. Switching to any contract requires explicit consent showing the self-payment consequence and limits. Verify an unrestricted-recipient grant permits a grantee-controlled payee within those limits, and a pin to B refuses that other payee. |
 | Signing key selection | Reproduce every positive signature. Keep the signed digest and signature fixed and verify with the generator and the other role's key on the same arm. Both must fail. For a grant spend, also substitute the device key when deriving the grant ID or hashing the signing key and require disagreement with the published ID or challenge. |
 | Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance. Reissue the same ID from a different device with the same local use counter as the original issuer. Verify that the new record takes the later account nonce and refuses an old signature even at the same grant nonce. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
