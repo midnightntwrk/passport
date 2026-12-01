@@ -43,8 +43,11 @@ deposit_unshielded(color: Bytes<32>, amount: Uint<128>): []
 1. For a device payment, the payer chooses the receiving account. For a grant payment, the grantee
    chooses a destination within the issued scope and signs for that address. The submitting wallet
    resolves the selected address and checks the deployed payee's `spec_version` and deposit ABI.
-   A schema-5 payer MAY pay a recognised schema-4 Passport payee using its existing deposit
-   circuit. The wallet presents the payer, recipient, unshielded color, and amount for approval.
+   The Passport wallet supports a schema-5 payee and MAY support a recognised schema-4 Passport
+   payee using its existing deposit circuit. For a non-Passport contract, unsupported schema,
+   or missing deposit ABI, it MUST report an unsupported recipient before requesting a payment
+   signature or composing either call. This applies to device, pinned-grant, and wildcard-grant
+   payments alike. The wallet presents the payer, recipient, unshielded color, and amount for approval.
    NIGHT uses 32 zero bytes. Any other unshielded color follows the same path. The payer circuit MUST require a positive amount and
    a recipient distinct from itself in this inter-account profile.
 2. The payer circuit MUST verify §2 or §3 against the actual call. It MUST find the color in its
@@ -199,12 +202,17 @@ required or implied. Carry the feature and bounds in the existing GrantRequest v
 `scopedProperties[chain]["midnight:account:grants"]`. Advertise support only for a deployed
 payer schema and installed arm that can execute it. The coarse OWS `midnight:unshielded`
 connection scope cannot confer it. An unsupported peer rejects the requested feature. Consent
-MUST name contract payments and show the color, recipient restriction, caps, expiry, and any
-caller restriction. The authoriser MUST default to a kind-3 pin to the intended Passport payee. A wildcard
+MUST name contract payments and show the color, recipient restriction, caps, and expiry.
+The authoriser MUST reject a request combining this permission with a caller restriction as
+`invalid_scope` before consent or signing. It MUST NOT offer a caller pin for this permission
+or silently drop a requested pin. The authoriser MUST default to a kind-3 pin to the intended Passport payee. A wildcard
 requires a separate, explicit choice by the issuer. Its consent text MUST explain the spending
 authority in ordinary terms. For example, “The grantee can spend up to this limit on any
 contract, including one it controls. It can move the funds on to its own user address.” Show
-the actual color and limits alongside that choice. The response may narrow a request under
+the actual color and limits alongside that choice. This describes the authority the grant
+circuit gives a wildcard holder. The Passport wallet's compatibility check in §1.1 limits
+that wallet's payment flow. A different builder can select any contract address within the
+grant, subject to §1.4's settlement requirements. The response may narrow a request under
 §9 but cannot add this permission.
 
 **Recipient pin.** Wire `bounds.recipient = {"kind":"contract","value":"<64 hex>"}` encodes kind
@@ -217,10 +225,17 @@ At spend, kind 3 requires equality between the pin and the signed contract addre
 admits any signed contract address within the grant's operation and spending bounds. A user or
 Zswap pin cannot admit this operation, even with equal bytes. A contract pin binds only the first receiving address. The payee can spend or forward funds after receipt. For a
 wildcard, assume the grantee can direct the entire permitted amount to itself, subject to the
-color, per-call and cumulative caps, expiry, and caller restriction. A recipient kind
-incompatible with every requested operation is invalid at issue. Each twin
-enforces its own kind at use in a mixed grant. The optional immediate-caller pin is independent
-of the payment destination and is still enforced against `kernel.caller()`.
+color, per-call and cumulative caps, and expiry. A recipient kind incompatible with every
+requested operation is invalid at issue. Each twin enforces its own kind at use in a mixed grant.
+
+**Immediate caller.** The withdrawal in §1.4 is a root call and has no immediate *contract*
+caller. When `op_withdraw_unshielded_to_contract` is true, every v3 issuance circuit MUST
+require the canonical absent `caller` (`is_some = false` and zero address bytes). Derive the
+all-zero 32-byte `caller_commit` and include it in the scope digest and record. Reject a present
+caller even when the grant also enables other operations, since one caller restriction covers the
+whole record. Use a separate grant for operations that need a contract caller. Grants without
+the new permission continue to follow MIP-0033 §6.2.1.
+[Baseline caller check](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L1908-L1915)
 
 **Grant identity.** At issue the authoriser derives the map key from the *grantee*. At spend
 the payer circuit repeats the derivation, checks membership, and then reads the record. Let
@@ -312,8 +327,9 @@ cannot change its record layout.
 **Spend.** Apply the canonical §6.2 gate. Derive the grant ID from the payer, arm, key, envelope
 where applicable, origin hash, and slot. Require membership before lookup, active record, current
 epoch and revocation generation, and ledger time strictly before nonzero expiry. Require the new
-flag and caller restriction, open the object commitment over the actual color and recipient pin,
-and enforce the pin. Authenticate the spent opening and check both `amount <= per_call_cap` and the
+flag and an all-zero `g.scope.caller_commit` on this grant twin. It MUST NOT read
+`kernel.caller()` on that path. Open the object commitment over the actual color and recipient
+pin, and enforce the pin. Authenticate the spent opening and check both `amount <= per_call_cap` and the
 widened `spent_prev + amount <= cap` before narrowing. On success write the successor spent
 commitment and increment only this record's nonce once. Both account rounds advance as in §1.
 The payer's device entries, `auth_nonce`, and all other grants are preserved. On failure every
@@ -338,11 +354,14 @@ construction.
 | Concurrent payers | Prepare A→B and C→B from the same B state and submit for the same block. Cover same-color and different-color receipts. Record the actual ordering and which attempts settle or become stale. Rebuild outstanding payments after contention ceases. Verify one debit per payer, both credits exactly once, and B's round +2 after both settle. |
 | Deposit ordered first | Test a pending inbound payment and a pending outbound payment in separate cases. In each, order one funded receipt at B ahead of the prepared payment. Record round and balance reads, settlement or refusal, and retries. Once the competing receipt has settled, verify recovery to one payment with no duplicate debit or credit. A refused attempt consumes no authorisation counter. |
 | Entry-point selection | A conforming wallet refuses to compose an alternative receive circuit on B. For #224, record the separate ledger result with the same signed B, color, and amount on device and grant routes. On the grant route omit the wallet check in the control. Check actual balances and B's mirror independently. A changed immediate address must fail verification against the original signature or any applicable grant pin. |
-| Wildcard issuance | For each schema-5 issuing arm and both issue ABIs, sign an otherwise valid spend scope with kind 0 and one nonzero recipient byte. The circuit must refuse even with a valid signature, leaving the grant map, device entry, account nonce, and round unchanged. With a fresh signature over 32 zero recipient bytes, issuance must succeed. Verify that a pre-existing legacy kind-0 spend grant with nonzero pin bytes displays as unrestricted and still opens with its original bytes. |
+| Wildcard issuance | For each schema-5 issuing arm and both issue ABIs, sign an otherwise valid spend scope with kind 0 and one nonzero recipient byte. The circuit must refuse even with a valid signature, leaving the grant map, device entry, account nonce, and round unchanged. With a fresh signature over 32 zero recipient bytes, issuance must succeed. |
+| Legacy wildcard display | On a schema-4 account, issue or load a kind-0 spend grant with nonzero recipient bytes. Verify that the wallet displays it as unrestricted within its original operations and can open its commitment with the original bytes. |
 | Wildcard consent | Confirm the default shows the intended pinned address. Switching to any contract requires explicit consent showing the self-payment consequence and limits. Verify an unrestricted-recipient grant permits a grantee-controlled payee within those limits, and a pin to B refuses that other payee. |
+| Unsupported payee | Select a non-Passport address under a wildcard grant. The Passport wallet must report an unsupported recipient before signing or composing a transaction. Its refusal leaves the grant nonce and spent commitment unchanged. A fresh payment to a supported Passport payee can use the same grant. |
+| Caller restriction at issue | Request this operation with a caller pin, alone and in a mixed scope. Expect `invalid_scope` before consent. For each v3 issuing arm, submit an otherwise correctly signed scope with a present caller directly to issuance and require atomic refusal. A permitted scope with the canonical absent caller must issue with zero `caller_commit` and admit the §1.4 root withdrawal. Check separately that an existing caller-pinned grant for an eligible older operation still requires its contract caller. |
 | Signing key selection | Reproduce every positive signature. Keep the signed digest and signature fixed and verify with the generator and the other role's key on the same arm. Both must fail. For a grant spend, also substitute the device key when deriving the grant ID or hashing the signing key and require disagreement with the published ID or challenge. |
 | Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance. Reissue the same ID from a different device with the same local use counter as the original issuer. Verify that the new record takes the later account nonce and refuses an old signature even at the same grant nonce. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
-| Grant scope refusal | Try missing flag, wrong kind, wrong contract pin, wrong color, unsatisfied caller pin, bad spent opening, per-call or cumulative cap exceeded by one, widened sum beyond Uint<128>, expiry at the boundary, revoked grant, stale generation, and stale epoch. Each refuses. |
+| Grant scope refusal | Try missing flag, wrong kind, wrong contract pin, wrong color, bad spent opening, per-call or cumulative cap exceeded by one, widened sum beyond Uint<128>, expiry at the boundary, revoked grant, stale generation, and stale epoch. Each refuses. |
 | Grant issuance bounds and envelope | Request an unshielded withdrawal grant for a K256 envelope-1 grantee. Expect `unsupported_scheme` before issuance. A directly created record for that ID still cannot spend. Check that the unshielded-only client default equals the per-call cap, a bound below it fails issuance, and a mixed grant enforces its coin bound on shielded spends. |
 | Compatibility and issuance | Run existing user withdrawals and shielded user/contract payments with their original signing vectors. Legacy grants with wildcard or contract pin refuse the new operation. Flip just the new flag in a signed issue request, replay a scope:v2 issue signature on the v3 path, and try to add the feature in the consent response. Each refuses. |
 
