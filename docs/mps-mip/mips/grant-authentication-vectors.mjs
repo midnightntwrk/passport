@@ -1,4 +1,4 @@
-// Run from contract/ after npm ci. Emits the two signing vectors as JSON.
+// Run from contract/ after npm ci. Emits signing and refusal vectors as JSON.
 // The scalar and Schnorr nonce here are public test fixtures.
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 
 const requireFromContract = createRequire(resolve('package.json'));
 const { ecMulGenerator, ecAdd, ecMul } = requireFromContract('@midnight-ntwrk/compact-runtime');
+const { jubjub: { Point: Jubjub } } = requireFromContract('@noble/curves/misc.js');
 const { secp256k1 } = requireFromContract('@noble/curves/secp256k1.js');
 const sha256 = (...parts) => createHash('sha256').update(Buffer.concat(parts)).digest();
 const hex = bytes => bytes.toString('hex');
@@ -51,7 +52,41 @@ const issuedAt = 257;
 const nonce = 2;
 const slot = 1;
 const secret = 1n;
-const jubjubOrder = 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7n;
+const { n: jubjubOrder, p: jubjubField } = Jubjub.CURVE();
+const intLE = bytes => BigInt('0x' + Buffer.from(bytes).reverse().toString('hex'));
+
+function checkedOperation(bytes) {
+  assert(bytes.length === 32 && bytes.some(byte => byte !== 0), 'operation must be 32 bytes and nonzero');
+  return bytes;
+}
+
+function jubjubPointError({ x, y }) {
+  if (x < 0n || x >= jubjubField || y < 0n || y >= jubjubField) return 'noncanonical coordinate';
+  const point = Jubjub.fromAffine({ x, y });
+  if (point.is0()) return 'identity';
+  try {
+    point.assertValidity();
+  } catch {
+    return 'off curve';
+  }
+  return point.isTorsionFree() ? null : 'outside prime-order subgroup';
+}
+
+function jubjubInputError({ pk, R, s, c }) {
+  if (s < 0n || s >= jubjubOrder) return 's outside scalar range';
+  if (c < 0n || c >= jubjubOrder) return 'c outside scalar range';
+  for (const [role, point] of Object.entries({ pk, R })) {
+    const error = jubjubPointError(point);
+    if (error) return role + ': ' + error;
+  }
+  return null;
+}
+
+function verifyJubjub(inputs) {
+  if (jubjubInputError(inputs)) return false;
+  const { pk, R, s, c } = inputs;
+  return pointBytes(ecMulGenerator(s)).equals(pointBytes(ecAdd(R, ecMul(pk, c))));
+}
 
 function verifyK256(pk, message, signature) {
   const jwk = {
@@ -79,7 +114,7 @@ function signVector(arm) {
   function preimage(immediateCaller, grindNonce) {
     const parts = [dst, self];
     if (jubjub) parts.push(pointBytes(announcement));
-    parts.push(key, grantId, le(issuedAt, 8), deploymentTag, immediateCaller, operation, argsHash, le(nonce, 8));
+    parts.push(key, grantId, le(issuedAt, 8), deploymentTag, immediateCaller, checkedOperation(operation), argsHash, le(nonce, 8));
     if (jubjub) parts.push(le(grindNonce, 8));
     return Buffer.concat(parts);
   }
@@ -87,7 +122,6 @@ function signVector(arm) {
   let grindNonce = 0;
   let bytes = preimage(caller, grindNonce);
   let h = sha256(bytes);
-  const intLE = digest => BigInt('0x' + Buffer.from(digest).reverse().toString('hex'));
   while (jubjub && intLE(h) >= jubjubOrder) {
     bytes = preimage(caller, ++grindNonce);
     h = sha256(bytes);
@@ -103,13 +137,8 @@ function signVector(arm) {
   };
   if (jubjub) {
     const response = (nonceScalar + intLE(h) * secret) % jubjubOrder;
-    function verifies(digest) {
-      const c = intLE(digest);
-      if (c >= jubjubOrder) return false;
-      return pointBytes(ecMulGenerator(response)).equals(pointBytes(ecAdd(announcement, ecMul(pk, c))));
-    }
-    assert(verifies(h));
-    assert(!verifies(wrongChallenge));
+    assert(verifyJubjub({ pk, R: announcement, s: response, c: intLE(h) }));
+    assert(!verifyJubjub({ pk, R: announcement, s: response, c: intLE(wrongChallenge) }));
     Object.assign(vector, {
       test_nonce_scalar: Number(nonceScalar), R_xy_le: hex(pointBytes(announcement)),
       grind_nonce: grindNonce, s_le: hex(le(response, 32)),
@@ -150,12 +179,13 @@ function verifyIssuance(grant) {
     client_id: fixture.client_id, origin_hash: fixture.origin_hash, slot, grant_id: grant.grant_id,
   });
 
-  assert.equal(scope.operation, fixture.operation);
+  const scopeOperation = checkedOperation(bytes(scope.operation));
+  assert.equal(hex(scopeOperation), fixture.operation);
   assert.equal(scope.caller0, fixture.immediate_caller);
   assert.equal(scope.caller_count, 2);
   assert(bytes(scope.caller0).compare(bytes(scope.caller1)) < 0);
   const policy = Buffer.concat([
-    padAscii('midnight:account:grant:auth:policy:v1', 64), bytes(scope.scope_salt), operation,
+    padAscii('midnight:account:grant:auth:policy:v1', 64), bytes(scope.scope_salt), scopeOperation,
     le(scope.caller_count, 1), caller, bytes(scope.caller1),
   ]);
   assert.equal(scope.policy_preimage, hex(policy));
@@ -190,6 +220,57 @@ function verifyIssuance(grant) {
   assert.equal(issuance.initial_grant_nonce, 0);
 }
 
+// A refusal vector replaces exactly one input of the v1 signing vector.
+// Check the admissibility predicate itself before asking the signature verifier.
+function jubjubRefusals(vector) {
+  const point = xy => {
+    const raw = Buffer.from(xy, 'hex');
+    assert.equal(raw.length, 64);
+    return { x: intLE(raw.subarray(0, 32)), y: intLE(raw.subarray(32)) };
+  };
+  const base = {
+    pk: point(vector.pk_xy_le), R: point(vector.R_xy_le),
+    s: intLE(Buffer.from(vector.s_le, 'hex')), c: intLE(Buffer.from(vector.challenge, 'hex')),
+  };
+  assert.equal(jubjubInputError(base), null);
+  const cases = [];
+  function check(name, field, replacement, expectedError) {
+    const inputs = { ...base, [field]: replacement };
+    assert.equal(jubjubInputError(inputs), expectedError, name);
+    assert.equal(verifyJubjub(inputs), false, name);
+    const encoded = typeof replacement === 'bigint' ? le(replacement, 32) : pointBytes(replacement);
+    cases.push({ name, field, replacement_le: hex(encoded), expected_error: expectedError });
+  }
+  check('s equals the subgroup order', 's', jubjubOrder, 's outside scalar range');
+  check('s aliases the valid response modulo the subgroup order', 's', base.s + jubjubOrder, 's outside scalar range');
+  check('challenge equals the subgroup order', 'c', jubjubOrder, 'c outside scalar range');
+
+  const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
+  for (const role of ['pk', 'R']) {
+    const valid = base[role];
+    const mixed = Jubjub.fromAffine(valid).add(orderTwo);
+    // The mixed point is on curve and survives cofactor clearing.
+    mixed.assertValidity();
+    assert(!mixed.isSmallOrder());
+    const badPoints = [
+      ['noncanonical x', { x: valid.x + jubjubField, y: valid.y }, 'noncanonical coordinate'],
+      ['noncanonical y', { x: valid.x, y: valid.y + jubjubField }, 'noncanonical coordinate'],
+      ['off curve', { x: 0n, y: 0n }, 'off curve'],
+      ['identity', { x: 0n, y: 1n }, 'identity'],
+      ['order two', orderTwo.toAffine(), 'outside prime-order subgroup'],
+      ['mixed order', mixed.toAffine(), 'outside prime-order subgroup'],
+    ];
+    for (const [name, replacement, error] of badPoints) {
+      check(role + ' ' + name, role, replacement, role + ': ' + error);
+    }
+  }
+  return cases;
+}
+
 const vectors = ['v1', 'k1'].map(signVector);
 verifyIssuance(vectors[0]);
-console.log(JSON.stringify({ fixture, vectors }, null, 2));
+const operation_refusals = [Buffer.alloc(32), Buffer.alloc(31, 1)].map(bytes => {
+  assert.throws(() => checkedOperation(bytes), /operation must be 32 bytes and nonzero/);
+  return { operation: hex(bytes), expected_error: 'operation must be 32 bytes and nonzero' };
+});
+console.log(JSON.stringify({ fixture, vectors, jubjub_refusals: jubjubRefusals(vectors[0]), operation_refusals }, null, 2));

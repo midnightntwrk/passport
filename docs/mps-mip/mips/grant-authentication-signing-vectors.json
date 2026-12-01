@@ -51,5 +51,107 @@
       "r_le": "2431ed71ae422d20c42e6405d803adb6165d640f0703ead9c3739302ebfc0b29",
       "s_le": "69d3eb1815c5b4af82b07b5073e8761ec6677903f4aa68d01d833f3efcb6320b"
     }
+  ],
+  "jubjub_refusals": [
+    {
+      "name": "s equals the subgroup order",
+      "field": "s",
+      "replacement_le": "b72cf7d65e0e97d08210c8cc932068a6003b3401013b6706a9af3365eab47d0e",
+      "expected_error": "s outside scalar range"
+    },
+    {
+      "name": "s aliases the valid response modulo the subgroup order",
+      "field": "s",
+      "replacement_le": "2e6df6c426a53b3cd0ba46f3e92c6f75ffd18bf649c1090a2a9e4f8cc6ffa319",
+      "expected_error": "s outside scalar range"
+    },
+    {
+      "name": "challenge equals the subgroup order",
+      "field": "c",
+      "replacement_le": "b72cf7d65e0e97d08210c8cc932068a6003b3401013b6706a9af3365eab47d0e",
+      "expected_error": "c outside scalar range"
+    },
+    {
+      "name": "pk noncanonical x",
+      "field": "pk",
+      "replacement_le": "e66fd518a2fe2d515e93bc7f6800ef57f3cd14bbeb560d92eb99af63ba6b93b2cb550cd538ea0cc1138480408e6eaab9b36c613f0dd3f7784fdb6eea837b1357",
+      "expected_error": "pk: noncanonical coordinate"
+    },
+    {
+      "name": "pk noncanonical y",
+      "field": "pk",
+      "replacement_le": "e56fd518a3fe2d515f37be7f655c3104eef572b1e37ed35ea31c123a67c4a53ecc550cd537ea0cc112e07e409112680db944034915ab31ac97580c14d72201cb",
+      "expected_error": "pk: noncanonical coordinate"
+    },
+    {
+      "name": "pk off curve",
+      "field": "pk",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "pk: off curve"
+    },
+    {
+      "name": "pk identity",
+      "field": "pk",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "pk: identity"
+    },
+    {
+      "name": "pk order two",
+      "field": "pk",
+      "replacement_le": "000000000000000000000000000000000000000000000000000000000000000000000000fffffffffe5bfeff02a4bd5305d8a10908d83933487d9d2953a7ed73",
+      "expected_error": "pk: outside prime-order subgroup"
+    },
+    {
+      "name": "pk mixed order",
+      "field": "pk",
+      "replacement_le": "1c902ae75b01d2ae9f2440809d478c4f17e22e58245966d4a4608befebe2473536aaf32ac615f33eebd77dbf7435139a516b40cafa0442baf8a12e3fcf2bda1c",
+      "expected_error": "pk: outside prime-order subgroup"
+    },
+    {
+      "name": "R noncanonical x",
+      "field": "R",
+      "replacement_le": "de1c0d6934aecc6063cfe58a7adb0d06ca859fd4be2135f74ca98ba7b482dfb2719af0e6e0c6d0aa680f3b7e97dee9c3cbc3a7815979f08e33a640fab8ca9a31",
+      "expected_error": "R: noncanonical coordinate"
+    },
+    {
+      "name": "R noncanonical y",
+      "field": "R",
+      "replacement_le": "dd1c0d6935aecc606473e78a773750b2c4adfdcab649fbc3042cee7d61dbf13e729af0e6dfc6d0aa676b397e9a82a717d19b498b61512ac27b23de230c7288a5",
+      "expected_error": "R: noncanonical coordinate"
+    },
+    {
+      "name": "R off curve",
+      "field": "R",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "R: off curve"
+    },
+    {
+      "name": "R identity",
+      "field": "R",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "R: identity"
+    },
+    {
+      "name": "R order two",
+      "field": "R",
+      "replacement_le": "000000000000000000000000000000000000000000000000000000000000000000000000fffffffffe5bfeff02a4bd5305d8a10908d83933487d9d2953a7ed73",
+      "expected_error": "R: outside prime-order subgroup"
+    },
+    {
+      "name": "R mixed order",
+      "field": "R",
+      "replacement_le": "24e3f296c951339f9ae816758b6c6da1402aa43e518e3e6f4351afabf1cbfb3490650f191e392f55964cc3816bc5d38f3914fa87ae5e49a414d75c2f9adc5242",
+      "expected_error": "R: outside prime-order subgroup"
+    }
+  ],
+  "operation_refusals": [
+    {
+      "operation": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "operation must be 32 bytes and nonzero"
+    },
+    {
+      "operation": "01010101010101010101010101010101010101010101010101010101010101",
+      "expected_error": "operation must be 32 bytes and nonzero"
+    }
   ]
 }
