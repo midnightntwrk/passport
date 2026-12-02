@@ -156,9 +156,15 @@ After those checks and the owner signature succeed, authentication issuance writ
 only to `auth_grants[id]`. Ordinary issuance writes only to `grants[id]` with its existing field
 values and scope rules. The occupancy reads, device transition, and selected map write MUST settle
 atomically. Concurrent issuance at the same id can therefore create at most one occupied record.
-A stale entry may remain in the other map. Fresh owner consent, a fresh scope salt, and a fresh
-`issued_at` are required on reissue, including when switching grant kinds. Implementations MUST reject
-counter exhaustion before any wrap could reactivate an old credential or signature.
+A stale entry may remain in the other map. Every reissue, including a switch between grant kinds,
+requires fresh owner consent and a fresh scope salt.
+
+For the lifetime of account A, an issuer MUST NOT reuse an `issued_at` previously assigned to the
+same grant id in either map. Each issuance takes the owner's post-increment `auth_nonce`. This
+account-wide counter MUST NOT decrease, reset, or wrap. This rule applies across recovery, changes
+to epoch or generation, and clearing either map. Reissue starts the new record’s grant nonce at zero.
+The signed `issued_at` distinguishes the new record from earlier issuances even at grant nonce zero.
+Implementations MUST reject counter exhaustion before any wrap could reactivate an old credential or signature.
 
 The existing device-authorised `revoke_grant_with_<device_arm>` keeps its signed id and dispatches
 to the occupying record in either map. It marks that record inactive, including when it has expired.
@@ -190,7 +196,8 @@ Return the id and salt by the existing response mechanism and omit a view seal f
 grantee checks attenuation, recomputes id and policy, and confirms the corresponding live on-chain
 authentication record before use. Pending responses require chain confirmation.
 
-For MIP-0033 §9.4 step 8, each authentication element uses the owner challenge for `issue_auth_grant` above. For
+For MIP-0033 §9.4 step 8, each authentication element uses the owner challenge for
+`issue_auth_grant_with_<device_arm>` from this amendment’s §2. For
 MIP-0033 §9.7, the returned operation MUST equal the requested operation, the approved audience MUST be a
 nonempty subset of the requested audience, and approved expiry MUST be at most the requested expiry when
 0 is treated as infinity. The on-chain expiry MUST exactly equal the approved expiry. Read
@@ -254,7 +261,7 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
    `g.expires_at`, require `kernel.blockTimeLessThan(g.expires_at)`. Zero skips the time query.
    Assert that the supplied operation differs from 32 zero bytes. Recompute the policy commitment
    from A, that operation, the salt, and the canonical audience encoding in this amendment’s §2.
-   Require it to equal `g.policy` and require C to equal one of the occupied caller addresses.
+   Require it to equal `g.policy`. The immediate caller C MUST equal C0, or C1 when `count = 2`.
 3. Construct and verify the challenge below. An implementation MUST reject malformed coordinates,
    points, signatures, and out-of-range scalars in its proof relation. On success increment only
    `g.nonce` and the account's ordinary `round`, once each and with checked arithmetic. The
@@ -352,10 +359,14 @@ points, and the identity. The `operation_refusals` entries exercise the nonzero 
 
 The Jubjub subgroup checks cover both pk and R. Three doublings of a cofactor root recover both
 coordinates of each valid point and fail the same comparison on mixed-order inputs. A separate
-arithmetic check verifies the Schnorr equation on the positive fixture. When its derived challenge
-`c` is even, the runner also checks that an order-two component of the public key contributes the
-identity to `[c]pk` at that fixed challenge. The mixed-order public-key refusal exercises the subgroup
-check. During signature verification the circuit always binds both points to the hash above.
+group-arithmetic check evaluates `[s]G = R + [c]pk` with the mixed-order public key from the refusal
+case and a fixed test scalar of two. The equality holds. The signature verifier rejects that same
+key at the subgroup check. For admissible points it derives its challenge from the signed fields.
+
+The runner checks the three alternate separator encodings in §2 for all seven new tags.
+For both grantee use tags and the k256 owner issue, policy, and scope tags, it signs the alternate
+challenge and checks that canonical verification rejects the signature. For the Jubjub and P-256
+owner issue tags, it checks that each substitution changes the published challenge bytes.
 
 The runner checks the base MIP-0033 §10 ordinary-map predicate on hand-built ledger snapshots,
 assuming a valid sign-in message and signature. It checks the ordinary record’s active flag, epoch,
@@ -406,8 +417,9 @@ action-defining fields in O and D as appropriate.
 The experiment applied resolver updates on an in-memory ledger using Compact 0.36.1, a one-slot Jubjub
 fixture, and fee balancing disabled. It used a public audience, passed signature fields through the
 registry, and verified a fixture-specific challenge. It demonstrates caller composition and atomic nonce
-progression. The MIP signing recipes, key binding, reference custody integration, and node admission
-require the checks below.
+progression. The [amendment’s hash harness](grant-authentication-hashcheck/harness.compact) checks the
+owner and grantee challenge bytes under Compact 0.35.0, the compiler pinned for the reference account.
+The compiled ACC and node admission checks belong to #229.
 
 ## 5. Compatibility and conformance for #229
 
@@ -436,7 +448,7 @@ Apply these changes to the base MIP's combined conformance profile.
 | Independent signing | Recompute the owner scope digest and signed issuance, and both grantee preimages and signatures from the vectors. Verify them against the compiled entry points and with an independent signer. Flip the owner-approved operation, caller, expiry, or deployment and require rejection. Reject padded and prehashed variants of the new separators. Verify every installed issuer against its specified tag. |
 | Consumer and credential | For each supported grantee profile, issue a grant, execute a resolver change, and trace the nonce and round. With a second *live* grant to a different key, swap expected id, key, arm, origin, slot, or target ACC. Try a valid signature from the other key. Each substitution fails. Exercise malformed keys/announcements including small- and mixed-order Jubjub, invalid signature scalars, and both valid k1 S forms. Request k1 envelope 1 and verify the authoriser refuses. Issue an opaque envelope-1 id directly and confirm the k256 authentication verifier rejects it. |
 | Caller and payload | Exercise one- and two-member audiences, both immediate callers, and both relay directions. Refuse direct/user calls, an unlisted child of a listed parent, a signature for the other listed address, changed operation/name/resolver, and a substituted policy opening. Reject a zero operation in a request, in direct owner issuance, and at use. Reject empty, duplicate, or unsorted audiences and a nonzero padded caller. |
-| Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces, and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry, slot revoke, revoke-all, recovery epoch change, and reissue with nonce reset. Fresh issuance in either map must not reactivate any earlier signature. Verify both retained and cleared stale records after epoch and generation changes. Test counter exhaustion and differing N. |
+| Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces, and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry. Reissue the same id after slot revocation, revoke-all, and recovery. In each case require a greater `issued_at`, a new grant nonce of zero, and rejection of the earlier nonce-zero signature for the same action and caller. Cover switches between grant kinds and both retained and cleared stale records. Require issuance at exhausted `auth_nonce` to abort atomically. Test differing N. |
 | Off-chain sign-in | Run an unchanged MIP-0033 §10 verifier against an otherwise valid sign-in message for a live authentication grant. Require refusal with the ordinary slot absent, revoked, and stale by epoch or generation. After revoke and ordinary reissue at the same id, a fresh ordinary sign-in must pass and a message naming the earlier issuance must fail. Retain the old authentication tombstone during the test. |
 | Cross-map exclusivity | Try both issuance orders at one id through every installed owner issuer, including legacy ordinary ABIs. Reject replacement of an occupying record, including after expiry. Race ordinary and authentication issuance from one pre-state and verify that at most one settles. Revoke the occupying record with a stale entry in the opposite map, then reissue the other kind with a fresh incarnation. Confirm failed issuance and revocation have no partial state effects. |
 | Atomicity and authority | Force the registry action to fail after a valid ACC check. Compare pre/post registry state, grant nonce, round, and custody state on failure. On success verify the one application update plus the two specified ACC increments. Refuse authentication on a spending or read-only grant, and refuse withdrawal with an authentication grant. Revoke the authentication grant and successfully issue an ordinary grant at the same id. Authentication must then fail with either an old or a fresh signature. |

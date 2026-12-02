@@ -28,6 +28,11 @@ function proposedDomain(label, width) {
   return bytes;
 }
 
+function alternateDomainPrefixes(tag) {
+  const padded = padAscii(tag.toString('ascii'), 64);
+  return [sha256(tag), padded, sha256(padded)];
+}
+
 function le(value, width) {
   assert(Number.isSafeInteger(width) && width > 0, 'width must be a positive integer');
   assert(typeof value === 'bigint' || Number.isSafeInteger(value), 'value must be an exact integer');
@@ -145,6 +150,32 @@ function k256VerificationError(pk, message, signature) {
   return verify('sha256', message, { key, dsaEncoding: 'ieee-p1363' }, signature) ? null : 'invalid signature';
 }
 
+function checkAlternateK256Challenge(pk, sk, canonical, alternate) {
+  const signature = Buffer.from(secp256k1.sign(sha256(alternate), sk, { prehash: false }));
+  assert.equal(k256VerificationError(pk, alternate, signature), null);
+  assert.equal(k256VerificationError(pk, canonical, signature), 'invalid signature');
+}
+
+function checkAlternateJubjubDomains(inputs, tag) {
+  for (const [index, prefix] of alternateDomainPrefixes(tag).entries()) {
+    // Distinct public nonce scalars for these three fixture signatures.
+    const signingNonce = 10n + BigInt(index);
+    const R = ecMulGenerator(signingNonce);
+    for (let grind = 0; ; grind++) {
+      assert(grind < 65536, 'fixture search exhausted before both domain challenges were in range');
+      const invocation = { ...inputs, R, grind_nonce: grind };
+      const canonical = usePreimage('v1', invocation);
+      const alternate = intLE(sha256(prefix, canonical.subarray(tag.length)));
+      // Keep both challenges in range so the canonical verifier reaches the signature equation.
+      if (alternate >= jubjubOrder || intLE(sha256(canonical)) >= jubjubOrder) continue;
+      const s = (signingNonce + alternate * secret) % jubjubOrder;
+      assert.deepEqual(ecMulGenerator(s), ecAdd(R, ecMul(inputs.pk, alternate)));
+      assert.equal(jubjubVerificationError({ ...invocation, s }), 'invalid signature');
+      break;
+    }
+  }
+}
+
 function signVector(arm) {
   const jubjub = arm === 'v1';
   const marker = jubjub ? '' : 'k1:';
@@ -184,6 +215,7 @@ function signVector(arm) {
     assert.equal(jubjubVerificationError(signedInputs), null);
     assert.notEqual(jubjubVerificationError({ ...otherInputs, s: response }), null);
     assert.equal(jubjubVerificationError({ ...signedInputs, s: (response + 1n) % jubjubOrder }), 'invalid signature');
+    checkAlternateJubjubDomains(inputs, tagBytes);
     Object.assign(vector, {
       test_nonce_scalar: Number(nonceScalar), R_xy_le: hex(pointBytes(announcement)),
       grind_nonce: grindNonce, s_le: hex(le(response, 32)),
@@ -204,11 +236,8 @@ function signVector(arm) {
     }
     assert.equal(k256VerificationError(pk, wrongChallenge, signature), 'invalid signature');
     const body = bytes.subarray(tagBytes.length);
-    for (const wrongPrefix of [sha256(tagBytes), padAscii(tag, 64), sha256(padAscii(tag, 64))]) {
-      const alternateChallenge = sha256(wrongPrefix, body);
-      const alternateSignature = Buffer.from(secp256k1.sign(sha256(alternateChallenge), sk, { prehash: false }));
-      assert.equal(k256VerificationError(pk, alternateChallenge, alternateSignature), null);
-      assert.equal(k256VerificationError(pk, h, alternateSignature), 'invalid signature');
+    for (const prefix of alternateDomainPrefixes(tagBytes)) {
+      checkAlternateK256Challenge(pk, sk, h, sha256(prefix, body));
     }
     Object.assign(vector, {
       scenario: 'Independent k1 issuance at device nonce 256 and use at grant nonce 2',
@@ -245,15 +274,17 @@ function verifyIssuance(grant) {
   assert.equal(scope.caller0, fixture.immediate_caller);
   assert.equal(scope.caller_count, 2);
   assert(bytes(scope.caller0).compare(bytes(scope.caller1)) < 0);
-  const policy = Buffer.concat([
-    proposedDomain('mip-0033:grant:auth-policy[v1]', 30), self, bytes(scope.scope_salt), scopeOperation,
+  const policyTag = proposedDomain('mip-0033:grant:auth-policy[v1]', 30);
+  const policyBody = Buffer.concat([
+    self, bytes(scope.scope_salt), scopeOperation,
     le(scope.caller_count, 1), caller, bytes(scope.caller1),
   ]);
+  const policy = Buffer.concat([policyTag, policyBody]);
   assert.equal(scope.policy_preimage, hex(policy));
   assert.equal(scope.auth_policy, hex(sha256(policy)));
-  const issueScope = Buffer.concat([
-    proposedDomain('mip-0033:grant:auth-scope[v1]', 29), self, deploymentTag, sha256(policy), le(scope.expires_at, 8),
-  ]);
+  const scopeTag = proposedDomain('mip-0033:grant:auth-scope[v1]', 29);
+  const scopeBody = policyHash => Buffer.concat([self, deploymentTag, policyHash, le(scope.expires_at, 8)]);
+  const issueScope = Buffer.concat([scopeTag, scopeBody(sha256(policy))]);
   assert.equal(scope.scope_preimage, hex(issueScope));
   assert.equal(scope.scope_digest, hex(sha256(issueScope)));
 
@@ -269,13 +300,40 @@ function verifyIssuance(grant) {
   assert.equal(issuance.tag, 'mip-0033:grant:issue-auth:k1[v1]');
   const tagBytes = proposedDomain(issuance.tag, 32);
   assert.equal(issuance.tag_hex, hex(tagBytes));
-  const preimage = Buffer.concat([tagBytes, self, key, bytes(grant.grant_id), sha256(issueScope), le(owner.auth_nonce, 8)]);
+  const issueBody = scopeHash => Buffer.concat([self, key, bytes(grant.grant_id), scopeHash, le(owner.auth_nonce, 8)]);
+  const preimage = Buffer.concat([tagBytes, issueBody(sha256(issueScope))]);
   const challenge = sha256(preimage);
   assert.equal(issuance.preimage, hex(preimage));
   assert.equal(issuance.challenge, hex(challenge));
   assert.equal(issuance.signed_digest, hex(sha256(challenge)));
   const signature = Buffer.concat([bytes(issuance.r_le).reverse(), bytes(issuance.s_le).reverse()]);
   assert.equal(k256VerificationError(pk, challenge, signature), null);
+  // Change one separator per signature, propagating the policy and scope hashes through issuance.
+  const ownerSk = le(owner.test_secret_scalar, 32).reverse();
+  for (const prefix of alternateDomainPrefixes(policyTag)) {
+    const policyHash = sha256(prefix, policyBody);
+    const scopeHash = sha256(scopeTag, scopeBody(policyHash));
+    checkAlternateK256Challenge(pk, ownerSk, challenge, sha256(tagBytes, issueBody(scopeHash)));
+  }
+  for (const prefix of alternateDomainPrefixes(scopeTag)) {
+    const scopeHash = sha256(prefix, scopeBody(sha256(policy)));
+    checkAlternateK256Challenge(pk, ownerSk, challenge, sha256(tagBytes, issueBody(scopeHash)));
+  }
+  for (const prefix of alternateDomainPrefixes(tagBytes)) {
+    checkAlternateK256Challenge(pk, ownerSk, challenge, sha256(prefix, issueBody(sha256(issueScope))));
+  }
+
+  // The Jubjub and P-256 owner fixtures specify challenges only.
+  const ownerVectors = new URL('grant-authentication-hashcheck/owner-hash-vectors.json', import.meta.url);
+  for (const vector of JSON.parse(readFileSync(ownerVectors, 'utf8')).vectors) {
+    const tag = proposedDomain(vector.tag_ascii, 32);
+    const original = bytes(vector.preimage);
+    assert.deepEqual(original.subarray(0, tag.length), tag);
+    assert.equal(hex(sha256(original)), vector.challenge);
+    for (const prefix of alternateDomainPrefixes(tag)) {
+      assert.notEqual(hex(sha256(prefix, original.subarray(tag.length))), vector.challenge);
+    }
+  }
   assert.equal(issuance.issued_at, owner.auth_nonce + 1);
   assert.equal(issuance.issued_at, fixture.issued_at);
   assert.equal(issuance.initial_grant_nonce, 0);
@@ -333,21 +391,6 @@ function checkCofactorRootRelation({ pk, R }) {
   }
 }
 
-// Isolate the equation on the fixed positive transcript. By distributivity the
-// change on the right for a public-key offset T is [c]T. This control uses only
-// the published challenge; verification always hashes its own input fields.
-function checkJubjubEquationOnFixture(inputs) {
-  const c = intLE(sha256(usePreimage('v1', inputs)));
-  const lhs = Jubjub.fromAffine(ecMulGenerator(inputs.s));
-  const rhs = Jubjub.fromAffine(inputs.R).add(Jubjub.fromAffine(inputs.pk).multiply(c));
-  assert(lhs.equals(rhs));
-  if (c % 2n === 0n) {
-    const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
-    assert(!orderTwo.is0() && orderTwo.double().is0());
-    assert(lhs.equals(rhs.add(orderTwo.multiply(c))), 'fixed-challenge equation with the order-two public-key offset');
-  }
-}
-
 function jubjubRefusals(vector) {
   const point = xy => {
     const raw = Buffer.from(xy, 'hex');
@@ -362,7 +405,6 @@ function jubjubRefusals(vector) {
   assert.equal(hex(sha256(usePreimage('v1', base))), vector.challenge);
   assert.equal(jubjubVerificationError(base), null);
   checkCofactorRootRelation(base);
-  checkJubjubEquationOnFixture(base);
   const cases = [];
   function check(name, field, replacement, expectedError) {
     assert.equal(jubjubVerificationError({ ...base, [field]: replacement }), expectedError, name);
@@ -381,6 +423,15 @@ function jubjubRefusals(vector) {
     // The mixed point is on curve and survives cofactor clearing.
     mixed.assertValidity();
     assert(!mixed.isSmallOrder());
+    if (role === 'pk') {
+      // Group arithmetic only. Evaluate the bare equation on the same mixed
+      // public key that the verifier must reject in the refusal case below.
+      const testChallenge = 2n;
+      const response = (BigInt(vector.test_nonce_scalar) + testChallenge * secret) % jubjubOrder;
+      const lhs = Jubjub.fromAffine(ecMulGenerator(response));
+      const rhs = Jubjub.fromAffine(base.R).add(mixed.multiply(testChallenge));
+      assert(lhs.equals(rhs), 'bare Schnorr equation with a mixed-order public key');
+    }
     const badPoints = [
       ['noncanonical x', { x: valid.x + jubjubField, y: valid.y }, 'noncanonical coordinate'],
       ['noncanonical y', { x: valid.x, y: valid.y + jubjubField }, 'noncanonical coordinate'],
@@ -397,7 +448,7 @@ function jubjubRefusals(vector) {
 }
 
 // Verify the chain-state clause of base MIP-0033 §10 on independent ledger snapshots.
-// Message, origin, signature, time-of-message and relying-party nonce checks precede this clause.
+// Message, origin, signature, time-of-message, and relying-party nonce checks precede this clause.
 function legacySignInState(ledger, grantId, incarnation, now) {
   const g = ledger.grants[grantId];
   return !!g && g.active && g.epoch === ledger.device_epoch && g.gen === ledger.grant_generation &&
