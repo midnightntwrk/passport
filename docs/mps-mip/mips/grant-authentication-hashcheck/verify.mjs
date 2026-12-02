@@ -103,14 +103,14 @@ function verify(circuits) {
     assert.equal(vector.grant_id, issuance.grantee.grant_id);
     assert.equal(vector.scope_digest, scope.scope_digest);
     assert.equal(vector.owner_nonce, issuance.owner.auth_nonce);
-    const isJubjub = vector.arm === 'jubjub';
+    const isJubjub = vector.arm === 'v1';
     if (isJubjub) {
       // Use Midnight's Jubjub generator with Noble's independent point multiplication.
       const generator = jubjub.Point.fromAffine(ecMulGenerator(1n));
       assert.deepEqual(coordinates(vector.owner_pk_xy_le), generator.multiply(3n).toAffine(), 'Jubjub owner [3]G');
       assert.deepEqual(coordinates(vector.R_xy_le), generator.multiply(5n).toAffine(), 'Jubjub announcement [5]G');
     } else {
-      assert.equal(vector.arm, 'p256');
+      assert.equal(vector.arm, 'r1');
       assert.deepEqual(coordinates(vector.owner_pk_xy_le), p256.Point.BASE.toAffine(), 'P-256 owner G');
     }
     const tag = Buffer.from(vector.tag_ascii, 'ascii');

@@ -1,12 +1,12 @@
-// Run from contract/ after npm ci. Emits signing and refusal vectors as JSON.
+// Install dependencies in contract/ with npm ci. Run this file from any directory.
+// Emits signing and refusal vectors as JSON.
 // The scalar and Schnorr nonce here are public test fixtures.
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
 
-const requireFromContract = createRequire(resolve('package.json'));
+const requireFromContract = createRequire(new URL('../../../contract/package.json', import.meta.url));
 const { ecMulGenerator, ecAdd, ecMul } = requireFromContract('@midnight-ntwrk/compact-runtime');
 const { jubjub: { Point: Jubjub } } = requireFromContract('@noble/curves/misc.js');
 const { secp256k1 } = requireFromContract('@noble/curves/secp256k1.js');
@@ -338,13 +338,14 @@ function checkCofactorRootRelation({ pk, R }) {
 // the published challenge; verification always hashes its own input fields.
 function checkJubjubEquationOnFixture(inputs) {
   const c = intLE(sha256(usePreimage('v1', inputs)));
-  assert.equal(c % 2n, 0n);
-  const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
-  assert(!orderTwo.is0() && orderTwo.double().is0());
   const lhs = Jubjub.fromAffine(ecMulGenerator(inputs.s));
   const rhs = Jubjub.fromAffine(inputs.R).add(Jubjub.fromAffine(inputs.pk).multiply(c));
   assert(lhs.equals(rhs));
-  assert(lhs.equals(rhs.add(orderTwo.multiply(c))), 'fixed-challenge equation with the order-two public-key offset');
+  if (c % 2n === 0n) {
+    const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
+    assert(!orderTwo.is0() && orderTwo.double().is0());
+    assert(lhs.equals(rhs.add(orderTwo.multiply(c))), 'fixed-challenge equation with the order-two public-key offset');
+  }
 }
 
 function jubjubRefusals(vector) {

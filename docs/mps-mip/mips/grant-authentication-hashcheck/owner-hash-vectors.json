@@ -1,8 +1,8 @@
 {
-  "description": "Synthetic owner issuance challenges for the grant ID and approved scope in grant-authentication-issuance-vector.json. Coordinates are canonical 32-byte little-endian x then y. Owner and grind nonces are Uint<64> encoded little-endian. The Jubjub owner point is [3]G and its announcement is [5]G. The P-256 owner point is its standard generator. Both examples exercise challenge construction only.",
+  "description": "Synthetic owner issuance challenges for the grant ID and approved scope in grant-authentication-issuance-vector.json. Coordinates are canonical 32-byte little-endian x then y. Owner and grind nonces are Uint<64> encoded little-endian. The v1 (Jubjub) owner point is [3]G and its announcement is [5]G. The r1 (P-256) owner point is its standard generator. Both examples exercise challenge construction only.",
   "vectors": [
     {
-      "arm": "jubjub",
+      "arm": "v1",
       "tag_ascii": "mip-0033:grant:issue-auth:jj[v1]",
       "tag_hex": "6d69702d303033333a6772616e743a69737375652d617574683a6a6a5b76315d",
       "account": "1111111111111111111111111111111111111111111111111111111111111111",
@@ -19,7 +19,7 @@
       "challenge": "1de2eaa5faf355cfea37a3646f19c6d76546c48976c55d772576cfd72f97d008"
     },
     {
-      "arm": "p256",
+      "arm": "r1",
       "tag_ascii": "mip-0033:grant:issue-auth:r1[v1]",
       "tag_hex": "6d69702d303033333a6772616e743a69737375652d617574683a72315b76315d",
       "account": "1111111111111111111111111111111111111111111111111111111111111111",

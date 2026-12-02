@@ -352,16 +352,16 @@ points, and the identity. The `operation_refusals` entries exercise the nonzero 
 
 The Jubjub subgroup checks cover both pk and R. Three doublings of a cofactor root recover both
 coordinates of each valid point and fail the same comparison on mixed-order inputs. A separate
-arithmetic check holds the positive fixture’s derived challenge fixed. For this even `c`, an
-order-two component of the public key contributes the identity to `[c]pk`, so the Schnorr
-equation still holds. The mixed-order public-key refusal exercises the subgroup check. During
-signature verification the circuit always binds both points to the hash above.
+arithmetic check verifies the Schnorr equation on the positive fixture. When its derived challenge
+`c` is even, the runner also checks that an order-two component of the public key contributes the
+identity to `[c]pk` at that fixed challenge. The mixed-order public-key refusal exercises the subgroup
+check. During signature verification the circuit always binds both points to the hash above.
 
-The runner also checks the base MIP-0033 §10 chain-state predicate, assuming a valid sign-in message
-and signature. The predicate reads the ordinary `grants[id]` slot and its nested `scope.expires_at`.
-A first authentication issuance leaves the ordinary slot absent. A separate same-id history exercises
-ordinary issuance, revocation, authentication issuance, revocation, and ordinary reissue. Each switch
-retains the revoked record in its original map. Only the current ordinary incarnation passes sign-in.
+The runner checks the base MIP-0033 §10 ordinary-map predicate on hand-built ledger snapshots,
+assuming a valid sign-in message and signature. It checks the ordinary record’s active flag, epoch,
+generation, and `scope.expires_at`, then compares `grants[id].issued_at` with the signed incarnation.
+Issuance, revocation, and enforcement of same-id exclusivity across both maps are integration tests for
+[#229](https://github.com/midnightntwrk/passport/issues/229).
 
 The Compact 0.35.0 pure circuits reproduce nine hashes from typed inputs. These cover policy, scope,
 all three owner challenges, and both use challenges for each of two caller addresses. The runner compares
@@ -370,7 +370,8 @@ is tracked in [#229](https://github.com/midnightntwrk/passport/issues/229).
 [Compact harness](grant-authentication-hashcheck/harness.compact) · [Expected output](grant-authentication-hashcheck/expected.txt)
 
 To reproduce both checks, use Node 22 and make Compact 0.35.0 available through the `compact`
-toolchain manager. Run from `contract/`.
+toolchain manager. Both runners locate the contract dependencies relative to their source files.
+The following commands run from `contract/`.
 
 ```sh
 npm ci
