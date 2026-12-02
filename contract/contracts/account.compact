@@ -2559,7 +2559,7 @@ circuit do_issue_grant(
     assert(!old.active || old.epoch != device_epoch || old.gen != grant_generation,
            "grant already active");
   }
-  // Issue rules of MIP section 5.1, in order.
+  // Check schema-5 recipient and caller restrictions before the MIP section 5.1 scope rules.
   const spend = op_withdraw_unshielded || op_withdraw_shielded || op_withdraw_shielded_to_contract
                 || op_withdraw_unshielded_to_contract;
   assert(recipient_kind != 0 || recipient == pad(32, ""), "noncanonical wildcard recipient");

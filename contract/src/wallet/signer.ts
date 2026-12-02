@@ -585,41 +585,39 @@ export function isSpendScope(s: PlainScope): boolean {
 }
 
 /**
- * The issue rules of section 5.1, checked client-side in the circuit's
- * order so a refused scope is caught before a device signs over it. Throws
- * with the rule number; the circuit asserts the same predicates.
+ * Validate wallet inputs, then apply do_issue_grant's scope checks in order
+ * before requesting a device signature.
  */
 export function assertIssueRules(s: PlainScope): void {
   assertExplicitGrantExpiry(s.expiresAt);
+  if (s.caller !== undefined && s.caller.length !== 32) throw new Error('caller must be a 32-byte contract address');
   const spend = isSpendScope(s);
   const shielded = s.opWithdrawShielded || s.opWithdrawShieldedToContract;
-  if (!spend && !s.read) throw new Error('issue rule 1: empty scope (no operation flag and no read)');
-  if (s.caller !== undefined) {
-    if (s.caller.length !== 32) throw new Error('caller must be a 32-byte contract address');
-    if (!spend) throw new Error('read-only grant cannot restrict caller');
-  }
-  if (s.opWithdrawUnshieldedToContract && s.caller !== undefined) {
-    throw new Error('invalid_scope: contract payments cannot restrict caller');
+  if (s.recipientKind === RECIPIENT_ANY && !isZero(s.recipient)) {
+    throw new Error('invalid_scope: noncanonical wildcard recipient');
   }
   const compatiblePin = s.recipientKind === RECIPIENT_ANY ||
     (s.recipientKind === RECIPIENT_USER_ADDRESS && s.opWithdrawUnshielded) ||
     (s.recipientKind === RECIPIENT_ZSWAP_COIN_PUBLIC_KEY && s.opWithdrawShielded) ||
     (s.recipientKind === RECIPIENT_CONTRACT_ADDRESS && (s.opWithdrawShieldedToContract || s.opWithdrawUnshieldedToContract));
   if (!compatiblePin) throw new Error('invalid_scope: recipient kind incompatible with scope');
-  if (shielded && !s.read) throw new Error('issue rule 2: a shielded spend flag requires read');
-  if (s.perCallCap > s.cap) throw new Error('issue rule 3: per_call_cap above cap');
-  if (spend && (s.cap === 0n || s.maxCoinValue < s.perCallCap)) {
-    throw new Error('issue rule 4: a spend grant requires cap > 0 and max_coin_value >= per_call_cap');
+  if (s.opWithdrawUnshieldedToContract && s.caller !== undefined) {
+    throw new Error('invalid_scope: contract payment cannot restrict caller');
   }
-  if (s.read && isZero(s.readPkHash)) throw new Error('issue rule 5: read without a delegate key hash');
-  if (s.windowLen !== 0n || s.windowCap !== 0n) throw new Error('issue rule 6: window bounds are reserved');
+  if (!spend && !s.read) throw new Error('issue rule 1: empty scope');
+  if (!spend && s.caller !== undefined) throw new Error('read-only grant cannot restrict caller');
+  if (shielded && !s.read) throw new Error('issue rule 2: shielded spend requires read');
+  if (s.perCallCap > s.cap) throw new Error('issue rule 3: per-call cap above cap');
+  if (spend && s.cap === 0n) throw new Error('issue rule 4: spend without cap');
+  if (spend && s.maxCoinValue < s.perCallCap) throw new Error('issue rule 4: coin bound below per-call cap');
+  if (s.read && isZero(s.readPkHash)) throw new Error('issue rule 5: read without delegate key');
+  if (s.windowLen !== 0n || s.windowCap !== 0n) throw new Error('issue rule 6: window bounds reserved');
   if (!spend && (
     !isZero(s.color) || s.recipientKind !== 0n || !isZero(s.recipient)
     || s.maxCoinValue !== 0n || s.perCallCap !== 0n || s.cap !== 0n
   )) {
-    throw new Error('issue rule 7: a read-only grant carries object fields');
+    throw new Error('issue rule 7: read-only grant carries object fields');
   }
-  if (s.recipientKind === 0n && !isZero(s.recipient)) throw new Error('recipient given without a recipient kind');
 }
 
 /** A read-only grant (section 8): the viewing capability alone, every

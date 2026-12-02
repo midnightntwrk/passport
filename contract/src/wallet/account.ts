@@ -23,6 +23,7 @@ import {
 } from './contract-payment-grant.js';
 import { readSchema4Ledger, type Schema4LedgerReader } from './schema4-ledger.js';
 export { ContractPaymentOutcomeUnknown } from './unshielded-contract-payment.js';
+import { submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
@@ -324,30 +325,6 @@ export class DeviceCounterCursorError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'DeviceCounterCursorError';
-  }
-}
-
-/**
- * Submit with a dust-race retry. The wallet builds fees from its own dust
- * state, which lags the chain by a sync cycle; two transactions built in
- * quick succession can reuse a dust nullifier (DustDoubleSpend) or emit an
- * empty dust action set (NotNormalized), and the node rejects at
- * submission. A rejected submission changes no state — the signed
- * authorisation is still valid — so waiting for the wallet to catch up and
- * rebuilding is sound.
- */
-async function submitWithDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
-  const RETRIES = 3;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      const dustRace = /SubmissionError|Invalid Transaction|DustDoubleSpend|NotNormalized/.test(msg);
-      if (!dustRace || attempt >= RETRIES) throw e;
-      console.log(`  (${label}: submission rejected — dust-state race; retrying in 10s)`);
-      await new Promise((r) => setTimeout(r, 10_000));
-    }
   }
 }
 
@@ -813,7 +790,13 @@ export class CustodyAccount {
   async ledgerState(): Promise<Ledger> {
     const state = await this.providers.publicDataProvider.queryContractState(this.address);
     if (!state) throw new Error(`no contract state found at ${this.address}`);
-    return this.schema4Ledger ? readSchema4Ledger(this.schema4Ledger, state.data) : ledger(state.data);
+    if (this.schema4Ledger) return readSchema4Ledger(this.schema4Ledger, state.data);
+    const current = ledger(state.data);
+    // The version field has the same layout in both schemas. Grant records do not.
+    if (current.spec_version === 4n) {
+      throw new Error('account_not_capable: schema 4 requires options.schema4Ledger from the deployed contract bundle');
+    }
+    return current;
   }
 
   /** The signing context for the next authorised call (MIP-0013 §5.1). */
@@ -1896,8 +1879,7 @@ export class CustodyAccount {
       ? grantee.sign(jubjubGrantChallenges.withdrawUnshieldedToContract(g, grantee.pk, pay.color, amount, pay.recipient))
       : await grantee.sign((grantee.arm === 'p256' ? p256GrantChallenges : k256GrantChallenges)
         .withdrawUnshieldedToContract(g, grantee.pk, pay.color, amount, pay.recipient));
-    await this.recheckGrant(checked, options);
-    return pay.submit(grantAuthArgs(opening, auth));
+    return pay.submit(grantAuthArgs(opening, auth), () => this.recheckGrant(checked, options));
   }
 
   async withdrawShieldedWithGrant(

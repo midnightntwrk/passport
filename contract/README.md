@@ -59,13 +59,21 @@ Pass the grantee’s public credential. The wallet checks the installed spend ve
 Return true only for an approved request. A wildcard must be explicitly selected with
 `recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
 
-If the wallet loses the submission acknowledgement or receipt, `ContractPaymentOutcomeUnknown`
-carries the balanced transaction identifiers. Resolve them with the public data provider before
-requesting another signature.
+The wallet returns definite node refusals such as `1010 Malformed` to the caller.
+For a temporary DUST shortfall or a confirmed DUST race, it waits ten seconds and retries
+with the original payment approval, up to three times. A grant must still pass preflight
+on each attempt.
+If submission may have succeeded but the acknowledgement or receipt is lost,
+`ContractPaymentOutcomeUnknown` carries the balanced transaction identifiers. Resolve them
+with the public data provider before requesting another signature.
 
 Run `npm run test:unshielded-contract-offline` after compiling the runtime. With fresh keys, run
 `npm run test:unshielded-contract-keyed` for single-intent assembly and
-`npm run test:unshielded-contract-localnet` for the funded two-account scenario. The
+`npm run test:unshielded-contract-localnet` for the funded two-account scenario. Run
+`PASSPORT_PAYMENT_STALE_ONLY=1 npm run test:unshielded-contract-localnet` to reproduce
+the stale-payment case. Successful runs write `localnet.json` and `localnet-stale.json`,
+respectively, under `evidence/unshielded-contract-payments/`. Set `EVIDENCE_DIR` to capture
+a run elsewhere. The
 [localnet receipts](evidence/unshielded-contract-payments/localnet.json)
 record twelve transfers on node 2.1.0-rc.4. For each of NIGHT and the faucet token, all six
 combinations of device or grant with Jubjub, K256, or P256 settled, and the payee spent the
@@ -94,7 +102,8 @@ regressions alongside the new offline cases.
 Use a fresh deployment for schema 5. Its grant record adds an operation flag. Existing deployments
 retain their original record layout, client bindings, and verifier keys. When connecting the reference
 client to a schema-4 deployment, supply its original compiled contract and pass that bundle’s
-`ledger` export as `options.schema4Ledger`. The client presents legacy records with the new
+`ledger` export as `options.schema4Ledger`. Without that reader a ledger read fails with
+`account_not_capable`. The client presents legacy records with the new
 permission disabled. An existing grant needs a new
 issuance to authorise contract payments. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
@@ -419,9 +428,10 @@ before dispatch. It does not silently ask for another signature. These checks
 reduce avoidable prompts and known-unusable submissions; they cannot guarantee
 admission while ledger state and network conditions continue changing.
 
-High-level grant issuance and spending make one submission attempt. After a
-refusal, a caller may invoke the high-level method again; it will read current
-state and head time, reassess the horizon, and sign only if still usable. The
+High-level issuance and the three legacy grant spending operations make one submission
+attempt. The unshielded contract payment also supports the bounded DUST retry described
+above. After a refusal, a caller may invoke the high-level method again. It will read
+current state and head time, reassess the horizon, and sign only if still usable. The
 raw `grantContext`, `issueGrantWithAuth`, and `withdraw*WithGrantAuth` surfaces
 remain available for explicit caller-controlled authorisations and negative
 conformance tests. Their existing automatic dust retries are retained and do not perform these

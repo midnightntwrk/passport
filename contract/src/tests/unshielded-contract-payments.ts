@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { pureCircuits } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import {
   JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, grantAuthArgs,
   jubjubChallenges, k256Challenges, p256Challenges, jubjubGrantChallenges, k256GrantChallenges, p256GrantChallenges,
-  scopeArgs, scopeDigest, spendScope, openingOf, originHash,
+  assertIssueRules, scopeArgs, scopeDigest, spendScope, openingOf, originHash,
 } from '../wallet/signer.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
+import { writeContractPaymentEvidence } from './evidence.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json',
   import.meta.url), 'utf8'));
@@ -109,6 +112,28 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
   });
 }
 
+test('wallet and issuance circuits report the same first scope violation', async () => {
+  const payer = await AccountSim.create(birth());
+  const pin = bytes(common.recipient), salt = bytes(fixtures.scope.scope_salt);
+  const id = JubjubGrantee.generate().grantId(payer.address, originHash(TEST_ORIGIN), 0n);
+  const legacy = spendScope({ withdrawUnshielded: true, color: zero, cap: 5n, expiresAt: 0n });
+  const payment = spendScope({ withdrawUnshieldedToContract: true, recipient: pin, color: zero, cap: 5n, expiresAt: 0n });
+  const cases = [
+    [{ ...legacy, recipient: pin, opWithdrawUnshielded: false }, /noncanonical wildcard recipient/],
+    [{ ...legacy, recipientKind: 3n, opWithdrawUnshielded: false }, /recipient kind incompatible with scope/],
+    [{ ...payment, recipientKind: 0n, caller: pin }, /noncanonical wildcard recipient/],
+    [{ ...payment, recipientKind: 1n, caller: pin }, /recipient kind incompatible with scope/],
+    [{ ...payment, caller: pin, cap: 0n }, /contract payment cannot restrict caller/],
+  ] as const;
+  for (const [scope, firstViolation] of cases) {
+    assert.throws(() => assertIssueRules(scope), firstViolation);
+    const v3 = scope.opWithdrawUnshieldedToContract;
+    const challenge = v3 ? jubjubChallenges.issueGrantV3 : jubjubChallenges.issueGrant;
+    await assert.rejects(() => payer.authorised(v3 ? 'issue_grant_v3' : 'issue_grant',
+      (ctx, d) => challenge(ctx, d.pk, id, scopeDigest(salt, scope)), [id, ...scopeArgs(scope), salt]), firstViolation);
+  }
+});
+
 test('schema-5 custody guards and legacy issuance preserve state on refusal', async () => {
   const a = await AccountSim.create(birth()), payee = (await AccountSim.createDormant(birth())).address;
   const d = a.device, color = bytes(common.color), salt = bytes(fixtures.scope.scope_salt);
@@ -165,4 +190,33 @@ test('contract payment grant stops at expiry and revocation', async () => {
   const beforeRevocationCheck = payer.state.state.encode();
   await assert.rejects(spend, /revoked|inactive/);
   assert.deepEqual(payer.state.state.encode(), beforeRevocationCheck);
+});
+
+test('partial localnet runs preserve both published receipts and the original funding record', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'passport-payment-receipts-'));
+  const previous = process.env.EVIDENCE_DIR;
+  process.env.EVIDENCE_DIR = directory;
+  t.after(() => {
+    if (previous === undefined) delete process.env.EVIDENCE_DIR;
+    else process.env.EVIDENCE_DIR = previous;
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const initial = join(directory, 'localnet-initial.json');
+  writeFileSync(initial, 'historical funding capture');
+  const modes = [[false, 'localnet'], [true, 'localnet-stale']] as const;
+  for (const [staleOnly, name] of modes) {
+    writeContractPaymentEvidence(staleOnly, 'PASS', 'fixture completed', [{ stage: name }]);
+  }
+  for (const [staleOnly, name] of modes) {
+    writeContractPaymentEvidence(staleOnly, 'PARTIAL', 'fixture interrupted', [], { message: 'funding unavailable' });
+    const partial = JSON.parse(readFileSync(join(directory, `${name}-${process.pid}-partial.json`), 'utf8'));
+    assert.equal(partial.verdict, 'PARTIAL');
+    assert.equal(partial.details.detail.message, 'funding unavailable');
+  }
+  for (const [, name] of modes) {
+    const published = JSON.parse(readFileSync(join(directory, `${name}.json`), 'utf8'));
+    assert.equal(published.verdict, 'PASS');
+    assert.deepEqual(published.details.observations, [{ stage: name }]);
+  }
+  assert.equal(readFileSync(initial, 'utf8'), 'historical funding capture');
 });

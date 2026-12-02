@@ -53,7 +53,7 @@ test('measurement completes without Git and resolves evidence from contract rath
       assert.equal(run.error, undefined);
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /PASS keyed schema-5 inventory: 62 circuits, 249 manifest entries/);
-      const result = JSON.parse(readFileSync(join(resolve(root, override ?? 'evidence/unshielded-contract-payments'), 'circuit-sizes.json'), 'utf8'));
+      const result = JSON.parse(readFileSync(join(resolve(root, override ?? 'evidence/signed-bootstrap'), 'circuit-sizes.json'), 'utf8'));
       assert.equal(result.gitCommit, null);
       assert.equal(result.gitStatus, null);
       assert.equal(result.circuits.length, 62);

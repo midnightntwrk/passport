@@ -15,16 +15,20 @@ import {
 } from '../wallet/signer.js';
 import { prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
-import { writeEvidence, serialiseError, type Verdict } from './evidence.js';
+import { writeContractPaymentEvidence, serialiseError, type Verdict } from './evidence.js';
 import { runScenario, sleep } from './runner.js';
 
 const fund = 360n, amount = 10n;
 type Observation = { stage: string; [key: string]: unknown };
 const observations: Observation[] = [];
+function errorDetail(error: unknown) {
+  const { name, message, causeChain } = serialiseError(error);
+  return { name, message, causeChain };
+}
+
+const staleOnly = process.env.PASSPORT_PAYMENT_STALE_ONLY === '1';
 function capture(verdict: Verdict, stage: string, detail?: unknown) {
-  writeEvidence({ testId: '224', name: 'unshielded-contract-localnet', verdict,
-    description: 'Schema-5 device and grant contract payments with two root calls in one intent',
-    note: stage, details: { observations, detail } });
+  writeContractPaymentEvidence(staleOnly, verdict, stage, observations, detail);
 }
 
 async function snapshot(account: CustodyAccount, color: Uint8Array, blockHash?: string) {
@@ -70,7 +74,7 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
     refusal = error;
   }
   assert.ok(refusal instanceof Error, 'payment prepared before the payee write must be refused');
-  const rejected = /^payment ([0-9a-f]{64}) ended with FailFallible$/.exec(refusal.message);
+  const rejected = /^payment (\S+) ended with FailFallible$/.exec(refusal.message);
   assert.ok(rejected, `expected a finalized stale-payment refusal: ${refusal.message}`);
   const failed = await ctx.providers.publicDataProvider.watchForTxData(rejected[1]);
   assert.equal(failed.status, 'FailFallible');
@@ -108,7 +112,7 @@ await runScenario('unshielded-contract-localnet', async () => {
     observations.push({ stage, payer: a.address, payee: b.address, payerSchema: (await a.ledgerState()).spec_version,
       payeeSchema: (await b.ledgerState()).spec_version });
     capture('PARTIAL', stage);
-    if (process.env.PASSPORT_PAYMENT_STALE_ONLY === '1') {
+    if (staleOnly) {
       stage = 'stale payee write and rebuilt payment';
       await checkStalePayeeWrite(ctx, a, b, k256);
       capture('PASS', stage);
@@ -159,7 +163,7 @@ await runScenario('unshielded-contract-localnet', async () => {
         assert.equal(funded.mirror, fund);
         observations.push({ stage, ...receipt, funded });
       } catch (error) {
-        observations.push({ stage, error: serialiseError(error) });
+        observations.push({ stage, error: errorDetail(error) });
         capture('PARTIAL', stage);
         fundingFailure = true;
         continue;
@@ -240,7 +244,7 @@ await runScenario('unshielded-contract-localnet', async () => {
     if (fundingFailure) throw new Error('A funding leg failed. See per-asset observations.');
     capture('PASS', 'Both assets completed device, grant, and onward transfers.');
   } catch (error) {
-    capture('PARTIAL', stage, serialiseError(error));
+    capture('PARTIAL', stage, errorDetail(error));
     throw error;
   }
 });

@@ -43,7 +43,8 @@ export interface Evidence {
 }
 
 /** A caller with companion artefacts can pass their already-selected directory. */
-export function writeEvidence(e: Omit<Evidence, 'ranAt' | 'stack'>, directory = EVIDENCE_DIR): void {
+export function writeEvidence(e: Omit<Evidence, 'ranAt' | 'stack'>, directory = EVIDENCE_DIR,
+  fileName = e.fileName ?? `${e.testId.toLowerCase()}-${e.name}.json`): void {
   fs.mkdirSync(directory, { recursive: true });
   const full: Evidence = {
     ...e,
@@ -56,12 +57,27 @@ export function writeEvidence(e: Omit<Evidence, 'ranAt' | 'stack'>, directory = 
       proofServer: process.env.MIDNIGHT_PROOF_TAG ?? 'midnightntwrk/proof-server:9.0.0-rc.8',
     },
   };
-  const file = path.join(directory, e.fileName ?? `${e.testId.toLowerCase()}-${e.name}.json`);
+  const file = path.join(directory, fileName);
   fs.writeFileSync(
     file,
     JSON.stringify(full, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2),
   );
   console.log(`\n■ evidence → ${path.relative(process.cwd(), file)} [${e.verdict}]`);
+}
+
+export function writeContractPaymentEvidence(staleOnly: boolean, verdict: Verdict, note: string,
+  observations: readonly { stage: string }[], detail?: unknown): void {
+  const evidenceDir = path.resolve(__dirname, '../..', process.env.EVIDENCE_DIR ?? 'evidence/unshielded-contract-payments');
+  const name = staleOnly ? 'localnet-stale' : 'localnet';
+  const partial = `${name}-${process.pid}-partial.json`;
+  writeEvidence({ testId: '224', name: 'unshielded-contract-localnet', verdict,
+    description: 'Schema-5 device and grant contract payments with two root calls in one intent',
+    note, details: { observations, detail } }, evidenceDir, partial);
+  if (verdict === 'PASS') {
+    const final = path.resolve(evidenceDir, `${name}.json`);
+    fs.renameSync(path.resolve(evidenceDir, partial), final);
+    console.log(`Finalized payment evidence: ${final}`);
+  }
 }
 
 // ── Error forensics (S5 crib) ───────────────────────────────────────────────

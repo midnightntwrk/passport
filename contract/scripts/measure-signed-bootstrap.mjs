@@ -11,7 +11,7 @@ import { gitProvenance } from './git-provenance.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const managed = resolve(root, 'contracts/managed/account');
-const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/unshielded-contract-payments');
+const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/signed-bootstrap');
 const zkir = process.env.ZKIR_BIN ?? 'zkir-v3';
 const hashes = new Map();
 async function sha(file) {

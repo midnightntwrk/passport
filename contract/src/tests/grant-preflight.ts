@@ -3,6 +3,7 @@
 // This suite does not establish browser, proof, or node admission behaviour.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { ChargedState, CompactTypeUnsignedInteger, StateValue } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { JubjubDevice, JubjubGrantee, K256Grantee, spendScope, readOnlyScope, openingOf,
@@ -285,7 +286,7 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   const wildcard = spendScope({ ...opts, recipientKind: 0n });
   assert.match(describeContractGrantRecipient(wildcard), /including one it controls/);
   assert.match(describeContractGrantRecipient({ ...wildcard, recipient: b(9) }), /any contract/);
-  assert.throws(() => spendScope({ ...opts, recipientKind: 0n, recipient: b(9) }), /without a recipient kind/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 0n, recipient: b(9) }), /invalid_scope: noncanonical wildcard recipient/);
   assert.throws(() => spendScope({ ...opts, recipient: b(9), caller: b(1) }), /invalid_scope/);
   assert.throws(() => spendScope({ ...opts, recipientKind: 1n, recipient: b(9) }), /incompatible/);
   assert.doesNotThrow(() => spendScope({ ...opts, withdrawUnshielded: true, recipientKind: 1n, recipient: b(9) }));
@@ -297,6 +298,19 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), b(3), pinned, b(2)), /grantee credential/);
   assert.equal(confirmations, 0);
   assert.equal(f.state.submissions, 0);
+});
+
+test('an account without a schema-4 reader refuses before accessing a legacy grant', async () => {
+  // In both schemas the public version lives at [0, 5]. Leave the grant map out
+  // so a lookup before the version check would fail with a different error.
+  const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+  let fields = StateValue.newArray();
+  for (let i = 0; i < 5; i++) fields = fields.arrayPush(StateValue.newNull());
+  fields = fields.arrayPush(StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(4n) }));
+  const data = new ChargedState(StateValue.newArray().arrayPush(fields));
+  const providers = { publicDataProvider: { queryContractState: async () => ({ data }) } };
+  const account = Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', {}]) as CustodyAccount;
+  await assert.rejects(() => account.grantRecord(b(6)), /account_not_capable: schema 4 requires options\.schema4Ledger/);
 });
 
 test('schema-4 records expose an absent contract payment permission through lookup and iteration', async () => {

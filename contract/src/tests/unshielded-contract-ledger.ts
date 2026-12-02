@@ -11,6 +11,7 @@ import { ContractState, ContractOperation, LedgerParameters, ZswapChainState, Co
   Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness, decodeRawTokenType, partitionTranscripts,
   type UnprovenTransaction } from '@midnightntwrk/ledger-v9';
 import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
+import { Effect } from 'effect';
 import { AccountSim } from './sim.js';
 import { JubjubDevice, JubjubGrantee, authArgs, jubjubChallenges, scopeArgs, scopeDigest, spendScope, openingOf, originHash, type GrantOpening } from '../wallet/signer.js';
 import { CustodyAccount } from '../wallet/account.js';
@@ -231,7 +232,70 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     assert.deepEqual(order, []);
     assert.deepEqual([payer, payee].map(sim => states.get(sim.addressHex)!.serialize()), before);
   });
-  if (route === 'grant') return;
+  await t.test('a definite node refusal reaches the caller without an indexer lookup or retry', async t => {
+    // The pinned node client carries the RPC error through Effect's FiberFailure.
+    const rpc = Object.assign(new Error('1010: Invalid Transaction: Malformed(FeeCalculation(OutsideTimeToDismiss))'),
+      { code: 1010 });
+    const refusal = await Effect.runPromise(Effect.fail(new Error('Transaction submission error', { cause: rpc })))
+      .catch((error: unknown) => error);
+    const submission = t.mock.method(providers.midnightProvider, 'submitTx', async () => { throw refusal; });
+    const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
+    await assert.rejects(payFromWallet, (error: unknown) => error === refusal);
+    assert.equal(submission.mock.callCount(), 1);
+    assert.equal(observe.mock.callCount(), 0);
+  });
+  await t.test('DUST retries use one approval and only an acknowledged transaction is observed', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
+    const balance = t.mock.method(providers.walletProvider, 'balanceTx');
+    const submit = t.mock.method(providers.midnightProvider, 'submitTx');
+    const failedAttempt = new Promise<void>(resolve => {
+      if (route === 'device') balance.mock.mockImplementationOnce(async () => {
+        resolve();
+        throw new Error('Insufficient Funds: could not balance dust');
+      });
+      else submit.mock.mockImplementationOnce(async () => {
+        resolve();
+        throw new Error('1010: Invalid Transaction: Malformed(DustDoubleSpend)');
+      });
+    });
+    const pending = payFromWallet();
+    await failedAttempt;
+    await new Promise<void>(resolve => setImmediate(resolve)); // let the rejected attempt install its timer
+    t.mock.timers.tick(10_000);
+    assert.deepEqual(await pending, { txId: ack });
+    assert.equal(signer.mock.callCount(), 1);
+    assert.equal(balance.mock.callCount(), 2);
+    assert.equal(submit.mock.callCount(), route === 'device' ? 1 : 2);
+    assert.equal(observe.mock.callCount(), 1);
+  });
+  if (route === 'grant') {
+    await t.test('revocation during a DUST wait prevents the approved payment retry', async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const signer = t.mock.method(grantee, 'sign');
+      const balance = t.mock.method(providers.walletProvider, 'balanceTx');
+      const failedAttempt = new Promise<void>(resolve => balance.mock.mockImplementationOnce(async () => {
+        resolve();
+        throw new Error('Insufficient Funds: could not balance dust');
+      }));
+      order.length = 0;
+      const pending = assert.rejects(payFromWallet, /grant revoked/);
+      await failedAttempt;
+      const id = grantee.grantId(payer.address, opening.originHash, opening.slot);
+      await payer.authorised('revoke_grant', (ctx, owner) => jubjubChallenges.revokeGrant(ctx, owner.pk, id), [id]);
+      const revoked = RuntimeState.deserialize(states.get(payer.addressHex)!.serialize());
+      revoked.data = payer.state;
+      states.set(payer.addressHex, revoked);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      t.mock.timers.tick(10_000);
+      await pending;
+      assert.equal(signer.mock.callCount(), 1);
+      assert.equal(balance.mock.callCount(), 1);
+      assert.deepEqual(order, ['prove']);
+    });
+    return;
+  }
   for (const lost of ['acknowledgement', 'observation'] as const) {
     failure = lost;
     order.length = 0;

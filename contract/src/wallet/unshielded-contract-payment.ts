@@ -6,6 +6,8 @@ import {
   ContractState, ContractCallPrototype, Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness,
   partitionTranscripts,
 } from '@midnightntwrk/ledger-v9';
+import { Cause, Runtime } from 'effect';
+import { submitWithDustRetry } from './dust-retry.js';
 import { Contract, ledger } from './contract.js';
 import { bytesToHex } from './hex.js';
 import { emptyCoinStore, makeWitnesses } from './witnesses.js';
@@ -22,6 +24,46 @@ export class ContractPaymentOutcomeUnknown extends Error {
     super(`Contract payment outcome unknown. Check ${transactionIds.join(', ')} before retrying.`, { cause });
     this.name = 'ContractPaymentOutcomeUnknown';
   }
+}
+
+// The pinned node client wraps an RPC refusal in two submission errors and
+// Effect.runPromise exposes the original chain on its FiberFailure cause.
+function* errorCauses(error: unknown): Generator<unknown> {
+  const seen = new Set<unknown>();
+  while (error != null && !seen.has(error)) {
+    seen.add(error);
+    yield error;
+    if (Runtime.isFiberFailure(error)) {
+      const cause = error[Runtime.FiberFailureCauseId];
+      if (!Cause.isFailType(cause)) return;
+      error = cause.error;
+    } else if (typeof error === 'object' && 'cause' in error) {
+      error = error.cause;
+    } else {
+      return;
+    }
+  }
+}
+
+function messageOf(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
+}
+
+function isNodeRefusal(error: unknown): boolean {
+  for (const cause of errorCauses(error)) {
+    if (typeof cause === 'object' && cause !== null &&
+        (('code' in cause && cause.code === 1010) || ('_tag' in cause && cause._tag === 'TransactionInvalidError'))) return true;
+    if (/^Invalid Transaction\b|\b1010:\s*(?:Invalid Transaction|Malformed)\b|\bMalformed\(|\b(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized)\b/i.test(messageOf(cause))) return true;
+  }
+  return false;
+}
+
+function isDustRace(error: unknown): boolean {
+  if (error instanceof ContractPaymentOutcomeUnknown) return false;
+  for (const cause of errorCauses(error)) {
+    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(messageOf(cause))) return true;
+  }
+  return false;
 }
 
 export async function requirePaymentOperation(providers: Providers, address: string, circuit: string,
@@ -91,32 +133,39 @@ export async function prepareContractPayment(providers: Providers, payer: string
   }
 
   let consumed = false;
-  async function submit(auth: unknown[]) {
+  async function submit(auth: unknown[], beforeAttempt?: () => Promise<void>) {
     if (consumed) throw new Error('payment preparation already used');
     consumed = true;
     const send = await root(payer, withdrawal, sender!, sendOp, [paymentColor, amount, { bytes: destination }, ...auth]);
     const receive = await root(payee, 'deposit_unshielded', receiver!, receiveOp, [paymentColor, amount]);
     const intent = Intent.new(new Date(Date.now() + 3_600_000)).addCall(send).addCall(receive);
     const tx = Transaction.fromPartsRandomized(getNetworkId(), undefined, undefined, intent);
-    const ids = new Set<string>();
-    let receipt: Awaited<ReturnType<typeof submitTx>>;
-    try {
-      receipt = await submitTx({ ...providers, midnightProvider: {
-        supportedEras: providers.midnightProvider.supportedEras,
-        async submitTx(balanced) {
-          if (balanced.version !== 'v9') throw new Error('contract payment requires ledger v9');
-          const identifiers = balanced.tx.identifiers();
-          if (!identifiers.length) throw new Error('balanced payment has no transaction identifiers');
-          for (const id of identifiers) ids.add(id);
-          const acknowledgement = await providers.midnightProvider.submitTx(balanced);
-          ids.add(acknowledgement);
-          return acknowledgement;
-        },
-      } }, { unprovenTx: tx, circuitId: [withdrawal, 'deposit_unshielded'] });
-    } catch (error) {
-      if (ids.size) throw new ContractPaymentOutcomeUnknown([...ids], error);
-      throw error;
-    }
+    const receipt = await submitWithDustRetry(withdrawal, async () => {
+      await beforeAttempt?.();
+      let acknowledgedIds: string[] = [];
+      try {
+        return await submitTx({ ...providers, midnightProvider: {
+          supportedEras: providers.midnightProvider.supportedEras,
+          async submitTx(balanced) {
+            if (balanced.version !== 'v9') throw new Error('contract payment requires ledger v9');
+            const ids = balanced.tx.identifiers();
+            if (!ids.length) throw new Error('balanced payment has no transaction identifiers');
+            let acknowledgement: string;
+            try {
+              acknowledgement = await providers.midnightProvider.submitTx(balanced);
+            } catch (error) {
+              if (isNodeRefusal(error)) throw error;
+              throw new ContractPaymentOutcomeUnknown(ids, error);
+            }
+            acknowledgedIds = [...new Set([...ids, acknowledgement])];
+            return acknowledgement;
+          },
+        } }, { unprovenTx: tx, circuitId: [withdrawal, 'deposit_unshielded'] });
+      } catch (error) {
+        if (acknowledgedIds.length) throw new ContractPaymentOutcomeUnknown(acknowledgedIds, error);
+        throw error;
+      }
+    }, isDustRace);
     if (receipt.status !== SucceedEntirely) throw new Error(`payment ${receipt.txId} ended with ${receipt.status}`);
     return { txId: receipt.txId };
   }
