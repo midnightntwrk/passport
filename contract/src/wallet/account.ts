@@ -21,7 +21,7 @@ import {
   contractPaymentGrantId, describeContractGrantRecipient, checkContractGrantPayment, CONTRACT_PAYMENT_PERMISSION,
   type ContractPaymentGrantTarget,
 } from './contract-payment-grant.js';
-import { readSchema4Ledger, type Schema4LedgerReader } from './schema4-ledger.js';
+import { readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
 export { ContractPaymentOutcomeUnknown } from './unshielded-contract-payment.js';
 import { submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
@@ -161,9 +161,7 @@ export interface DurableChangesOptions {
   }) => DurableTransactionAdapter);
 }
 
-export interface ConnectOptions {
-  /** For a schema-4 deployment, pass the ledger export from the same historical bundle as compiledContract. */
-  schema4Ledger?: Schema4LedgerReader;
+export interface ConnectOptions extends HistoricalLedgerReaders {
   /** Required for durable mode. Reopens existing private state without replacing it. */
   privateStateId?: string;
   durableChanges?: DurableChangesOptions;
@@ -376,7 +374,7 @@ export class CustodyAccount {
     private readonly handle: any,
     compiledContract?: any,
     durableChanges?: DurableChangesOptions,
-    private readonly schema4Ledger?: Schema4LedgerReader,
+    private readonly ledgerReaders?: HistoricalLedgerReaders,
   ) {
     if (durableChanges) {
       if (!durableChanges.networkId?.trim() || !durableChanges.journalStore || !durableChanges.adapter) {
@@ -781,7 +779,9 @@ export class CustodyAccount {
         privateStateId,
         initialPrivateState: migrateCoinStore(stored ?? initialState),
       });
-      return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges, options.schema4Ledger);
+      const { schema3Ledger, schema4Ledger } = options;
+      return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges,
+        { schema3Ledger, schema4Ledger });
     });
   }
 
@@ -790,13 +790,7 @@ export class CustodyAccount {
   async ledgerState(): Promise<Ledger> {
     const state = await this.providers.publicDataProvider.queryContractState(this.address);
     if (!state) throw new Error(`no contract state found at ${this.address}`);
-    if (this.schema4Ledger) return readSchema4Ledger(this.schema4Ledger, state.data);
-    const current = ledger(state.data);
-    // The version field has the same layout in both schemas. Grant records do not.
-    if (current.spec_version === 4n) {
-      throw new Error('account_not_capable: schema 4 requires options.schema4Ledger from the deployed contract bundle');
-    }
-    return current;
+    return readAccountLedger(state.data, this.ledgerReaders);
   }
 
   /** The signing context for the next authorised call (MIP-0013 §5.1). */
@@ -1341,16 +1335,26 @@ export class CustodyAccount {
     return r;
   }
 
+  /**
+   * The receipt writes the payee’s shared round. At most one payment prepared
+   * against that round can settle. A funded one-unit deposit plus its fee can
+   * advance the round first, leaving this payment to incur a fee and fail.
+   */
   async withdrawUnshieldedToContract(device: AnyDevice, color: Uint8Array, amount: bigint, recipient: Uint8Array): Promise<TxResult> {
     const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
       `withdraw_unshielded_to_contract_with_${device.arm}`);
     const ctx = { contractAddress: this.addressBytes, authNonce: pay.payerLedger.auth_nonce };
-    const { counter, epoch } = await this.requireUseCounter(device, {}, pay.payerLedger);
+    const { counter, epoch, entry } = await this.requireUseCounter(device, {}, pay.payerLedger);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
         .withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter);
-    const result = await pay.submit(authArgs(auth));
+    const result = await pay.submit(authArgs(auth), async () => {
+      const current = await this.ledgerState();
+      if (current.auth_nonce !== ctx.authNonce || current.device_epoch !== epoch || !current.devices.member(entry)) {
+        throw new Error('device authorisation changed before payment submission');
+      }
+    });
     this.advanceCounter(device, counter, epoch);
     return result;
   }
@@ -1867,6 +1871,7 @@ export class CustodyAccount {
     return { txId: txId(r) };
   }
 
+  /** Pay through a grant with the same payee-round contention as {@link withdrawUnshieldedToContract}. */
   async withdrawUnshieldedToContractWithGrant(grantee: AnyGrantee, opening: GrantOpening, color: Uint8Array,
     amount: bigint, recipient: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
     opening = structuredClone(opening);

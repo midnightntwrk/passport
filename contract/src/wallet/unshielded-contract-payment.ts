@@ -9,7 +9,7 @@ import {
 import { Cause, Runtime } from 'effect';
 import { submitWithDustRetry } from './dust-retry.js';
 import { Contract, ledger } from './contract.js';
-import { bytesToHex } from './hex.js';
+import { bytesToHex, hexToBytes } from './hex.js';
 import { emptyCoinStore, makeWitnesses } from './witnesses.js';
 import { equalBytes } from './webauthn.js';
 import type { Arm } from './signer.js';
@@ -97,7 +97,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const destination = new Uint8Array(recipient);
   const paymentColor = new Uint8Array(color);
   const payee = bytesToHex(destination);
-  if (payer === payee) throw new Error('self payment');
+  if (equalBytes(hexToBytes(payer), destination)) throw new Error('self payment');
   const block = await providers.publicDataProvider.queryBlock();
   if (!block) throw new Error('no indexed block available');
   const blockHash = block.hash;
@@ -108,6 +108,10 @@ export async function prepareContractPayment(providers: Providers, payer: string
     requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
     requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
   ]);
+  const payerLedger = ledger(sender!.data);
+  const balances = payerLedger.unshielded_balances;
+  if (!balances.member(paymentColor)) throw new Error('no balance for color');
+  if (balances.lookup(paymentColor) < amount) throw new Error('insufficient balance');
   const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
   const contract = new Contract(makeWitnesses());
   const time = Math.floor(Date.now() / 1000);
@@ -169,5 +173,5 @@ export async function prepareContractPayment(providers: Providers, payer: string
     if (receipt.status !== SucceedEntirely) throw new Error(`payment ${receipt.txId} ended with ${receipt.status}`);
     return { txId: receipt.txId };
   }
-  return { payerLedger: ledger(sender!.data), color: paymentColor.slice(), recipient: destination.slice(), submit };
+  return { payerLedger, color: paymentColor.slice(), recipient: destination.slice(), submit };
 }

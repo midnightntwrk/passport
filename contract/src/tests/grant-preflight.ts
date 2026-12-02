@@ -3,8 +3,9 @@
 // This suite does not establish browser, proof, or node admission behaviour.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { ChargedState, CompactTypeUnsignedInteger, StateValue } from '@midnight-ntwrk/compact-runtime';
+import { ChargedState, CompactTypeBytes, CompactTypeUnsignedInteger, StateMap, StateValue } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
+import type { HistoricalLedgerReaders } from '../wallet/account-ledger.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { JubjubDevice, JubjubGrantee, K256Grantee, spendScope, readOnlyScope, openingOf,
   type AnyGrantee } from '../wallet/signer.js';
@@ -289,7 +290,13 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   assert.throws(() => spendScope({ ...opts, recipientKind: 0n, recipient: b(9) }), /invalid_scope: noncanonical wildcard recipient/);
   assert.throws(() => spendScope({ ...opts, recipient: b(9), caller: b(1) }), /invalid_scope/);
   assert.throws(() => spendScope({ ...opts, recipientKind: 1n, recipient: b(9) }), /incompatible/);
-  assert.doesNotThrow(() => spendScope({ ...opts, withdrawUnshielded: true, recipientKind: 1n, recipient: b(9) }));
+  const mixed = { ...opts, withdrawUnshielded: true, recipient: b(9) };
+  assert.throws(() => spendScope(mixed), /specify recipientKind/);
+  assert.equal(spendScope({ ...mixed, recipientKind: 1n }).recipientKind, 1n);
+  assert.equal(spendScope({ ...mixed, recipientKind: 3n }).recipientKind, 3n);
+  const shielded = { ...opts, recipient: b(9), readPkHash: b(6) };
+  assert.throws(() => spendScope({ ...shielded, withdrawShielded: true }), /specify recipientKind/);
+  assert.equal(spendScope({ ...shielded, withdrawShieldedToContract: true }).recipientKind, 3n);
   let confirmations = 0;
   const target = { grantee: new K256Grantee(17n, 1n), originHash: b(1), slot: 2n, confirm: () => { confirmations++; return true; } };
   assert.throws(() => contractPaymentGrantId(b(7), target, pinned), /unsupported_scheme/);
@@ -300,29 +307,66 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   assert.equal(f.state.submissions, 0);
 });
 
-test('an account without a schema-4 reader refuses before accessing a legacy grant', async () => {
-  // In both schemas the public version lives at [0, 5]. Leave the grant map out
-  // so a lookup before the version check would fail with a different error.
+function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders): CustodyAccount {
+  // Build just the cells this test needs. The grant map contains a value that
+  // cannot be decoded as a schema-5 GrantRecord.
   const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+  const uint64 = new CompactTypeUnsignedInteger(MAX, 8);
+  const bytes32 = new CompactTypeBytes(32);
   let fields = StateValue.newArray();
   for (let i = 0; i < 5; i++) fields = fields.arrayPush(StateValue.newNull());
-  fields = fields.arrayPush(StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(4n) }));
-  const data = new ChargedState(StateValue.newArray().arrayPush(fields));
+  fields = fields.arrayPush(StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(version) }));
+  for (let i = 6; i < 9; i++) fields = fields.arrayPush(StateValue.newNull());
+  fields = fields.arrayPush(StateValue.newCell({ alignment: uint64.alignment(), value: uint64.toValue(7n) }));
+  const grants = new StateMap().insert({ alignment: bytes32.alignment(), value: bytes32.toValue(b(6)) }, StateValue.newNull());
+  const grantFields = StateValue.newArray().arrayPush(StateValue.newNull()).arrayPush(StateValue.newNull()).arrayPush(StateValue.newMap(grants));
+  const data = new ChargedState(StateValue.newArray().arrayPush(fields).arrayPush(grantFields));
   const providers = { publicDataProvider: { queryContractState: async () => ({ data }) } };
-  const account = Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', {}]) as CustodyAccount;
-  await assert.rejects(() => account.grantRecord(b(6)), /account_not_capable: schema 4 requires options\.schema4Ledger/);
+  return Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', {}, undefined, undefined, readers]);
+}
+
+test('schema 4 without its reader permits shared account reads and refuses both grant record decoders', async () => {
+  const account = historicalAccount(4n);
+  assert.equal((await account.callContext()).authNonce, 7n);
+  const l = await account.ledgerState();
+  assert.equal(l.grants.size(), 1n);
+  assert.equal(await account.grantRecord(b(7)), null);
+  const needsReader = /account_not_capable: schema 4 grant records require options\.schema4Ledger/;
+  await assert.rejects(() => account.grantRecord(b(6)), needsReader);
+  assert.throws(() => [...l.grants], needsReader);
 });
 
-test('schema-4 records expose an absent contract payment permission through lookup and iteration', async () => {
-  const { readSchema4Ledger } = await import('../wallet/schema4-ledger.js');
+test('missing or mismatched historical readers and unknown account schemas refuse before decoding', async () => {
+  await assert.rejects(() => historicalAccount(3n).grantRecord(b(6)), /account_not_capable: schema 3 requires options\.schema3Ledger/);
+  const unexpected = () => { throw new Error('reader was called for the wrong layout'); };
+  for (const version of [3n, 5n]) {
+    await assert.rejects(() => historicalAccount(version, { schema4Ledger: unexpected }).ledgerState(), /account_not_capable/);
+  }
+  await assert.rejects(() => historicalAccount(4n, { schema3Ledger: unexpected }).ledgerState(), /account_not_capable/);
+  await assert.rejects(() => historicalAccount(6n).ledgerState(), /account_not_capable: unsupported account schema 6/);
+  const misplaced = () => ({ spec_version: 3n, bootstrap_mode: 0n, bootstrap_network: b(0) }) as any;
+  await assert.rejects(() => historicalAccount(3n, { schema3Ledger: misplaced }).ledgerState(), /historical reader layout/);
+  const currentDecoder = () => ({ spec_version: 4n, bootstrap_mode: 0n, bootstrap_network: b(0),
+    grants: { lookup: () => ({ scope: { op_withdraw_unshielded_to_contract: false } }) } }) as any;
+  const wrongLedger = await historicalAccount(4n, { schema4Ledger: currentDecoder }).ledgerState();
+  assert.throws(() => wrongLedger.grants.lookup(b(6)), /expected a historical grant scope/);
+});
+
+test('matching schema-3 and schema-4 readers preserve grant openings and expose an absent contract payment permission', async () => {
   const tag = b(6), record = { active: true, scope: { op_withdraw_unshielded: true, object_commit: b(3) } };
-  const old = { spec_version: 4n, grants: { lookup: () => record,
-    *[Symbol.iterator]() { yield [tag, record]; } } };
-  const current = readSchema4Ledger(() => old as any, undefined);
-  const lookup = current.grants.lookup(tag);
-  assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);
-  assert.equal(lookup.scope.op_withdraw_unshielded, true);
-  assert.deepEqual(lookup.scope.object_commit, b(3));
-  assert.deepEqual([...current.grants], [[tag, lookup]]);
+  for (const version of [3n, 4n]) {
+    const old = { spec_version: version, ...(version === 4n ? { bootstrap_mode: 0n, bootstrap_network: b(0) } : {}),
+      grants: { member: () => true, lookup: () => record,
+      *[Symbol.iterator]() { yield [tag, record]; } } };
+    const read = () => old as any;
+    const account = historicalAccount(version, version === 3n ? { schema3Ledger: read } : { schema4Ledger: read });
+    const current = await account.ledgerState();
+    const lookup = (await account.grantRecord(tag))!;
+    assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);
+    assert.equal(lookup.scope.op_withdraw_unshielded, true);
+    assert.deepEqual(lookup.scope.object_commit, b(3));
+    assert.deepEqual([...current.grants], [[tag, lookup]]);
+    if (version === 3n) assert.throws(() => current.bootstrap_mode, /schema 3 has no signed bootstrap/);
+  }
   assert.equal('op_withdraw_unshielded_to_contract' in record.scope, false);
 });

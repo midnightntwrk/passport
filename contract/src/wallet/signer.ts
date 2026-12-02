@@ -643,8 +643,9 @@ export function readOnlyScope(opts: {
  * A spend grant. `read` is implied by either shielded flag (rule 2), in
  * which case `readPkHash` is mandatory (rule 5). `perCallCap` and
  * `maxCoinValue` default to `cap`, the MIP's recommendation where the
- * owner can pre-split coins (R7). A pin needs both `recipientKind` and
- * `recipient`; without one the grant admits any recipient.
+ * owner can pre-split coins (R7). Unshielded contract payments default to a
+ * contract pin. Combining that permission with a user-address or coin-key
+ * withdrawal requires an explicit recipient kind.
  */
 export function spendScope(opts: {
   withdrawUnshielded?: boolean;
@@ -664,6 +665,10 @@ export function spendScope(opts: {
 }): PlainScope {
   if (opts.withdrawUnshieldedToContract && opts.recipientKind !== RECIPIENT_ANY && !opts.recipient) {
     throw new Error('contract payment requires a recipient or an explicit wildcard (recipientKind: 0n)');
+  }
+  if (opts.withdrawUnshieldedToContract && opts.recipientKind === undefined
+      && (opts.withdrawUnshielded || opts.withdrawShielded)) {
+    throw new Error('invalid_scope: specify recipientKind when withdrawals accept different recipient types');
   }
   const shielded = !!(opts.withdrawShielded || opts.withdrawShieldedToContract);
   const s: PlainScope = {

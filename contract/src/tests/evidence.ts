@@ -76,7 +76,7 @@ export function writeContractPaymentEvidence(staleOnly: boolean, verdict: Verdic
   if (verdict === 'PASS') {
     const final = path.resolve(evidenceDir, `${name}.json`);
     fs.renameSync(path.resolve(evidenceDir, partial), final);
-    console.log(`Finalized payment evidence: ${final}`);
+    console.log(`Finalised payment evidence: ${final}`);
   }
 }
 

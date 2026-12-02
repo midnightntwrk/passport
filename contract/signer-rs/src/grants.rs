@@ -1194,16 +1194,22 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             .transpose()?,
     };
 
+    if scope.recipient_kind == 0 && scope.recipient != [0; 32] {
+        bail!("invalid_scope: noncanonical wildcard recipient");
+    }
+    let compatible = match scope.recipient_kind {
+        0 => true,
+        1 => scope.op_withdraw_unshielded,
+        2 => scope.op_withdraw_shielded,
+        3 => scope.op_withdraw_shielded_to_contract || scope.op_withdraw_unshielded_to_contract,
+        _ => false,
+    };
+    if !compatible {
+        bail!("invalid_scope: recipient kind incompatible with scope");
+    }
     let issue = if scope.op_withdraw_unshielded_to_contract {
-        let compatible = match scope.recipient_kind {
-            0 => scope.recipient == [0; 32],
-            1 => scope.op_withdraw_unshielded,
-            2 => scope.op_withdraw_shielded,
-            3 => true,
-            _ => false,
-        };
-        if scope.caller.is_some() || !compatible {
-            bail!("invalid_scope: contract-payment caller or recipient restriction");
+        if scope.caller.is_some() {
+            bail!("invalid_scope: contract payment cannot restrict caller");
         }
         if scope.cap == 0
             || scope.per_call_cap > scope.cap
@@ -2344,8 +2350,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn derive_grant_emits_the_lifecycle_challenges_and_the_v1_identity_over_both_paths() {
+    fn k256_derive_request() -> DeriveGrantRequest {
         let scope = ScopeJson {
             op_withdraw_unshielded: true,
             op_withdraw_shielded: true,
@@ -2366,7 +2371,7 @@ mod tests {
             caller: None,
         };
         // k256 grantee (sk = 1), k256 device (sk = 2), auth_nonce 7.
-        let req = DeriveGrantRequest {
+        DeriveGrantRequest {
             arm: Some("k256".into()),
             sk: "0x01".into(),
             envelope: 0,
@@ -2381,7 +2386,46 @@ mod tests {
                 sk: "0x02".into(),
                 auth_nonce: "7".into(),
             }),
-        };
+        }
+    }
+
+    #[test]
+    fn derive_grant_checks_recipient_pins_before_lifecycle_signing() {
+        let mut req = k256_derive_request();
+        req.scope.op_withdraw_shielded = false;
+        for contract_payment in [false, true] {
+            req.scope.op_withdraw_unshielded_to_contract = contract_payment;
+            req.scope.recipient_kind = 0;
+            req.scope.recipient = hex::encode(RECIPIENT);
+            assert_eq!(
+                derive_grant(&req).unwrap_err().to_string(),
+                "invalid_scope: noncanonical wildcard recipient"
+            );
+            req.scope.recipient = hex::encode([0; 32]);
+            assert!(derive_grant(&req).is_ok());
+
+            req.scope.recipient = hex::encode(RECIPIENT);
+            for kind in [2, 4] {
+                req.scope.recipient_kind = kind;
+                assert_eq!(
+                    derive_grant(&req).unwrap_err().to_string(),
+                    "invalid_scope: recipient kind incompatible with scope"
+                );
+            }
+            req.scope.recipient_kind = 3;
+            assert_eq!(derive_grant(&req).is_ok(), contract_payment);
+        }
+        req.scope.op_withdraw_unshielded_to_contract = false;
+        req.scope.op_withdraw_shielded_to_contract = true;
+        assert!(
+            derive_grant(&req).is_ok(),
+            "legacy shielded contract withdrawal accepts kind 3"
+        );
+    }
+
+    #[test]
+    fn derive_grant_emits_the_lifecycle_challenges_and_the_v1_identity_over_both_paths() {
+        let req = k256_derive_request();
         let out = derive_grant(&req).unwrap();
         assert_eq!(out["grant_dsts"].as_object().unwrap().len(), 3);
         let (x_le, y_le) = pk_le();

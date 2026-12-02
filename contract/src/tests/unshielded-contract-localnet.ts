@@ -1,5 +1,5 @@
 // Issue #224. Both legs are submitted through the public wallet payment API.
-// Capture the finalized calls and read both ledger balances and Passport mirrors.
+// Capture the finalised calls and read both ledger balances and Passport mirrors.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { filter, firstValueFrom, timeout } from 'rxjs';
@@ -75,7 +75,7 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
   }
   assert.ok(refusal instanceof Error, 'payment prepared before the payee write must be refused');
   const rejected = /^payment (\S+) ended with FailFallible$/.exec(refusal.message);
-  assert.ok(rejected, `expected a finalized stale-payment refusal: ${refusal.message}`);
+  assert.ok(rejected, `expected a finalised stale-payment refusal: ${refusal.message}`);
   const failed = await ctx.providers.publicDataProvider.watchForTxData(rejected[1]);
   assert.equal(failed.status, 'FailFallible');
   const afterRefusal = await Promise.all([payer, payee].map(account => snapshot(account, color, failed.blockHash)));

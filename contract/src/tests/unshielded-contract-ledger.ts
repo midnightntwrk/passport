@@ -186,14 +186,26 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   };
   const account = Object.assign(Object.create(CustodyAccount.prototype), { providers, counters: new Map(),
     address: payer.addressHex, addressBytes: payer.address }) as CustodyAccount;
-  const payFromWallet = () => route === 'device'
-    ? account.withdrawUnshieldedToContract(payer.device, color, amount, payee.address)
-    : account.withdrawUnshieldedToContractWithGrant(grantee, opening!, color, amount, payee.address);
+  const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
+    ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
+    : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
   assert.deepEqual(await payFromWallet(), { txId: ack });
-  // Only the grantee rechecks its current record after approval. Both signatures
-  // and both root executions otherwise use the pinned block from preflight.
-  assert.equal(latestPayerReads, route === 'grant' ? 1 : 0);
+  // Both routes sign the pinned snapshot and recheck their authority before proving.
+  assert.equal(latestPayerReads, 1);
   assert.deepEqual(order, ['prove', 'balance', 'submit']);
+
+  await t.test('self payments and unfunded amounts are refused before approval', async t => {
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    const block = t.mock.method(providers.publicDataProvider, 'queryBlock');
+    order.length = 0;
+    const alias = Object.assign(Object.create(account), { address: '0x' + payer.addressHex.toUpperCase() });
+    await assert.rejects(() => payFromWallet(color, amount, payer.address, alias), /self payment/);
+    assert.equal(block.mock.callCount(), 0);
+    await assert.rejects(() => payFromWallet(new Uint8Array(32).fill(0xf0)), /no balance for color/);
+    await assert.rejects(() => payFromWallet(color, funding + 1n), /insufficient balance/);
+    assert.equal(signer.mock.callCount(), 0);
+    assert.deepEqual(order, []);
+  });
 
   const supportedPayee = states.get(payee.addressHex)!;
   for (const capability of ['missing deposit operation', 'unrecognised deposit verifier'] as const) {
@@ -309,6 +321,45 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     });
     await assert.rejects(() => pay.submit(authArgs(auth)), /already used/);
     assert.deepEqual(order, ['prove', 'balance', 'submit']);
+  }
+
+  // A different device advances only its own rolling entry and the shared
+  // auth_nonce. The originally approved device is still enrolled at its counter.
+  const other = await payer.enrolDevice();
+  const pinned = states.get(payer.addressHex)!;
+  pinned.data = payer.state;
+  const before = payer.ledger();
+  const newKey = new Uint8Array(32).fill(7);
+  await payer.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, newKey), [newKey], other);
+  const after = payer.ledger();
+  assert.equal(after.auth_nonce, before.auth_nonce + 1n);
+  const approvedEntry = payer.device.entryAt(payer.address, before.device_epoch, 1n);
+  assert.ok(before.devices.member(approvedEntry) && after.devices.member(approvedEntry));
+  for (const stage of ['approval', 'DUST retry'] as const) {
+    await t.test(`a changed device auth nonce during ${stage} stops the next proof`, async t => {
+      const signer = t.mock.method(payer.device, 'sign');
+      const live = t.mock.method(account, 'ledgerState', async () => after);
+      order.length = 0;
+      if (stage === 'DUST retry') {
+        live.mock.mockImplementationOnce(async () => before);
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const balance = t.mock.method(providers.walletProvider, 'balanceTx');
+        const failed = new Promise<void>(resolve => balance.mock.mockImplementationOnce(async () => {
+          resolve();
+          throw new Error('Insufficient Funds: could not balance dust');
+        }));
+        const pending = assert.rejects(payFromWallet, /device authorisation changed/);
+        await failed;
+        await new Promise<void>(resolve => setImmediate(resolve));
+        t.mock.timers.tick(10_000);
+        await pending;
+        assert.deepEqual(order, ['prove']);
+      } else {
+        await assert.rejects(payFromWallet, /device authorisation changed/);
+        assert.deepEqual(order, []);
+      }
+      assert.equal(signer.mock.callCount(), 1);
+    });
   }
 }
 

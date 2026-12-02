@@ -51,21 +51,35 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee’s 32-byte contract address. The wallet pairs the payer’s signed withdrawal with the
 payee’s permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 5 and the recognised verifier key on both sides. The grant pins the immediate payee by
+schema 5 and the recognised verifier key on both sides. Before requesting approval, it
+checks that the two accounts are distinct and the payer’s mirror covers the amount
+in the selected color. The grant pins the immediate payee by
 default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
 Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
 Pass the grantee’s public credential. The wallet checks the installed spend verifier and asks
 `confirm` to present the requested permission, recipient description, color, caps, and expiry.
 Return true only for an approved request. A wildcard must be explicitly selected with
 `recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
+For a scope that permits both user and contract withdrawals, specify `recipientKind`
+explicitly. A pin applies only to withdrawals whose recipient type matches it.
 
 The wallet returns definite node refusals such as `1010 Malformed` to the caller.
 For a temporary DUST shortfall or a confirmed DUST race, it waits ten seconds and retries
-with the original payment approval, up to three times. A grant must still pass preflight
-on each attempt.
+with the original payment approval, up to three times. Before each attempt, the wallet
+rechecks the payer’s authorisation nonce, device epoch, and device entry for a device
+payment, or the current grant for a grant payment.
 If submission may have succeeded but the acknowledgement or receipt is lost,
 `ContractPaymentOutcomeUnknown` carries the balanced transaction identifiers. Resolve them
 with the public data provider before requesting another signature.
+
+Every deposit advances the payee’s shared `round`, even across different asset colors.
+Of the payments independently prepared against the same payee round, at most one can
+settle. A permissionless deposit of one raw unit plus the submitter’s transaction fee
+can advance that round first. A previously prepared payment can then incur a fee and
+finish with `FailFallible` without transferring value. Rebuild from the latest indexed
+state after confirming that outcome. Continued contention gives no guaranteed time to
+settlement. The [funded stale-payment receipt](evidence/unshielded-contract-payments/localnet-stale.json)
+demonstrates this conflict and a successful rebuild.
 
 Run `npm run test:unshielded-contract-offline` after compiling the runtime. With fresh keys, run
 `npm run test:unshielded-contract-keyed` for single-intent assembly and
@@ -99,13 +113,13 @@ settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
 
-Use a fresh deployment for schema 5. Its grant record adds an operation flag. Existing deployments
-retain their original record layout, client bindings, and verifier keys. When connecting the reference
-client to a schema-4 deployment, supply its original compiled contract and pass that bundle’s
-`ledger` export as `options.schema4Ledger`. Without that reader a ledger read fails with
-`account_not_capable`. The client presents legacy records with the new
-permission disabled. An existing grant needs a new
-issuance to authorise contract payments. See the
+Use a fresh deployment for schema 5. On an existing deployment, use its original compiled
+contract. For schema 3, pass that bundle’s `ledger` export as `options.schema3Ledger`.
+For schema 4, shared fields such as device counters and recovery state can be read directly.
+To read schema-4 grants, pass the deployed bundle’s `ledger` export as `options.schema4Ledger`.
+A read that requires a missing historical reader fails with `account_not_capable`.
+The client presents historical grants with the contract-payment permission disabled.
+Authorising that permission requires a fresh issuance on schema 5. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
 [signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
 
