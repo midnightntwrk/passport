@@ -29,8 +29,23 @@ function proposedDomain(label, width) {
 }
 
 function le(value, width) {
-  return Buffer.from(BigInt(value).toString(16).padStart(2 * width, '0'), 'hex').reverse();
+  assert(Number.isSafeInteger(width) && width > 0, 'width must be a positive integer');
+  assert(typeof value === 'bigint' || Number.isSafeInteger(value), 'value must be an exact integer');
+  const digits = value.toString(16);
+  assert(value >= 0 && digits.length <= 2 * width, 'unsigned value out of range for width');
+  return Buffer.from(digits.padStart(2 * width, '0'), 'hex').reverse();
 }
+
+assert.equal(hex(le(0, 1)), '00');
+assert.equal(hex(le(0x1234, 2)), '3412');
+assert.equal(hex(le((1n << 64n) - 1n, 8)), 'ffffffffffffffff');
+assert.throws(() => le(256, 1), /out of range/);
+assert.throws(() => le(1n << 64n, 8), /out of range/);
+assert.throws(() => le(-1n, 8), /out of range/);
+assert.throws(() => le(1.5, 8), /exact integer/);
+assert.throws(() => le(Number.MAX_SAFE_INTEGER + 1, 8), /exact integer/);
+assert.throws(() => le(1, 0), /positive integer/);
+assert.throws(() => le(1, 1.5), /positive integer/);
 
 function pointBytes(point) {
   return Buffer.concat([le(point.x, 32), le(point.y, 32)]);
@@ -95,7 +110,27 @@ function verifyJubjub(inputs) {
   return pointBytes(ecMulGenerator(s)).equals(pointBytes(ecAdd(R, ecMul(pk, c))));
 }
 
+const { p: k256Field, n: k256Order } = secp256k1.Point.CURVE();
+
+function k256InputError(pk, r, s) {
+  if (pk.x < 0n || pk.x >= k256Field || pk.y < 0n || pk.y >= k256Field) return 'noncanonical coordinate';
+  const point = secp256k1.Point.fromAffine(pk);
+  if (pk.identity === true || point.is0()) return 'identity';
+  try {
+    point.assertValidity();
+  } catch {
+    return 'off curve';
+  }
+  if (r < 1n || r >= k256Order) return 'r outside scalar range';
+  if (s < 1n || s >= k256Order) return 's outside scalar range';
+  return null;
+}
+
 function verifyK256(pk, message, signature) {
+  if (signature.length !== 64) return false;
+  const r = BigInt('0x' + hex(signature.subarray(0, 32)));
+  const s = BigInt('0x' + hex(signature.subarray(32)));
+  if (k256InputError(pk, r, s)) return false;
   const jwk = {
     kty: 'EC', crv: 'secp256k1',
     x: le(pk.x, 32).reverse().toString('base64url'),
@@ -153,18 +188,27 @@ function signVector(arm) {
   } else {
     const digest = sha256(h);
     const sk = le(secret, 32).reverse();
-    const signature = Buffer.from(secp256k1.sign(digest, sk, { prehash: false }));
-    // Verify with OpenSSL over the challenge as message, independently of the signer.
-    assert(verifyK256(pk, h, signature));
+    const signature = Buffer.from(secp256k1.sign(digest, sk, { prehash: false, lowS: true }));
+    const high = Buffer.from(secp256k1.sign(digest, sk, { prehash: false, lowS: false }));
+    const sigLow = secp256k1.Signature.fromBytes(signature);
+    const sigHigh = secp256k1.Signature.fromBytes(high);
+    assert(!sigLow.hasHighS() && sigHigh.hasHighS());
+    assert.equal(sigHigh.r, sigLow.r);
+    assert.equal(sigHigh.s + sigLow.s, k256Order);
+    for (const form of [signature, high]) {
+      assert(secp256k1.verify(form, digest, secp256k1.getPublicKey(sk), { prehash: false, lowS: false }));
+      assert(verifyK256(pk, h, form));  // OpenSSL hashes the challenge and verifies it independently.
+    }
     assert(!verifyK256(pk, wrongChallenge, signature));
     const body = bytes.subarray(tagBytes.length);
     for (const wrongPrefix of [sha256(tagBytes), padAscii(tag, 64), sha256(padAscii(tag, 64))]) {
       assert(!verifyK256(pk, sha256(wrongPrefix, body), signature));
     }
     Object.assign(vector, {
+      scenario: 'Independent k1 issuance at device nonce 256 and use at grant nonce 2',
       envelope: 0, signed_digest: hex(digest),
-      r_le: hex(Buffer.from(signature.subarray(0, 32)).reverse()),
-      s_le: hex(Buffer.from(signature.subarray(32)).reverse()),
+      r_le: hex(le(sigLow.r, 32)), s_le: hex(le(sigLow.s, 32)),
+      high_s_signature: { r_le: hex(le(sigHigh.r, 32)), s_le: hex(le(sigHigh.s, 32)) },
     });
   }
   return vector;
@@ -229,6 +273,38 @@ function verifyIssuance(grant) {
   assert.equal(issuance.issued_at, owner.auth_nonce + 1);
   assert.equal(issuance.issued_at, fixture.issued_at);
   assert.equal(issuance.initial_grant_nonce, 0);
+}
+
+// Apply each wire substitution to the low-S k1 vector. The Compact key witness
+// has a separate identity flag in addition to its affine coordinates.
+function k256Refusals(vector) {
+  const xy = Buffer.from(vector.pk_xy_le, 'hex');
+  const base = {
+    pk: { x: intLE(xy.subarray(0, 32)), y: intLE(xy.subarray(32)), identity: false },
+    r: intLE(Buffer.from(vector.r_le, 'hex')), s: intLE(Buffer.from(vector.s_le, 'hex')),
+  };
+  const cases = [
+    ['noncanonical x', 'pk', { ...base.pk, x: k256Field }, 'noncanonical coordinate'],
+    ['noncanonical y', 'pk', { ...base.pk, y: k256Field }, 'noncanonical coordinate'],
+    ['identity flag on a finite key', 'pk', { ...base.pk, identity: true }, 'identity'],
+    ['affine identity with clear flag', 'pk', { x: 0n, y: 0n, identity: false }, 'identity'],
+    ['off-curve affine pair', 'pk', { x: 1n, y: 1n, identity: false }, 'off curve'],
+    ['zero r', 'r', 0n, 'r outside scalar range'],
+    ['r equals the group order', 'r', k256Order, 'r outside scalar range'],
+    ['zero s', 's', 0n, 's outside scalar range'],
+    ['s equals the group order', 's', k256Order, 's outside scalar range'],
+  ];
+  const challenge = Buffer.from(vector.challenge, 'hex');
+  return cases.map(([name, field, replacement, expected_error]) => {
+    const { pk, r, s } = { ...base, [field]: replacement };
+    assert.equal(k256InputError(pk, r, s), expected_error, name);
+    const raw = Buffer.concat([le(r, 32).reverse(), le(s, 32).reverse()]);
+    assert.equal(verifyK256(pk, challenge, raw), false, name);
+    if (field === 'pk') {
+      return { name, field, replacement_le: hex(pointBytes(pk)), identity: pk.identity, expected_error };
+    }
+    return { name, field, replacement_le: hex(le(replacement, 32)), expected_error };
+  });
 }
 
 // A refusal vector replaces exactly one input of the v1 signing vector.
@@ -310,36 +386,38 @@ function legacySignInState(ledger, grantId, incarnation, now) {
 
 function checkLegacySignInLookup(grantId) {
   const now = 1800000000;
-  const old = { active: true, epoch: 2, gen: 3, scope: { expires_at: now + 1 }, issued_at: 256 };
+  const old = { active: true, epoch: 2, gen: 3, scope: { expires_at: now + 1 }, issued_at: 255 };
   const authOnly = { active: true, epoch: 2, gen: 3, expires_at: now + 1, issued_at: 257 };
-  const next = { ...old, issued_at: 258 };
+  const next = { ...old, issued_at: 259 };
   const ledger = (ordinary, auth, epoch = 2, generation = 3) => ({
     device_epoch: epoch, grant_generation: generation,
     grants: ordinary ? { [grantId]: ordinary } : {},
     auth_grants: auth ? { [grantId]: auth } : {},
   });
-  // Settled snapshots for each issuance, including switches between grant types.
-  const before = ledger(old);
-  const auth = ledger(null, authOnly);
-  const ordinary = ledger(next);
-  const revokedOrdinary = ledger({ ...old, active: false }, authOnly);
+  // An ordinary record can be absent when this id was first issued for authentication.
+  const freshAuth = ledger(null, authOnly);
+  // At this id: issue ordinary (255), revoke (256), issue auth (257), revoke (258), issue ordinary (259).
+  // Each issue writes only its own map, preserving the other map's tombstone.
+  const revokedOld = { ...old, active: false };
+  const revokedAuth = { ...authOnly, active: false };
+  const authAfterOrdinary = ledger(revokedOld, authOnly);
+  const ordinaryAfterAuth = ledger(next, revokedAuth);
   const staleEpoch = ledger({ ...old, epoch: 1 }, authOnly);
   const staleGeneration = ledger({ ...old, gen: 2 }, authOnly);
-  const revokedAuth = ledger(next, { ...authOnly, active: false });
   const checks = [
-    [before, old.issued_at, true, 'ordinary grant before replacement'],
-    [auth, authOnly.issued_at, false, 'live auth grant hidden from legacy lookup'],
-    [auth, old.issued_at, false, 'ordinary grant replaced by auth grant'],
-    [revokedOrdinary, old.issued_at, false, 'retired ordinary record alongside live auth grant'],
-    [revokedOrdinary, authOnly.issued_at, false, 'auth incarnation alongside retired ordinary record'],
+    [freshAuth, authOnly.issued_at, false, 'fresh auth grant, ordinary record absent'],
+    [ledger(old), old.issued_at, true, 'original ordinary grant'],
+    [ledger(revokedOld), old.issued_at, false, 'ordinary grant revoked before auth issuance'],
+    [authAfterOrdinary, old.issued_at, false, 'retained ordinary tombstone after auth issuance'],
+    [authAfterOrdinary, authOnly.issued_at, false, 'live auth incarnation alongside ordinary tombstone'],
+    [ledger(revokedOld, revokedAuth), authOnly.issued_at, false, 'both grants revoked before ordinary reissue'],
+    [ordinaryAfterAuth, next.issued_at, true, 'new ordinary incarnation alongside auth tombstone'],
+    [ordinaryAfterAuth, authOnly.issued_at, false, 'earlier auth incarnation after ordinary reissue'],
+    [ordinaryAfterAuth, old.issued_at, false, 'earlier ordinary incarnation after ordinary reissue'],
     [staleEpoch, old.issued_at, false, 'stale ordinary epoch alongside live auth grant'],
     [staleEpoch, authOnly.issued_at, false, 'auth incarnation alongside stale ordinary epoch'],
     [staleGeneration, old.issued_at, false, 'stale ordinary generation alongside live auth grant'],
     [staleGeneration, authOnly.issued_at, false, 'auth incarnation alongside stale ordinary generation'],
-    [ordinary, next.issued_at, true, 'auth grant replaced by ordinary grant'],
-    [revokedAuth, next.issued_at, true, 'ordinary reissue alongside retired auth grant'],
-    [revokedAuth, authOnly.issued_at, false, 'retired auth incarnation alongside ordinary reissue'],
-    [ordinary, authOnly.issued_at, false, 'old auth incarnation after ordinary reissue'],
     [ledger({ ...next, active: false }), next.issued_at, false, 'revoked ordinary grant'],
     [ledger(next, null, 3), next.issued_at, false, 'recovery changed device epoch'],
     [ledger(next, null, 2, 4), next.issued_at, false, 'revoke-all changed grant generation'],
@@ -358,4 +436,4 @@ const operation_refusals = [Buffer.alloc(32), Buffer.alloc(31, 1)].map(bytes => 
   assert.throws(() => checkedOperation(bytes), /operation must be 32 bytes and nonzero/);
   return { operation: hex(bytes), expected_error: 'operation must be 32 bytes and nonzero' };
 });
-console.log(JSON.stringify({ fixture, vectors, jubjub_refusals: jubjubRefusals(vectors[0]), operation_refusals }, null, 2));
+console.log(JSON.stringify({ fixture, vectors, jubjub_refusals: jubjubRefusals(vectors[0]), k1_refusals: k256Refusals(vectors[1]), operation_refusals }, null, 2));

@@ -1,0 +1,91 @@
+pragma language_version >= 0.17.0;
+import CompactStandardLibrary;
+
+// Exact-width literal bytes match the MIP-0033 amendment’s domain-separation table.
+// These pure functions expose the values returned by Compact persistentHash.
+
+export pure circuit policy(
+  account: ContractAddress, salt: Bytes<32>, operation: Bytes<32>, count: Uint<8>,
+  caller0: ContractAddress, caller1: ContractAddress
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<30>, ContractAddress, Bytes<32>, Bytes<32>, Uint<8>, ContractAddress, ContractAddress
+  ]>([
+    pad(30, "mip-0033:grant:auth-policy[v1]"), account, salt, operation, count, caller0, caller1
+  ]);
+}
+
+export pure circuit scope(
+  account: ContractAddress, network: Bytes<32>, policy_digest: Bytes<32>, expires_at: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<29>, ContractAddress, Bytes<32>, Bytes<32>, Uint<64>
+  ]>([
+    pad(29, "mip-0033:grant:auth-scope[v1]"), account, network, policy_digest, expires_at
+  ]);
+}
+
+export pure circuit issue_jubjub(
+  account: ContractAddress, announcement: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>,
+  scope_digest: Bytes<32>, owner_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>
+  ]>([
+    pad(32, "mip-0033:grant:issue-auth:jj[v1]"), account, announcement, pk, grant_id,
+    scope_digest, owner_nonce, grind_nonce
+  ]);
+}
+
+export pure circuit use_jubjub(
+  account: ContractAddress, announcement: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>,
+  issued_at: Uint<64>, network: Bytes<32>, caller: ContractAddress, operation: Bytes<32>,
+  args_hash: Bytes<32>, grant_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<30>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>,
+    ContractAddress, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>
+  ]>([
+    pad(30, "mip-0033:grant:use-auth:jj[v1]"), account, announcement, pk, grant_id, issued_at,
+    network, caller, operation, args_hash, grant_nonce, grind_nonce
+  ]);
+}
+
+export pure circuit issue_k256(
+  account: ContractAddress, pk: Secp256k1Point, grant_id: Bytes<32>, scope_digest: Bytes<32>,
+  owner_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>
+  ]>([
+    pad(32, "mip-0033:grant:issue-auth:k1[v1]"), account, secp256k1PointX(pk) as Bytes<32>,
+    secp256k1PointY(pk) as Bytes<32>, grant_id, scope_digest, owner_nonce
+  ]);
+}
+
+export pure circuit use_k256(
+  account: ContractAddress, pk: Secp256k1Point, grant_id: Bytes<32>, issued_at: Uint<64>,
+  network: Bytes<32>, caller: ContractAddress, operation: Bytes<32>, args_hash: Bytes<32>,
+  grant_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<30>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>,
+    ContractAddress, Bytes<32>, Bytes<32>, Uint<64>
+  ]>([
+    pad(30, "mip-0033:grant:use-auth:k1[v1]"), account, secp256k1PointX(pk) as Bytes<32>,
+    secp256k1PointY(pk) as Bytes<32>, grant_id, issued_at, network, caller, operation, args_hash,
+    grant_nonce
+  ]);
+}
+
+export pure circuit issue_p256(
+  account: ContractAddress, pk: Secp256r1Point, grant_id: Bytes<32>, scope_digest: Bytes<32>,
+  owner_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>
+  ]>([
+    pad(32, "mip-0033:grant:issue-auth:r1[v1]"), account, secp256r1PointX(pk) as Bytes<32>,
+    secp256r1PointY(pk) as Bytes<32>, grant_id, scope_digest, owner_nonce
+  ]);
+}

@@ -46,10 +46,15 @@
       "challenge": "e397f754bdf9fd6963a770a2163d4044abba92ce153662f0f7c9cdf919d760ed",
       "substituted_caller": "6767676767676767676767676767676767676767676767676767676767676767",
       "substituted_caller_challenge": "e33c9a11ab02264335dbe98ae50fbe2488633549069fa89cd920272194a8dbc9",
+      "scenario": "Independent k1 issuance at device nonce 256 and use at grant nonce 2",
       "envelope": 0,
       "signed_digest": "06c0753cec4e77582a6ef4822c596332683fba35496e251dcadf920a0c8bb650",
       "r_le": "96af5e24711ff0de54dbc8474432639fd8384454a952d62c316f9a02a9c97192",
-      "s_le": "be3af4765a24f00fa7c2173e7b9cec285688b09408c92c646e7bffb88a3fb729"
+      "s_le": "be3af4765a24f00fa7c2173e7b9cec285688b09408c92c646e7bffb88a3fb729",
+      "high_s_signature": {
+        "r_le": "96af5e24711ff0de54dbc8474432639fd8384454a952d62c316f9a02a9c97192",
+        "s_le": "83064259323ae2af94dd30716b40c291a8774f6bf736d39b9184004775c048d6"
+      }
     }
   ],
   "jubjub_refusals": [
@@ -142,6 +147,67 @@
       "field": "R",
       "replacement_le": "24e3f296c951339f9ae816758b6c6da1402aa43e518e3e6f4351afabf1cbfb3490650f191e392f55964cc3816bc5d38f3914fa87ae5e49a414d75c2f9adc5242",
       "expected_error": "R: outside prime-order subgroup"
+    }
+  ],
+  "k1_refusals": [
+    {
+      "name": "noncanonical x",
+      "field": "pk",
+      "replacement_le": "2ffcfffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffb8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48",
+      "identity": false,
+      "expected_error": "noncanonical coordinate"
+    },
+    {
+      "name": "noncanonical y",
+      "field": "pk",
+      "replacement_le": "9817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be792ffcfffffeffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "identity": false,
+      "expected_error": "noncanonical coordinate"
+    },
+    {
+      "name": "identity flag on a finite key",
+      "field": "pk",
+      "replacement_le": "9817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be79b8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48",
+      "identity": true,
+      "expected_error": "identity"
+    },
+    {
+      "name": "affine identity with clear flag",
+      "field": "pk",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "identity": false,
+      "expected_error": "identity"
+    },
+    {
+      "name": "off-curve affine pair",
+      "field": "pk",
+      "replacement_le": "01000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000",
+      "identity": false,
+      "expected_error": "off curve"
+    },
+    {
+      "name": "zero r",
+      "field": "r",
+      "replacement_le": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "r outside scalar range"
+    },
+    {
+      "name": "r equals the group order",
+      "field": "r",
+      "replacement_le": "414136d08c5ed2bf3ba048afe6dcaebafeffffffffffffffffffffffffffffff",
+      "expected_error": "r outside scalar range"
+    },
+    {
+      "name": "zero s",
+      "field": "s",
+      "replacement_le": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "s outside scalar range"
+    },
+    {
+      "name": "s equals the group order",
+      "field": "s",
+      "replacement_le": "414136d08c5ed2bf3ba048afe6dcaebafeffffffffffffffffffffffffffffff",
+      "expected_error": "s outside scalar range"
     }
   ],
   "operation_refusals": [

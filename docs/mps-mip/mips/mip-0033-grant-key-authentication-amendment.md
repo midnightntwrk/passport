@@ -7,7 +7,8 @@ live Passport grant. For example, a name registry can ask the name owner's accou
 (ACC) to authenticate the key that signed a resolver update. The signature covers the name and new
 resolver, and the update and grant nonce advance together.
 
-This text amends §§3–7, 9, 11–14, and Testing of
+This text amends §§3–7 and 9–14 (including §10 on off-chain sign-in), together with the
+Backwards Compatibility Assessment, Security Considerations, and Testing sections of
 [MIP-0033 at `7145bf20`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/7145bf20f76f11224462ae4d16d6096769370311/mips/mip-0033-scoped-grants.md).
 It builds on the
 [resolver experiment in #218](https://github.com/midnightntwrk/passport/tree/8656d23a22d372400c97649c096fc8b04bc36ce7/experiments/non-payment-grant)
@@ -125,8 +126,10 @@ p256:   ISSUE(p256)   || A || K || id || scope_digest || u64(U)
 ```
 
 The Jubjub owner preimage is 272 bytes. Both ECDSA owner preimages are 200 bytes. Retain the owner arm's signature
-and envelope checks and apply its normal device state transition exactly once.
-[Owner issuance vector](grant-authentication-issuance-vector.json)
+and envelope checks and apply its normal device state transition exactly once. The k256 fixture includes
+a signed issuance. The Jubjub and P-256 fixtures publish the full preimage and challenge for each arm.
+Jubjub owner signatures and P-256 WebAuthn assertions remain part of #229’s conformance work.
+[Signed k256 issuance](grant-authentication-issuance-vector.json) · [Jubjub and P-256 owner challenges](grant-authentication-hashcheck/owner-hash-vectors.json)
 
 Add `auth_grants: Map<Bytes<32>, AuthGrant>` to the ACC. Each entry holds the following fields.
 
@@ -240,7 +243,8 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
 1. Require normal activated-account grant use. Read A from `kernel.self()`. Require `kernel.caller()` to
    contain a contract address and take C directly from it. Direct and user-address calls abort. Verify
    key admissibility per MIP-0033 §3.3. Apply the Jubjub point check below independently to the
-   public key `pk` and the signature announcement `R`. The k256 verifier MUST derive id with envelope fixed to 0. The Jubjub verifier
+   public key `pk` and the signature announcement `R`. The k256 verifier MUST require a finite,
+   on-curve public key with canonical coordinates and derive id with envelope fixed to 0. The Jubjub verifier
    uses the arm-specific identity tag and no envelope byte. Derive id with MIP-0033 §4.3 and
    require exact equality with `expected_id`. Assert `auth_grants.member(id)` for that derived id.
    If absent, abort. Only after membership succeeds, read `g = auth_grants.lookup(id)`.
@@ -325,30 +329,40 @@ P-256/WebAuthn authentication would need a specified RP/origin binding for this 
 assertion profile, and its own vectors. The owner device arm is independent of the grantee arm.
 [Authentication signing vectors](grant-authentication-signing-vectors.json)
 
-The issuance vector gives a k1 owner at device nonce 256 issuing the resolver grant to the Jubjub test
-key. Its initial grant nonce is 0. The Jubjub use vector signs a later call with the same id and
-issuance at grant nonce 2. The k1 use vector exercises the same resolver inputs under a different grant
-id. The published private scalars and salts are test values.
+### Testing the published vectors
 
-Each entry in `jubjub_refusals` replaces one input to the Jubjub signature verifier in the positive
-vector. Decode `replacement_le` as a scalar or as affine `x || y`, according to `field`. The verifier
-checks the input before evaluating the signature equation. The cases distinguish scalar bounds,
-noncanonical coordinates, off-curve points, the identity, and subgroup membership for both pk and R.
-The vector runner also constructs a cofactor root for the valid pk and R, doubles it three times,
-and compares both recovered coordinates. Applying the same construction to each mixed-order
-substitution fails equality to the supplied point. The `operation_refusals` entries exercise the 32-byte nonzero operation rule shared by the two
-encoders. The generator checks that three doublings reproduce the original coordinates of each valid pk and R
-and distinguish an on-curve torsion substitution. It also evaluates the base MIP-0033 §10 chain-state predicate against ordinary
-and authentication record snapshots. The predicate reads only `grants[id]` and evaluates the ordinary
-record’s nested `scope.expires_at`. The other sign-in requirements, including a valid §10 message and
-signature, are preconditions for these cases. A separate Compact 0.35.0 pure-circuit check reproduced the policy and scope digests, the k256 owner challenge, and both use challenges with each tested caller. These are off-chain checks. Issue [#229](https://github.com/midnightntwrk/passport/issues/229)
-covers enforcement by the ACC.
+The signed issuance fixture starts at owner device nonce 256. It issues a Jubjub grant with
+`issued_at = 257` and grant nonce 0. The Jubjub use vector exercises that grant at nonce 2.
+The k1 use vector starts from an independent synthetic account history in which issuance 257 went to
+the k1 key. Its low-S and high-S signatures cover the same challenge. The private scalars and salts
+in these examples are test values.
 
-To verify owner issuance and reproduce the signing and refusal vectors, use Node 22 with the locked
-dependencies installed in `contract/`. Run from that directory.
+Each entry in `jubjub_refusals` and `k1_refusals` replaces one input in that profile’s positive
+vector. Decode `replacement_le` as a scalar or affine `x || y` according to `field`. For a k1 key
+also apply the `identity` flag. These cases cover scalar bounds, noncanonical coordinates, off-curve
+points, and the identity. The Jubjub checks cover both pk and R. Three doublings of a cofactor root
+recover both coordinates of each valid point and fail the same comparison on mixed-order inputs.
+The `operation_refusals` entries exercise the nonzero 32-byte operation rule.
+
+The runner also checks the base MIP-0033 §10 chain-state predicate, assuming a valid sign-in message
+and signature. The predicate reads the ordinary `grants[id]` slot and its nested `scope.expires_at`.
+A first authentication issuance leaves the ordinary slot absent. A separate same-id history exercises
+ordinary issuance, revocation, authentication issuance, revocation, and ordinary reissue. Each switch
+retains the revoked record in its original map. Only the current ordinary incarnation passes sign-in.
+
+The Compact 0.35.0 pure circuits reproduce nine hashes from typed inputs. These cover policy, scope,
+all three owner challenges, and both use challenges for each of two caller addresses. The runner compares
+the results with the published vectors and the checked-in output. Enforcement by the deployed ACC
+is tracked in [#229](https://github.com/midnightntwrk/passport/issues/229).
+[Compact harness](grant-authentication-hashcheck/harness.compact) · [Expected output](grant-authentication-hashcheck/expected.txt)
+
+To reproduce both checks, use Node 22 and make Compact 0.35.0 available through the `compact`
+toolchain manager. Run from `contract/`.
 
 ```sh
+npm ci
 node ../docs/mps-mip/mips/grant-authentication-vectors.mjs | cmp - ../docs/mps-mip/mips/grant-authentication-signing-vectors.json
+node ../docs/mps-mip/mips/grant-authentication-hashcheck/verify.mjs
 ```
 
 ## 4. Worked resolver call
