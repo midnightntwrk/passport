@@ -101,7 +101,7 @@ mirrors, rounds, and payer authorisation state stayed at their post-deposit valu
 against the settled state succeeded. Concurrent payer cases remain open. Binding a callable
 handle would leave this shared write in place.
 [Stale-payment receipts](../../../contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
-[Pinned deposit circuit](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L1056-L1062) ·
+[Schema-5 deposit circuit](https://github.com/midnightntwrk/passport/blob/6c55fc3bd6bb32783498b7db2f8669dc445be777/contract/contracts/account.compact#L1106-L1113) ·
 [MIP-0012 invariants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#7-invariants)
 
 **Evidence boundary.** P6 settled 100 mint-funded test tokens on node 2.1.0. The payer went from

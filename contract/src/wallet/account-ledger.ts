@@ -1,3 +1,4 @@
+import { StateValue } from '@midnight-ntwrk/compact-runtime';
 import { ledger, type GrantRecord, type Ledger } from './contract.js';
 
 type OldRecord = Omit<GrantRecord, 'scope'> & { scope: Omit<GrantRecord['scope'], 'op_withdraw_unshielded_to_contract'>
@@ -17,31 +18,52 @@ export interface HistoricalLedgerReaders {
   schema4Ledger?: (state: LedgerState) => OldLedger;
 }
 
-export function readAccountLedger(state: LedgerState, { schema3Ledger, schema4Ledger }: HistoricalLedgerReaders = {}): Ledger {
-  const current = ledger(state);
-  // spec_version is at [0, 5] in all three supported generated layouts.
+function stateArray(fields: StateValue[]): StateValue {
+  return fields.reduce((array, field) => array.arrayPush(field), StateValue.newArray());
+}
+
+/** Read-only view for the current generated getters. Old Compact layouts are either flat
+ * or put boot and booted in the second row. Both predate the signed bootstrap cells. */
+function commonLedger(state: LedgerState): Ledger {
+  const root = (state instanceof StateValue ? state : state.state).asArray();
+  if (!root?.length) return ledger(state);
+  const firstRow = root[0].asArray();
+  // Recovery-era v2 and v3 have ten fields in the first row. In v4 and v5
+  // the row already includes boot and booted at indices 10 and 11.
+  if (firstRow && firstRow.length !== 10) return ledger(state);
+  const fields = firstRow ? firstRow.concat(root[1].asArray()!) : root;
+  const common = stateArray(fields.slice(0, 12));
+  const later = stateArray([StateValue.newNull(), StateValue.newNull(), ...fields.slice(12)]);
+  return ledger(stateArray([common, later]));
+}
+
+export function readAccountLedger(state: LedgerState, readers: HistoricalLedgerReaders = {}): Ledger {
+  const current = commonLedger(state);
   const version = current.spec_version;
-  if ((schema3Ledger && version !== 3n) || (schema4Ledger && version !== 4n)) {
-    throw new Error(`account_not_capable: supplied ledger reader does not match schema ${version}`);
+  if (version === 5n) return current;
+  if (version <= 3n) {
+    const unavailable = { get: () => { throw new Error(`account_not_capable: schema ${version} has no signed bootstrap configuration`); } };
+    Object.defineProperties(current, { bootstrap_mode: unavailable, bootstrap_network: unavailable });
   }
-  const read = schema3Ledger ?? schema4Ledger;
-  if (!read) {
-    if (version === 5n) return current;
-    if (version === 4n) {
-      // Only the map value changed. Membership, size, and the other ledger fields share their layout.
-      const requireReader = (): never => {
-        throw new Error('account_not_capable: schema 4 grant records require options.schema4Ledger');
-      };
-      current.grants = { ...current.grants, lookup: requireReader, [Symbol.iterator]: requireReader };
-      return current;
+  const unsupported = (): never => { throw new Error(`account_not_capable: unsupported grant record schema ${version}`); };
+  if (version < 2n) {
+    // Schema 1 has no grant map.
+    Object.defineProperty(current, 'grants', { get: unsupported });
+    return current;
+  }
+
+  function historicalGrants() {
+    const read = version === 3n ? readers.schema3Ledger : version === 4n ? readers.schema4Ledger : undefined;
+    if (!read) {
+      if (version !== 3n && version !== 4n) return unsupported();
+      throw new Error(`account_not_capable: schema ${version} grant records require options.schema${version}Ledger`);
     }
-    if (version === 3n) throw new Error('account_not_capable: schema 3 requires options.schema3Ledger');
-    throw new Error(`account_not_capable: unsupported account schema ${version}`);
-  }
-  const old = read(state);
-  if (old.spec_version !== version || ('bootstrap_mode' in old) !== (version === 4n) ||
-      ('bootstrap_network' in old) !== (version === 4n)) {
-    throw new Error('account_not_capable: historical reader layout does not match the deployed schema');
+    const old = read(state);
+    if (old.spec_version !== version || ('bootstrap_mode' in old) !== (version === 4n) ||
+        ('bootstrap_network' in old) !== (version === 4n)) {
+      throw new Error('account_not_capable: historical reader layout does not match the deployed schema');
+    }
+    return old.grants;
   }
   const normalize = (record: OldRecord): GrantRecord => {
     if ('op_withdraw_unshielded_to_contract' in record.scope) {
@@ -49,20 +71,13 @@ export function readAccountLedger(state: LedgerState, { schema3Ledger, schema4Le
     }
     return { ...record, scope: { ...record.scope, op_withdraw_unshielded_to_contract: false } };
   };
-  const grants: Ledger['grants'] = {
-    isEmpty: () => old.grants.isEmpty(),
-    size: () => old.grants.size(),
-    member: key => old.grants.member(key),
-    lookup: key => normalize(old.grants.lookup(key)),
+  // Size and membership inspect keys only. Decoding a value needs the matching reader.
+  current.grants = {
+    ...current.grants,
+    lookup: key => normalize(historicalGrants().lookup(key)),
     *[Symbol.iterator]() {
-      for (const [key, record] of old.grants) yield [key, normalize(record)];
+      for (const [key, record] of historicalGrants()) yield [key, normalize(record)];
     },
   };
-  // All other generated getters retain the same on-demand state access.
-  const result: Ledger = Object.create(old, { grants: { enumerable: true, value: grants } });
-  if (version === 3n) {
-    const unavailable = { get: () => { throw new Error('account_not_capable: schema 3 has no signed bootstrap configuration'); } };
-    Object.defineProperties(result, { bootstrap_mode: unavailable, bootstrap_network: unavailable });
-  }
-  return result;
+  return current;
 }

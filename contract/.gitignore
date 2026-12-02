@@ -5,6 +5,7 @@ midnight-level-db/
 infra/.env
 deployment.json
 *.log
+*-partial.json
 signer-rs/target/
 buss-rs/target/
 evidence/p256-webauthn/run-*.jsonl

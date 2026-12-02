@@ -1,6 +1,8 @@
 // The client must refuse an old account before asking its device to sign,
 // and the externally signed entrypoint must enforce the same schema check.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount } from '../wallet/account.js';
 import { emptyCoinStore, type CoinStorePrivateState } from '../wallet/witnesses.js';
 import { JubjubDevice, readOnlyScope, type Authorisation } from '../wallet/signer.js';
@@ -14,9 +16,10 @@ void runScenario('grants-capability-offline', async () => {
   let signingContexts = 0, submissions = 0;
   const account = Object.create(CustodyAccount.prototype) as CustodyAccount;
   let privateState: CoinStorePrivateState = emptyCoinStore();
+  const schema1 = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url)));
   Object.assign(account, {
     privateStateId: 'capability-test',
-    providers: { privateStateProvider: {
+    providers: { publicDataProvider: { queryContractState: async () => schema1 }, privateStateProvider: {
       get: async () => structuredClone(privateState),
       set: async (_id: string, state: CoinStorePrivateState) => { privateState = structuredClone(state); },
     } },
@@ -27,8 +30,13 @@ void runScenario('grants-capability-offline', async () => {
     } } },
   });
 
-  step('v1, v2 and missing schema refuse before signing or submission');
-  for (const version of [1n, 2n, undefined]) {
+  step('the archived schema-1 account exposes custody state and refuses scoped grants');
+  assert.equal((await account.ledgerState()).unshielded_balances.lookup(new Uint8Array(32).fill(10)), 91n);
+  await assert.rejects(() => account.issueGrant(device, bytes, scope, bytes), /scoped grants require spec_version >= 3/);
+  await assert.rejects(() => account.issueGrantWithAuth(bytes, scope, bytes, auth), /scoped grants require spec_version >= 3/);
+
+  step('v2 and missing schema refuse before signing or submission');
+  for (const version of [2n, undefined]) {
     Object.assign(account, { ledgerState: async () => ({ spec_version: version }) });
     await assert.rejects(() => account.issueGrant(device, bytes, scope, bytes), /account_not_capable/);
     await assert.rejects(() => account.issueGrantWithAuth(bytes, scope, bytes, auth), /account_not_capable/);

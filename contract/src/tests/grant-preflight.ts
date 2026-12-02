@@ -3,7 +3,7 @@
 // This suite does not establish browser, proof, or node admission behaviour.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { ChargedState, CompactTypeBytes, CompactTypeUnsignedInteger, StateMap, StateValue } from '@midnight-ntwrk/compact-runtime';
+import { ChargedState, CompactTypeBoolean, CompactTypeBytes, CompactTypeJubjubPoint, CompactTypeUnsignedInteger, StateMap, StateValue, type CompactType } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
 import type { HistoricalLedgerReaders } from '../wallet/account-ledger.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
@@ -307,45 +307,79 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   assert.equal(f.state.submissions, 0);
 });
 
-function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders): CustodyAccount {
-  // Build just the cells this test needs. The grant map contains a value that
-  // cannot be decoded as a schema-5 GrantRecord.
+const historicalDevice = new JubjubDevice(19n);
+
+function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders,
+  recovery: boolean | 'commitment' = version >= 3n): CustodyAccount {
+  // Compact stored the early v1/v2 accounts in one flat array. Adding recovery split
+  // the fields into two rows. Signed bootstrap later added two cells before grants.
+  const array = (fields: StateValue[]) => fields.reduce((a, f) => a.arrayPush(f), StateValue.newArray());
+  const cell = <T>(type: CompactType<T>, value: T) => StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
   const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
   const uint64 = new CompactTypeUnsignedInteger(MAX, 8);
   const bytes32 = new CompactTypeBytes(32);
-  let fields = StateValue.newArray();
-  for (let i = 0; i < 5; i++) fields = fields.arrayPush(StateValue.newNull());
-  fields = fields.arrayPush(StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(version) }));
-  for (let i = 6; i < 9; i++) fields = fields.arrayPush(StateValue.newNull());
-  fields = fields.arrayPush(StateValue.newCell({ alignment: uint64.alignment(), value: uint64.toValue(7n) }));
-  const grants = new StateMap().insert({ alignment: bytes32.alignment(), value: bytes32.toValue(b(6)) }, StateValue.newNull());
-  const grantFields = StateValue.newArray().arrayPush(StateValue.newNull()).arrayPush(StateValue.newNull()).arrayPush(StateValue.newMap(grants));
-  const data = new ChargedState(StateValue.newArray().arrayPush(fields).arrayPush(grantFields));
-  const providers = { publicDataProvider: { queryContractState: async () => ({ data }) } };
-  return Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', {}, undefined, undefined, readers]);
+  const keyedMap = (key: Uint8Array) => StateValue.newMap(new StateMap().insert(
+    { alignment: bytes32.alignment(), value: bytes32.toValue(key) }, StateValue.newNull()));
+  const missing = StateValue.newNull();
+  const fields = [missing, missing, missing, missing, missing, cell(uint32, version),
+    keyedMap(historicalDevice.entryAt(b(1), 2n, 0n)), cell(uint32, 2n), missing, cell(uint64, 7n),
+    cell(bytes32, b(8)), cell(CompactTypeBoolean, true)];
+  if (version >= 4n) fields.push(missing, missing);
+  if (version >= 2n) fields.push(keyedMap(b(6)), cell(uint32, 0n));
+  if (recovery) {
+    const key = recovery === 'commitment' ? cell(bytes32, b(3)) : cell(CompactTypeJubjubPoint, historicalDevice.pk);
+    fields.push(key, ...Array<StateValue>(10).fill(missing));
+  }
+  const split = version >= 4n ? 12 : 10;
+  const root = recovery ? array([array(fields.slice(0, split)), array(fields.slice(split))]) : array(fields);
+  const data = new ChargedState(root);
+  const providers = { publicDataProvider: { queryContractState: async () => ({ data }) },
+    privateStateProvider: { get: async () => emptyCoinStore(), set: async () => {} } };
+  const handle = { callTx: { withdraw_unshielded_with_jubjub: async () => ({ public: { txId: 'withdrawal' } }) } };
+  return Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', handle, undefined, undefined, readers]);
 }
 
-test('schema 4 without its reader permits shared account reads and refuses both grant record decoders', async () => {
-  const account = historicalAccount(4n);
-  assert.equal((await account.callContext()).authNonce, 7n);
-  const l = await account.ledgerState();
-  assert.equal(l.grants.size(), 1n);
-  assert.equal(await account.grantRecord(b(7)), null);
-  const needsReader = /account_not_capable: schema 4 grant records require options\.schema4Ledger/;
-  await assert.rejects(() => account.grantRecord(b(6)), needsReader);
-  assert.throws(() => [...l.grants], needsReader);
+test('ordinary historical operations read flat and grouped Compact state without grant readers', async () => {
+  const scope = readOnlyScope({ readPkHash: b(5), expiresAt: 0n });
+  const unused = () => { throw new Error('unrelated reader was called'); };
+  for (const [version, recovery] of [[1n, false], [2n, false], [2n, true], [3n, true], [4n, true], [5n, true]] as const) {
+    const account = historicalAccount(version, { schema3Ledger: unused, schema4Ledger: unused }, recovery);
+    assert.equal((await account.callContext()).authNonce, 7n);
+    const l = await account.ledgerState();
+    assert.deepEqual(l.boot, b(8));
+    assert.equal(l.booted, true);
+    if (recovery) assert.deepEqual(l.recovery_pk, historicalDevice.pk);
+    assert.equal(await account.resolveUseCounter(historicalDevice), 0n);
+    assert.deepEqual(await account.withdrawUnshielded(historicalDevice, b(2), 1n, b(9)), { txId: 'withdrawal' });
+    if (version < 3n) {
+      await assert.rejects(() => account.issueGrant(historicalDevice, b(6), scope, b(1)),
+        /account_not_capable: scoped grants require spec_version >= 3/);
+      await assert.rejects(() => account.grantRecord(b(6)), /account_not_capable/);
+    }
+  }
+  const earlyRecovery = await historicalAccount(2n, {}, 'commitment').ledgerState();
+  assert.equal(earlyRecovery.auth_nonce, 7n);
+  assert.throws(() => earlyRecovery.recovery_pk, /expected JubjubPoint/);
 });
 
-test('missing or mismatched historical readers and unknown account schemas refuse before decoding', async () => {
-  await assert.rejects(() => historicalAccount(3n).grantRecord(b(6)), /account_not_capable: schema 3 requires options\.schema3Ledger/);
-  const unexpected = () => { throw new Error('reader was called for the wrong layout'); };
-  for (const version of [3n, 5n]) {
-    await assert.rejects(() => historicalAccount(version, { schema4Ledger: unexpected }).ledgerState(), /account_not_capable/);
+test('only grant lookup and iteration require the matching historical reader', async () => {
+  const unused = () => { throw new Error('unrelated reader was called'); };
+  for (const version of [3n, 4n]) {
+    const readers = version === 3n ? { schema4Ledger: unused } : { schema3Ledger: unused };
+    const account = historicalAccount(version, readers);
+    const l = await account.ledgerState();
+    assert.equal(l.grants.size(), 1n);
+    assert.equal(await account.grantRecord(b(7)), null);
+    const needsReader = new RegExp(`account_not_capable: schema ${version} grant records require options\\.schema${version}Ledger`);
+    await assert.rejects(() => account.grantRecord(b(6)), needsReader);
+    assert.throws(() => [...l.grants], needsReader);
   }
-  await assert.rejects(() => historicalAccount(4n, { schema3Ledger: unexpected }).ledgerState(), /account_not_capable/);
-  await assert.rejects(() => historicalAccount(6n).ledgerState(), /account_not_capable: unsupported account schema 6/);
+  const unknown = historicalAccount(6n, { schema3Ledger: unused, schema4Ledger: unused });
+  assert.equal((await unknown.callContext()).authNonce, 7n);
+  await assert.rejects(() => unknown.grantRecord(b(6)), /unsupported grant record schema 6/);
   const misplaced = () => ({ spec_version: 3n, bootstrap_mode: 0n, bootstrap_network: b(0) }) as any;
-  await assert.rejects(() => historicalAccount(3n, { schema3Ledger: misplaced }).ledgerState(), /historical reader layout/);
+  const wrong = historicalAccount(3n, { schema3Ledger: misplaced });
+  await assert.rejects(() => wrong.grantRecord(b(6)), /historical reader layout/);
   const currentDecoder = () => ({ spec_version: 4n, bootstrap_mode: 0n, bootstrap_network: b(0),
     grants: { lookup: () => ({ scope: { op_withdraw_unshielded_to_contract: false } }) } }) as any;
   const wrongLedger = await historicalAccount(4n, { schema4Ledger: currentDecoder }).ledgerState();
@@ -359,7 +393,9 @@ test('matching schema-3 and schema-4 readers preserve grant openings and expose 
       grants: { member: () => true, lookup: () => record,
       *[Symbol.iterator]() { yield [tag, record]; } } };
     const read = () => old as any;
-    const account = historicalAccount(version, version === 3n ? { schema3Ledger: read } : { schema4Ledger: read });
+    const unused = () => { throw new Error('reader from a different schema was selected'); };
+    const account = historicalAccount(version, { schema3Ledger: version === 3n ? read : unused,
+      schema4Ledger: version === 4n ? read : unused });
     const current = await account.ledgerState();
     const lookup = (await account.grantRecord(tag))!;
     assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);

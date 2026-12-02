@@ -113,12 +113,15 @@ settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
 
-Use a fresh deployment for schema 5. On an existing deployment, use its original compiled
-contract. For schema 3, pass that bundle’s `ledger` export as `options.schema3Ledger`.
-For schema 4, shared fields such as device counters and recovery state can be read directly.
-To read schema-4 grants, pass the deployed bundle’s `ledger` export as `options.schema4Ledger`.
-A read that requires a missing historical reader fails with `account_not_capable`.
-The client presents historical grants with the contract-payment permission disabled.
+Use a fresh deployment for schema 5. Connect to an existing account with its original
+compiled contract. Balance and inbox reads use the deployed layout. Counter discovery
+requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
+To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as
+`options.schema3Ledger` or `options.schema4Ledger`, respectively. A wallet can supply
+both readers on every connection. Only grant record lookup and iteration need the
+matching reader. If it is missing, they fail with `account_not_capable`. Schema 5
+decodes its own records. Schema 1 and 2 do not support this wallet’s scoped-grant ABI.
+The client presents schema-3 and schema-4 grants with the contract-payment permission disabled.
 Authorising that permission requires a fresh issuance on schema 5. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
 [signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
