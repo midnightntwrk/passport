@@ -3,9 +3,11 @@
 // This suite does not establish browser, proof, or node admission behaviour.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { ChargedState, CompactTypeBoolean, CompactTypeBytes, CompactTypeJubjubPoint, CompactTypeUnsignedInteger, StateMap, StateValue, type CompactType } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
+import type { HistoricalLedgerReaders } from '../wallet/account-ledger.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
-import { JubjubDevice, JubjubGrantee, K256Grantee, spendScope, readOnlyScope, openingOf,
+import { JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
   type AnyGrantee } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { softwarePasskey } from './p256-fixtures.js';
@@ -35,7 +37,7 @@ function fixture(arm: typeof arms[number] = 'jubjub') {
   const coin = { nonce: b(4), color: b(5), value: 10n, mt_index: 1n };
   const callTx = new Proxy({}, { get: (_, name: string) => async () => {
     state.submissions++;
-    if (state.failSubmission) throw new Error('SubmissionError: Invalid Transaction');
+    if (state.failSubmission) throw new Error('SubmissionError: 1010: Invalid Transaction: grant already active');
     return { public: { txId: name }, private: { result: name.includes('_to_contract_')
       ? [coin, { is_some: false, value: coin }] : { is_some: false, value: coin } } };
   } });
@@ -229,6 +231,16 @@ test('finite grant issuance checks expiry before and after an owner signature', 
   assert.equal(signs, 1); assert.equal(f.state.submissions, 0);
 });
 
+test('a definite node refusal of a supplied grant authorisation is dispatched once', async () => {
+  const f = fixture(), device = new JubjubDevice(32n);
+  const scope = readOnlyScope({ readPkHash: b(1), expiresAt: 0n });
+  const id = b(2), salt = b(3);
+  const auth = device.sign(jubjubChallenges.issueGrant(await f.account.callContext(), device.pk, id, scopeDigest(salt, scope)), 0n);
+  f.state.failSubmission = true;
+  await assert.rejects(() => f.account.issueGrantWithAuth(id, scope, salt, auth), /1010: Invalid Transaction: grant already active/);
+  assert.equal(f.state.submissions, 1);
+});
+
 test('high-level issuance makes one dispatch and reevaluates expiry on caller retry', async () => {
   const f = fixture();
   (f.account as any).requireUseCounter = async () => ({ counter: 0n, epoch: 2n });
@@ -271,4 +283,149 @@ test('finite grant issue, spend, and revocation exercise generated account circu
   const before = submissions;
   await assert.rejects(() => account.withdrawUnshieldedWithGrant(grantee, { ...opening, spentPrev: 2n }, b(5), 1n, b(8), options), expectCode('inactive'));
   assert.equal(signs, 1); assert.equal(submissions, before);
+});
+
+test('contract-payment issuance defaults to a contract pin and separates wildcard consent', async () => {
+  const { describeContractGrantRecipient, contractPaymentGrantId } = await import('../wallet/contract-payment-grant.js');
+  const opts = { withdrawUnshieldedToContract: true, cap: 20n, perCallCap: 10n, expiresAt: 0n, color: b(7) };
+  assert.throws(() => spendScope(opts), /recipient or an explicit wildcard/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 3n }), /recipient or an explicit wildcard/);
+  const pinned = spendScope({ ...opts, recipient: b(9) });
+  assert.equal(pinned.recipientKind, 3n);
+  assert.equal(pinned.maxCoinValue, 10n);
+  assert.match(describeContractGrantRecipient(pinned), new RegExp(bytesToHex(b(9))));
+  const wildcard = spendScope({ ...opts, recipientKind: 0n });
+  assert.match(describeContractGrantRecipient(wildcard), /including one it controls/);
+  assert.match(describeContractGrantRecipient({ ...wildcard, recipient: b(9) }), /any contract/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 0n, recipient: b(9) }), /invalid_scope: noncanonical wildcard recipient/);
+  assert.throws(() => spendScope({ ...opts, recipient: b(9), caller: b(1) }), /invalid_scope/);
+  assert.throws(() => spendScope({ ...opts, recipientKind: 1n, recipient: b(9) }), /incompatible/);
+  const mixed = { ...opts, withdrawUnshielded: true, recipient: b(9) };
+  assert.throws(() => spendScope(mixed), /specify recipientKind/);
+  assert.throws(() => spendScope({ ...mixed, recipientKind: 1n }), /recipient kind incompatible/);
+  assert.equal(spendScope({ ...mixed, recipientKind: 3n }).recipientKind, 3n);
+  const shielded = { ...opts, recipient: b(9), readPkHash: b(6) };
+  assert.throws(() => spendScope({ ...shielded, withdrawShielded: true }), /specify recipientKind/);
+  assert.throws(() => spendScope({ ...shielded, withdrawShielded: true, recipientKind: 2n }), /recipient kind incompatible/);
+  assert.equal(spendScope({ ...shielded, withdrawShieldedToContract: true }).recipientKind, 3n);
+  let confirmations = 0;
+  const target = { grantee: new K256Grantee(17n, 1n), originHash: b(1), slot: 2n, confirm: () => { confirmations++; return true; } };
+  assert.throws(() => contractPaymentGrantId(b(7), target, pinned), /unsupported_scheme/);
+  const f = fixture();
+  const unusable = { ...pinned, recipientKind: 1n, opWithdrawUnshielded: true };
+  assert.throws(() => describeContractGrantRecipient(unusable), /recipient kind incompatible/);
+  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), target, unusable, b(2)), /recipient kind incompatible/);
+  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), target, pinned, b(2)), /unsupported_scheme/);
+  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), b(3), pinned, b(2)), /grantee credential/);
+  assert.equal(confirmations, 0);
+  assert.equal(f.state.submissions, 0);
+});
+
+test('K256 contract payment refuses envelope 1 before signing', async t => {
+  const f = fixture();
+  const device = new K256Device(17n, 1n);
+  const sign = t.mock.method(device, 'sign');
+  await assert.rejects(() => f.account.withdrawUnshieldedToContract(device, b(5), 1n, b(9)), /K256 contract payment requires envelope 0/);
+  assert.equal(sign.mock.callCount(), 0);
+  assert.equal(f.state.submissions, 0);
+});
+
+const historicalDevice = new JubjubDevice(19n);
+
+function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders,
+  recovery: boolean | 'commitment' = version >= 3n): CustodyAccount {
+  // Compact stored the early v1/v2 accounts in one flat array. Adding recovery split
+  // the fields into two rows. Signed bootstrap later added two cells before grants.
+  const array = (fields: StateValue[]) => fields.reduce((a, f) => a.arrayPush(f), StateValue.newArray());
+  const cell = <T>(type: CompactType<T>, value: T) => StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
+  const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+  const uint64 = new CompactTypeUnsignedInteger(MAX, 8);
+  const bytes32 = new CompactTypeBytes(32);
+  const keyedMap = (key: Uint8Array) => StateValue.newMap(new StateMap().insert(
+    { alignment: bytes32.alignment(), value: bytes32.toValue(key) }, StateValue.newNull()));
+  const missing = StateValue.newNull();
+  const fields = [missing, missing, missing, missing, missing, cell(uint32, version),
+    keyedMap(historicalDevice.entryAt(b(1), 2n, 0n)), cell(uint32, 2n), missing, cell(uint64, 7n),
+    cell(bytes32, b(8)), cell(CompactTypeBoolean, true)];
+  if (version >= 4n) fields.push(missing, missing);
+  if (version >= 2n) fields.push(keyedMap(b(6)), cell(uint32, 0n));
+  if (recovery) {
+    const key = recovery === 'commitment' ? cell(bytes32, b(3)) : cell(CompactTypeJubjubPoint, historicalDevice.pk);
+    fields.push(key, ...Array<StateValue>(10).fill(missing));
+  }
+  const split = version >= 4n ? 12 : 10;
+  const root = recovery ? array([array(fields.slice(0, split)), array(fields.slice(split))]) : array(fields);
+  const data = new ChargedState(root);
+  const providers = { publicDataProvider: { queryContractState: async () => ({ data }) },
+    privateStateProvider: { get: async () => emptyCoinStore(), set: async () => {} } };
+  const handle = { callTx: { withdraw_unshielded_with_jubjub: async () => ({ public: { txId: 'withdrawal' } }) } };
+  return Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', handle, undefined, undefined, readers]);
+}
+
+test('ordinary historical operations read flat and grouped Compact state without grant readers', async () => {
+  const scope = readOnlyScope({ readPkHash: b(5), expiresAt: 0n });
+  const unused = () => { throw new Error('unrelated reader was called'); };
+  for (const [version, recovery] of [[1n, false], [2n, false], [2n, true], [3n, true], [4n, true], [5n, true]] as const) {
+    const account = historicalAccount(version, { schema3Ledger: unused, schema4Ledger: unused }, recovery);
+    assert.equal((await account.callContext()).authNonce, 7n);
+    const l = await account.ledgerState();
+    assert.deepEqual(l.boot, b(8));
+    assert.equal(l.booted, true);
+    if (recovery) assert.deepEqual(l.recovery_pk, historicalDevice.pk);
+    assert.equal(await account.resolveUseCounter(historicalDevice), 0n);
+    assert.deepEqual(await account.withdrawUnshielded(historicalDevice, b(2), 1n, b(9)), { txId: 'withdrawal' });
+    if (version < 3n) {
+      await assert.rejects(() => account.issueGrant(historicalDevice, b(6), scope, b(1)),
+        /account_not_capable: scoped grants require spec_version >= 3/);
+      await assert.rejects(() => account.grantRecord(b(6)), /account_not_capable/);
+    }
+  }
+  const earlyRecovery = await historicalAccount(2n, {}, 'commitment').ledgerState();
+  assert.equal(earlyRecovery.auth_nonce, 7n);
+  assert.throws(() => earlyRecovery.recovery_pk, /expected JubjubPoint/);
+});
+
+test('only grant lookup and iteration require the matching historical reader', async () => {
+  const unused = () => { throw new Error('unrelated reader was called'); };
+  for (const version of [3n, 4n]) {
+    const readers = version === 3n ? { schema4Ledger: unused } : { schema3Ledger: unused };
+    const account = historicalAccount(version, readers);
+    const l = await account.ledgerState();
+    assert.equal(l.grants.size(), 1n);
+    assert.equal(await account.grantRecord(b(7)), null);
+    const needsReader = new RegExp(`account_not_capable: schema ${version} grant records require options\\.schema${version}Ledger`);
+    await assert.rejects(() => account.grantRecord(b(6)), needsReader);
+    assert.throws(() => [...l.grants], needsReader);
+  }
+  const unknown = historicalAccount(6n, { schema3Ledger: unused, schema4Ledger: unused });
+  assert.equal((await unknown.callContext()).authNonce, 7n);
+  await assert.rejects(() => unknown.grantRecord(b(6)), /unsupported grant record schema 6/);
+  const misplaced = () => ({ spec_version: 3n, bootstrap_mode: 0n, bootstrap_network: b(0) }) as any;
+  const wrong = historicalAccount(3n, { schema3Ledger: misplaced });
+  await assert.rejects(() => wrong.grantRecord(b(6)), /historical reader layout/);
+  const currentDecoder = () => ({ spec_version: 4n, bootstrap_mode: 0n, bootstrap_network: b(0),
+    grants: { lookup: () => ({ scope: { op_withdraw_unshielded_to_contract: false } }) } }) as any;
+  const wrongLedger = await historicalAccount(4n, { schema4Ledger: currentDecoder }).ledgerState();
+  assert.throws(() => wrongLedger.grants.lookup(b(6)), /expected a historical grant scope/);
+});
+
+test('matching schema-3 and schema-4 readers preserve grant openings and expose an absent contract payment permission', async () => {
+  const tag = b(6), record = { active: true, scope: { op_withdraw_unshielded: true, object_commit: b(3) } };
+  for (const version of [3n, 4n]) {
+    const old = { spec_version: version, ...(version === 4n ? { bootstrap_mode: 0n, bootstrap_network: b(0) } : {}),
+      grants: { member: () => true, lookup: () => record,
+      *[Symbol.iterator]() { yield [tag, record]; } } };
+    const read = () => old as any;
+    const unused = () => { throw new Error('reader from a different schema was selected'); };
+    const account = historicalAccount(version, { schema3Ledger: version === 3n ? read : unused,
+      schema4Ledger: version === 4n ? read : unused });
+    const current = await account.ledgerState();
+    const lookup = (await account.grantRecord(tag))!;
+    assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);
+    assert.equal(lookup.scope.op_withdraw_unshielded, true);
+    assert.deepEqual(lookup.scope.object_commit, b(3));
+    assert.deepEqual([...current.grants], [[tag, lookup]]);
+    if (version === 3n) assert.throws(() => current.bootstrap_mode, /schema 3 has no signed bootstrap/);
+  }
+  assert.equal('op_withdraw_unshielded_to_contract' in record.scope, false);
 });

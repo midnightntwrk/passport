@@ -7,11 +7,14 @@ This directory keeps the evidence needed to assess the [temporary Jubjub bootstr
 | [independent-vectors.json](independent-vectors.json) | Independent typed-hash and signature vectors, with compiler/runtime and source provenance. |
 | [constraints.json](constraints.json) | Native backend results, enforcing stages, tested inputs, and explicit untested boundaries. |
 | [native-runtime-preimage.json](native-runtime-preimage.json) | Original input fingerprint receipt matched by `constraints.json`'s `runtimeEvidenceSha256`. |
-| [circuit-sizes.json](circuit-sizes.json) | All 53 keyed circuits, dimensions, key hashes, compiler/runtime versions, and 216 verified manifest entries. |
+| [Schema 4 inventory](circuit-sizes-schema4.json) | All 53 keyed circuits used in the signed-bootstrap capture, with 216 verified manifest entries. |
+| [Schema 5 inventory](circuit-sizes.json) | All 62 keyed circuits in the account-to-contract payment capture, with 252 verified manifest entries. |
 | [on-node-summary.json](on-node-summary.json) | Source/artefact provenance, nine proof samples, ten accepted transactions, and coverage limits from the successful local-node run. |
 | [environment.json](environment.json) | Host resources, tool-binary hashes, and container-image identities for those measurements. |
 
-The captures are historical: the implementation was `c24b1e9`, and the successful node run used `9e14998` with the non-native faucet fixture. Each file retains its exact source attribution. The node summary omits the duplicated compiler ABI and records the original receipt's hash and Git location; it is a derived summary, not a new run. The native receipt is preserved byte-for-byte. Later client/tooling fixes are covered by the reproducible tests below, not by relabelling old proofs.
+The schema-4 bootstrap captures used implementation `c24b1e9`. The successful node run used `9e14998` with the non-native faucet fixture. Its summary omits the duplicated compiler ABI and records the original receipt’s hash and Git location. The native receipt is preserved byte-for-byte. The reproducible tests below cover later client and tooling fixes.
+
+The schema-5 inventory records the commit and source hashes for its own keyed build. The ten payment-related circuits from that measurement also appear in the [payment key inventory](../unshielded-contract-payments/keys.json).
 
 ## Coverage and limits
 

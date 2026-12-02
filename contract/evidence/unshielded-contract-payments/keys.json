@@ -1,0 +1,255 @@
+{
+  "recordedAt": "2026-12-02T14:21:29.753Z",
+  "gitCommit": "ccf4f7232b009dc9f34f6fb7d78c7b9c0cf06d41",
+  "gitStatus": "",
+  "compiledFromGitCommit": "1c9d7e47c5ad6dd73ddb39f9dbbde0e1188da4f1",
+  "compilerVersion": "0.35.0",
+  "runtimeVersion": "0.20.0",
+  "zkirVersion": "midnight-zkir 3.1.0-rc.1",
+  "nodeVersion": "v22.22.2",
+  "sources": {
+    "contracts/account.compact": "30ce557fb7e83c5c495a23d94ec7a03c48025dc1b44f3645c9f881bc92a85114",
+    "contracts/account-p256.compact": "c4353441d8887ee901d5e197648d4841d0261d90a66b44363be4b717e84e185f",
+    "contracts/account-bootstrap.compact": "3dd649f3bdd8d18d856d1e9f31cdfe4f154375f4580d34a628b79d9dc9d8f3e7",
+    "contracts/webauthn.compact": "16eaf754400718abb2f39c3fdd68feceb8b33304316c525da550f1ce36674315"
+  },
+  "packageLockSha256": "1f1189ba4a2af48044975a1cf087b6ff8a87d9586f8f47d5e45058a43e7f81b4",
+  "manifest": {
+    "sha256": "c4cd7427b74a0d2c1e05fc4b2513962953986c64d490bc3d6bd361bc860361f8",
+    "verifiedFiles": 252,
+    "expectedVkCount": 62
+  },
+  "accountCircuits": 62,
+  "circuits": [
+    {
+      "name": "deposit_unshielded",
+      "k": 9,
+      "rows": 348,
+      "assets": {
+        "zkir": {
+          "bytes": 5106,
+          "sha256": "b25c5d659f10e7678f3d8e68202a531db300203b301fc0e36c1e6401228a3f14"
+        },
+        "bzkir": {
+          "bytes": 1688,
+          "sha256": "21e12f1f1e78641d121a58e8549fc8a890b424a26780d3b31f974298e86bc689"
+        },
+        "prover": {
+          "bytes": 446824,
+          "sha256": "6d0d4b4bb66b04d1ca522b95989c93ae72d41698213bb0e66fa7c21d67194bf3"
+        },
+        "verifier": {
+          "bytes": 1353,
+          "sha256": "83a07d5543896b192a2b61ac33d2554fae0b82bc6e7f4c31867de3cb9e13da19"
+        }
+      }
+    },
+    {
+      "name": "issue_grant_v3_with_jubjub",
+      "k": 16,
+      "rows": 60025,
+      "assets": {
+        "zkir": {
+          "bytes": 33958,
+          "sha256": "7f8572b30edb2848fb21c2d633fdd25108d81b6dc3d316b991edd4d76b4528c2"
+        },
+        "bzkir": {
+          "bytes": 11067,
+          "sha256": "74bc93cd996a7607b338fb3efae94bb19effa8608bea56a0485b78fe65153ead"
+        },
+        "prover": {
+          "bytes": 98581979,
+          "sha256": "de14b47e25b406319346eb641ba4ea61bd2da294939f107726df59d820a618b3"
+        },
+        "verifier": {
+          "bytes": 2313,
+          "sha256": "4e4e162c01d3bd776596bfda6ace104239ea512666bacc4677042f112c1bcacc"
+        }
+      }
+    },
+    {
+      "name": "issue_grant_v3_with_k256",
+      "k": 17,
+      "rows": 95017,
+      "assets": {
+        "zkir": {
+          "bytes": 44828,
+          "sha256": "780de99c69ce8d1767f06bfc39d18d5a863dc1d9e79e1b90ce014abedb13d9d3"
+        },
+        "bzkir": {
+          "bytes": 14181,
+          "sha256": "0ae56a032c480a0205bc06fbea3eea0962f042eea147a044ec2098f9f4a42988"
+        },
+        "prover": {
+          "bytes": 234900873,
+          "sha256": "75c8e3c542ee6c90a71fe33adbdd4e0f02cd8bf16bce2e20ba70cb8821626cee"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "a389e724ebe1104833aba9a4aa95334a93abbbef8f52d4a43761504396e84d11"
+        }
+      }
+    },
+    {
+      "name": "issue_grant_v3_with_p256",
+      "k": 18,
+      "rows": 196567,
+      "assets": {
+        "zkir": {
+          "bytes": 860451,
+          "sha256": "8b3c3ccd87a4e12464a22d66b6310c1140bca2fd796d2a4da5d5734529b6d1b8"
+        },
+        "bzkir": {
+          "bytes": 283115,
+          "sha256": "138cf1623cba9d55c13bfb5420ff154979ba09bdd160341204bc58806e229cfb"
+        },
+        "prover": {
+          "bytes": 470050833,
+          "sha256": "d6847b8942ee2ed2d36e7ed220321fceb8afbd2e3fc90d5cd709b99406f37ac3"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "5d31b61a03e76152aafd8252711da7b558b3480944fad302637905c54c8b0ad4"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_grant_jubjub",
+      "k": 16,
+      "rows": 42493,
+      "assets": {
+        "zkir": {
+          "bytes": 29027,
+          "sha256": "ac27e9bdf80f2a134873d4bd2f02da4ad4befa58547177519fbcf0dad4427785"
+        },
+        "bzkir": {
+          "bytes": 8985,
+          "sha256": "11390fdea7c96e3c93f4f66a321efc15355e277c53aea7c5cb4a10d68c5a3b5f"
+        },
+        "prover": {
+          "bytes": 98579897,
+          "sha256": "eab8cbe84e956994e88c465104d26e33a534efa601628c30ee2a7e86d2f41667"
+        },
+        "verifier": {
+          "bytes": 2313,
+          "sha256": "7f02ab660fc2ecd5a2f7ce1cc5e951f4088c9a676b3eca8f586d98fd2f34cce7"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_grant_k256",
+      "k": 17,
+      "rows": 76948,
+      "assets": {
+        "zkir": {
+          "bytes": 39458,
+          "sha256": "ebb7ea302ce4605059d0d543c716d384303cd0e4adca6a6c66d2f3f97965e9d1"
+        },
+        "bzkir": {
+          "bytes": 11969,
+          "sha256": "bef170cac1a027311c965893c96cfb6f26c1e5a1aebc121beb1537682f19ed9f"
+        },
+        "prover": {
+          "bytes": 234898661,
+          "sha256": "5d10a54811333b1364b674d4bae26031c5c95048ac06b4349470b04eb95176a8"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "420c56d7871ee07bd2c0baddda7cfbaef6a09f9c017fdc1f9707a29beb8ca524"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_grant_p256",
+      "k": 18,
+      "rows": 180437,
+      "assets": {
+        "zkir": {
+          "bytes": 856155,
+          "sha256": "0af7532ace6c6c2427601f98e4c0887886eecc5a7391ff4672df98dfa12d6013"
+        },
+        "bzkir": {
+          "bytes": 281269,
+          "sha256": "340b6b59e41f9eeb0a51ec3a0d5cbdd92c42ca6fda4ca5787b31ea8e38d23465"
+        },
+        "prover": {
+          "bytes": 470048987,
+          "sha256": "09d549ce3c3be97d58b16d09a6020b6574120ebab22cd703f1800b93756ea17d"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "54710718aa3a6fc5b129f6909ed2521fcde6f8ab6882f715e846e86b03193f9b"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_jubjub",
+      "k": 15,
+      "rows": 29001,
+      "assets": {
+        "zkir": {
+          "bytes": 18164,
+          "sha256": "884897baa5c9906d8bd0262e381f14ec55cfc2fffa47dbf1cc72dfd4af972e6f"
+        },
+        "bzkir": {
+          "bytes": 5670,
+          "sha256": "af915ad82db60dce76c4e71452f0cbeb79e50babe517ed91dca44a301c0b6d7d"
+        },
+        "prover": {
+          "bytes": 49293510,
+          "sha256": "cc087ab238da35b1123566e61ca8bde7562bbe693bcbebdb5348c22d58612250"
+        },
+        "verifier": {
+          "bytes": 2313,
+          "sha256": "35673d779cb98badf39bd5ce0909b4029c9fcdbe24e073a86effab35aee71e63"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_k256",
+      "k": 17,
+      "rows": 63990,
+      "assets": {
+        "zkir": {
+          "bytes": 29121,
+          "sha256": "8d44a5d431e47674b81bb80c445599c34ba35cf9f256ff8cbf592411078d7ab2"
+        },
+        "bzkir": {
+          "bytes": 8787,
+          "sha256": "f784bb0d39afcb8b55383364fa53e52f53212244cb67a0c1a0ba8ec554e6a20c"
+        },
+        "prover": {
+          "bytes": 234895479,
+          "sha256": "73f7b6af55d59d917f790678382ff93c37c841069054d7b82bf0b2a0511cd2ee"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "a6f33b8fd64300d207e9a8f99d399675b2a3b00dd5a7ca86d10c76f9f0fedb34"
+        }
+      }
+    },
+    {
+      "name": "withdraw_unshielded_to_contract_with_p256",
+      "k": 18,
+      "rows": 165538,
+      "assets": {
+        "zkir": {
+          "bytes": 844323,
+          "sha256": "197afe952b548e9792a4043f09558ffee086e31e722afd4fbdc62b79a6d38acb"
+        },
+        "bzkir": {
+          "bytes": 277384,
+          "sha256": "ac648679c18dafef600a006279ee827a5d29f4abad9999c35ef75adc0aeb6b78"
+        },
+        "prover": {
+          "bytes": 470045102,
+          "sha256": "20bc3b317d2f3aeade49829bc64f61a60319fcace33c971415d423727f2a1ab8"
+        },
+        "verifier": {
+          "bytes": 2745,
+          "sha256": "bb437b137f9b3ca0f3600fe831ee65ca78cf449229fd56bcd02829e1c7d3edbf"
+        }
+      }
+    }
+  ]
+}

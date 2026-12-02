@@ -3,7 +3,8 @@ import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { ZswapChainState, ZswapInput, ZswapOutput } from '@midnightntwrk/ledger-v9';
 import { versionOfRecord } from '@midnight-ntwrk/midnight-js-protocol/version';
 import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { ledger, type QualifiedCoin, type ShieldedCoin } from './contract.js';
+import type { QualifiedCoin, ShieldedCoin } from './contract.js';
+import { readAccountLedger } from './account-ledger.js';
 import type { ChainRecoveryAdapter, ChainCoinInspection } from './chain-recovery.js';
 
 export interface SdkChainRecoveryOptions {
@@ -176,7 +177,7 @@ export function createSdkChainRecoveryAdapter(options: SdkChainRecoveryOptions):
       };
       checkAnchor(response.block);
       const contract = ContractState.deserialize(bytes(response.contract?.state));
-      const state = ledger(contract.data);
+      const state = readAccountLedger(contract.data);
       const commitments = ZswapChainState.deserialize(bytes(response.block.contractZswapState));
       const scope = { networkId, address, blockHash, blockHeight: blockHeight.toString() };
       async function anchorStillValid() {

@@ -34,9 +34,9 @@ use serde_json::json;
 
 use crate::{
     bytes32_from_hex, circuit_dst, el_bytes, el_point, el_uint, envelope_digest, hash_below_r,
-    jubjub_point_json, jubjub_scalar_to_hex, jubjub_secret_from_hex, k256_point_json,
-    k256_signing_key_from_hex, persistent_hash, pk_coords_le, random_nonzero_jubjub_scalar, Arm,
-    Element,
+    is_unshielded_withdrawal, jubjub_point_json, jubjub_scalar_to_hex, jubjub_secret_from_hex,
+    k256_point_json, k256_signing_key_from_hex, persistent_hash, pk_coords_le,
+    random_nonzero_jubjub_scalar, Arm, Element, CONTRACT_PAYMENT,
 };
 use midnight_base_crypto::fab::{AlignmentAtom, AlignmentSegment, ValueAtom};
 
@@ -49,16 +49,17 @@ const TAG_OBJ: &str = "midnight:account:grant:obj:v1";
 const TAG_SPENT: &str = "midnight:account:grant:spent:v1";
 const TAG_RP: &str = "midnight:account:grant:rp:v1";
 const TAG_SCOPE: &str = "midnight:account:grant:scope:v2";
+const TAG_SCOPE_V3: &str = "midnight:account:grant:scope:v3";
 /// Off-chain, raw 32-byte pad, prefixed to the normalised `client_id` bytes.
 const TAG_ORIGIN: &str = "midnight:account:grant:origin:v1";
 
-/// The three grant operations, in the order the MIP lists them. The 64-byte
-/// DST pad is a normative budget on future operation names; the longest
-/// member today occupies 63 of the 64 bytes.
-pub const GRANT_OPERATIONS: [&str; 3] = [
+/// Grant operations for user and contract recipients. The 64-byte
+/// DST pad limits the wire tag length; the contract-payment grant has a shorter wire suffix.
+pub const GRANT_OPERATIONS: [&str; 4] = [
     "withdraw_unshielded",
     "withdraw_shielded",
     "withdraw_shielded_to_contract",
+    CONTRACT_PAYMENT,
 ];
 
 // ── Padding helpers ────────────────────────────────────────────────────────
@@ -272,6 +273,7 @@ pub struct GrantScopePlain {
     pub op_withdraw_unshielded: bool,
     pub op_withdraw_shielded: bool,
     pub op_withdraw_shielded_to_contract: bool,
+    pub op_withdraw_unshielded_to_contract: bool,
     pub read: bool,
     pub color: [u8; 32],
     pub recipient_kind: u8,
@@ -296,6 +298,7 @@ impl GrantScopePlain {
         Self {
             op_withdraw_unshielded: false,
             op_withdraw_shielded: false,
+            op_withdraw_unshielded_to_contract: false,
             op_withdraw_shielded_to_contract: false,
             read: true,
             color: [0u8; 32],
@@ -314,17 +317,26 @@ impl GrantScopePlain {
     }
 }
 
-/// `scope_digest` v2: eighteen elements, 309 preimage bytes. This is the
-/// single element through which the `issue_grant` device challenge binds
-/// the whole plaintext scope, so the four flags enter as single bytes and
-/// every reserved field is hashed at its declared width.
+/// The device binds the whole scope through this digest. The legacy v2 preimage
+/// has 309 bytes. A contract-payment scope uses the v3 tag and inserts its
+/// permission flag as one extra byte before `read`.
 pub fn scope_digest(scope_salt: &[u8; 32], scope: &GrantScopePlain) -> Result<[u8; 32]> {
-    persistent_hash(&[
-        el_bytes(32, &pad32(TAG_SCOPE)?),
+    let tag = if scope.op_withdraw_unshielded_to_contract {
+        TAG_SCOPE_V3
+    } else {
+        TAG_SCOPE
+    };
+    let mut elements = vec![
+        el_bytes(32, &pad32(tag)?),
         el_bytes(32, scope_salt),
         el_flag(scope.op_withdraw_unshielded),
         el_flag(scope.op_withdraw_shielded),
         el_flag(scope.op_withdraw_shielded_to_contract),
+    ];
+    if scope.op_withdraw_unshielded_to_contract {
+        elements.push(el_flag(true));
+    }
+    elements.extend([
         el_flag(scope.read),
         el_bytes(32, &scope.color),
         el_uint(1, u128::from(scope.recipient_kind)),
@@ -338,7 +350,8 @@ pub fn scope_digest(scope_salt: &[u8; 32], scope: &GrantScopePlain) -> Result<[u
         el_uint(8, u128::from(scope.window_len)),
         el_uint(16, scope.window_cap),
         el_bytes(32, &caller_commit(scope_salt, scope.caller.as_ref())?),
-    ])
+    ]);
+    persistent_hash(&elements)
 }
 
 // ── Section 6.3: grant challenge preimages, k1 grantee arm ─────────────────
@@ -352,6 +365,10 @@ pub fn grant_dst(marker: &str, operation: &str) -> Result<[u8; 32]> {
     if !GRANT_OPERATIONS.contains(&operation) {
         bail!("unknown grant operation {operation}");
     }
+    let operation = match operation {
+        CONTRACT_PAYMENT => "withdraw_unshielded_ct",
+        other => other,
+    };
     let tag = format!("midnight:account:grant:auth:{marker}v1:{operation}");
     if tag.len() > 64 {
         bail!("grant challenge tag longer than 64 bytes: {tag}");
@@ -402,12 +419,13 @@ fn head_elements(head: &GrantCallHead, dst: &[u8; 32]) -> Vec<Element> {
 /// (`color`, `amount`, `recipient`) and there is no witness value, because
 /// the unshielded chip consumes the `color` argument itself.
 pub fn challenge_withdraw_unshielded_with_grant_k256(
+    operation: &str,
     head: &GrantCallHead,
     color: &[u8; 32],
     amount: u128,
     recipient: &[u8; 32],
 ) -> Result<[u8; 32]> {
-    let dst = grant_dst("k1:", "withdraw_unshielded")?;
+    let dst = grant_dst("k1:", operation)?;
     let mut elements = head_elements(head, &dst);
     elements.push(el_bytes(32, color));
     elements.push(el_uint(16, amount));
@@ -440,7 +458,7 @@ pub fn challenge_withdraw_shielded_with_grant_k256(
     enc_pk: &[u8; 32],
     coin: &QualifiedCoin,
 ) -> Result<[u8; 32]> {
-    if operation == "withdraw_unshielded" {
+    if is_unshielded_withdrawal(operation) {
         bail!("withdraw_unshielded is not a shielded grant twin");
     }
     let dst = grant_dst("k1:", operation)?;
@@ -466,9 +484,17 @@ pub fn challenge_withdraw_shielded_with_grant_k256(
 // `DST || self || x || y || ...args || u64(auth_nonce)`. The whole plaintext
 // scope enters `issue_grant` through the single `scope_digest` element.
 
+fn require_issue_operation(operation: &str) -> Result<()> {
+    if !matches!(operation, "issue_grant" | "issue_grant_v3") {
+        bail!("unsupported grant issuance operation: {operation}");
+    }
+    Ok(())
+}
+
 /// `challenge_issue_grant_with_k256`: seven elements, 200 preimage bytes,
 /// argument list `[grant_id, scope_digest]`.
 pub fn challenge_issue_grant_k256(
+    operation: &str,
     self_addr: &[u8; 32],
     pk_x_le: &[u8; 32],
     pk_y_le: &[u8; 32],
@@ -476,8 +502,9 @@ pub fn challenge_issue_grant_k256(
     scope_digest: &[u8; 32],
     auth_nonce: u64,
 ) -> Result<[u8; 32]> {
+    require_issue_operation(operation)?;
     persistent_hash(&[
-        el_bytes(32, &circuit_dst(&Arm::K256, "issue_grant")?),
+        el_bytes(32, &circuit_dst(&Arm::K256, operation)?),
         el_bytes(32, self_addr),
         el_bytes(32, pk_x_le),
         el_bytes(32, pk_y_le),
@@ -564,13 +591,14 @@ fn head_elements_jubjub(head: &GrantCallHeadJubjub, dst: &[u8; 32]) -> Result<Ve
 /// declaration order (`color`, `amount`, `recipient`), there is no witness
 /// value, and the record nonce then the grinding nonce close the preimage.
 pub fn challenge_withdraw_unshielded_with_grant_jubjub(
+    operation: &str,
     head: &GrantCallHeadJubjub,
     color: &[u8; 32],
     amount: u128,
     recipient: &[u8; 32],
     grind_nonce: u64,
 ) -> Result<[u8; 32]> {
-    let dst = grant_dst("", "withdraw_unshielded")?;
+    let dst = grant_dst("", operation)?;
     let mut elements = head_elements_jubjub(head, &dst)?;
     elements.push(el_bytes(32, color));
     elements.push(el_uint(16, amount));
@@ -599,7 +627,7 @@ pub fn challenge_withdraw_shielded_with_grant_jubjub(
     coin: &QualifiedCoin,
     grind_nonce: u64,
 ) -> Result<[u8; 32]> {
-    if operation == "withdraw_unshielded" {
+    if is_unshielded_withdrawal(operation) {
         bail!("withdraw_unshielded is not a shielded grant twin");
     }
     let dst = grant_dst("", operation)?;
@@ -644,6 +672,7 @@ fn lifecycle_head_jubjub(
 /// `challenge_issue_grant_with_jubjub`: eight members, ten atoms, 272
 /// preimage bytes, argument list `[grant_id, scope_digest]`.
 pub fn challenge_issue_grant_jubjub(
+    operation: &str,
     self_addr: &[u8; 32],
     sig_r: &EmbeddedGroupAffine,
     pk: &EmbeddedGroupAffine,
@@ -652,7 +681,8 @@ pub fn challenge_issue_grant_jubjub(
     auth_nonce: u64,
     grind_nonce: u64,
 ) -> Result<[u8; 32]> {
-    let mut elements = lifecycle_head_jubjub("issue_grant", self_addr, sig_r, pk)?;
+    require_issue_operation(operation)?;
+    let mut elements = lifecycle_head_jubjub(operation, self_addr, sig_r, pk)?;
     elements.push(el_bytes(32, grant_id));
     elements.push(el_bytes(32, scope_digest));
     elements.push(el_uint(8, u128::from(auth_nonce)));
@@ -782,8 +812,7 @@ pub struct GrantSignRequest {
     /// `"k256"` (the default) or `"jubjub"`.
     #[serde(default)]
     pub arm: Option<String>,
-    /// `withdraw_unshielded`, `withdraw_shielded`, or
-    /// `withdraw_shielded_to_contract`.
+    /// One of the four withdrawal names in GRANT_OPERATIONS.
     pub circuit: String,
     pub sk: String,
     /// The k256 envelope id fixed for this grantee at issuance: `0` no
@@ -848,7 +877,7 @@ struct ShieldedGrantArgs {
 
 /// The operation arguments of a grant call, parsed once so that the v1
 /// grinding loop does not re-parse them per candidate. `shielded` is
-/// present exactly when the circuit is not `withdraw_unshielded`; the
+/// present for the two shielded withdrawals. The
 /// operation name itself is validated by the challenge recipe.
 struct GrantCallArgs {
     color: [u8; 32],
@@ -861,7 +890,7 @@ fn grant_call_args(req: &GrantSignRequest) -> Result<GrantCallArgs> {
     let color = bytes32_from_hex(&req.color)?;
     let amount: u128 = req.amount.parse().context("bad amount")?;
     let recipient = bytes32_from_hex(&req.recipient)?;
-    let shielded = if req.circuit == "withdraw_unshielded" {
+    let shielded = if is_unshielded_withdrawal(&req.circuit) {
         None
     } else {
         let change_entry: [u8; 192] = bytes_n_from_hex(
@@ -915,6 +944,9 @@ pub fn sign_grant(req: &GrantSignRequest) -> Result<serde_json::Value> {
 }
 
 fn sign_grant_k256(req: &GrantSignRequest) -> Result<serde_json::Value> {
+    if req.circuit == CONTRACT_PAYMENT && req.envelope != 0 {
+        bail!("unsupported_scheme: K256 contract-payment grants require envelope 0");
+    }
     let sk = k256_signing_key_from_hex(&req.sk)?;
     let vk = sk.verifying_key();
     let (pk_x_le, pk_y_le) = pk_coords_le(vk)?;
@@ -944,6 +976,7 @@ fn sign_grant_k256(req: &GrantSignRequest) -> Result<serde_json::Value> {
 
     let challenge = match &args.shielded {
         None => challenge_withdraw_unshielded_with_grant_k256(
+            &req.circuit,
             &head,
             &args.color,
             args.amount,
@@ -1014,6 +1047,7 @@ fn sign_grant_jubjub(req: &GrantSignRequest) -> Result<serde_json::Value> {
 
     let ground = grind_and_sign(&sk, &r, |grind_nonce| match &args.shielded {
         None => challenge_withdraw_unshielded_with_grant_jubjub(
+            &req.circuit,
             &head,
             &args.color,
             args.amount,
@@ -1111,6 +1145,8 @@ pub struct ScopeJson {
     #[serde(default)]
     pub op_withdraw_shielded_to_contract: bool,
     #[serde(default)]
+    pub op_withdraw_unshielded_to_contract: bool,
+    #[serde(default)]
     pub read: bool,
     pub color: String,
     pub recipient_kind: u8,
@@ -1144,6 +1180,7 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
     let scope = GrantScopePlain {
         op_withdraw_unshielded: req.scope.op_withdraw_unshielded,
         op_withdraw_shielded: req.scope.op_withdraw_shielded,
+        op_withdraw_unshielded_to_contract: req.scope.op_withdraw_unshielded_to_contract,
         op_withdraw_shielded_to_contract: req.scope.op_withdraw_shielded_to_contract,
         read: req.scope.read,
         color: bytes32_from_hex(&req.scope.color)?,
@@ -1166,6 +1203,45 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             .transpose()?,
     };
 
+    if scope.recipient_kind == 0 && scope.recipient != [0; 32] {
+        bail!("invalid_scope: noncanonical wildcard recipient");
+    }
+    let compatible = match scope.recipient_kind {
+        0 => true,
+        1 => scope.op_withdraw_unshielded && !scope.op_withdraw_unshielded_to_contract,
+        2 => scope.op_withdraw_shielded && !scope.op_withdraw_unshielded_to_contract,
+        3 => scope.op_withdraw_shielded_to_contract || scope.op_withdraw_unshielded_to_contract,
+        _ => false,
+    };
+    if !compatible {
+        bail!("invalid_scope: recipient kind incompatible with scope");
+    }
+    let issue = if scope.op_withdraw_unshielded_to_contract {
+        if scope.caller.is_some() {
+            bail!("invalid_scope: contract payment cannot restrict caller");
+        }
+        if scope.cap == 0
+            || scope.per_call_cap > scope.cap
+            || scope.max_coin_value < scope.per_call_cap
+        {
+            bail!("invalid_scope: inconsistent spending bounds");
+        }
+        if (scope.op_withdraw_shielded || scope.op_withdraw_shielded_to_contract) && !scope.read {
+            bail!("invalid_scope: shielded spending requires read");
+        }
+        if (scope.read && scope.read_pk_hash == [0; 32])
+            || scope.window_len != 0
+            || scope.window_cap != 0
+        {
+            bail!("invalid_scope: invalid read key or reserved window");
+        }
+        if req.envelope != 0 {
+            bail!("unsupported_scheme: contract-payment grants require an unenveloped grantee key");
+        }
+        "issue_grant_v3"
+    } else {
+        "issue_grant"
+    };
     let (arm, grant_id, pk_json) = match req.arm.as_deref() {
         None | Some("k256") => {
             let sk = k256_signing_key_from_hex(&req.sk)?;
@@ -1226,11 +1302,13 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
         let spent: u128 = spent.parse().context("bad spent")?;
         out["spent_commit"] = json!(hex::encode(spent_commit(&scope_salt, spent)?));
     }
-    // The three grant DSTs, so a caller can pin the challenge tags without
-    // building a whole call.
+    // Old requests retain the original three-entry domain table.
     let marker = if arm == "k256" { "k1:" } else { "" };
     let mut dsts = serde_json::Map::new();
     for op in GRANT_OPERATIONS {
+        if op == CONTRACT_PAYMENT && !scope.op_withdraw_unshielded_to_contract {
+            continue;
+        }
         dsts.insert(op.to_string(), json!(hex::encode(grant_dst(marker, op)?)));
     }
     out["grant_dsts"] = serde_json::Value::Object(dsts);
@@ -1247,7 +1325,7 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             out["device_pk"] = k256_point_json(device_vk)?;
             out["lifecycle_challenges"] = json!({
                 "auth_nonce": auth_nonce,
-                "issue_grant": hex::encode(challenge_issue_grant_k256(
+                (issue): hex::encode(challenge_issue_grant_k256(issue,
                     &self_addr, &dx, &dy, &grant_id, &sd, auth_nonce,
                 )?),
                 "revoke_grant": hex::encode(challenge_revoke_grant_k256(
@@ -1262,12 +1340,7 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             let device_pk = EmbeddedGroupAffine(JubjubSubgroup::generator() * device_sk);
             out["device_pk"] = jubjub_point_json(&device_pk)?;
             out["lifecycle_signatures"] = sign_lifecycle_jubjub(
-                &self_addr,
-                &device_sk,
-                &device_pk,
-                &grant_id,
-                &sd,
-                auth_nonce,
+                issue, &self_addr, &device_sk, &device_pk, &grant_id, &sd, auth_nonce,
             )?;
         }
     }
@@ -1279,6 +1352,7 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
 /// commits to both, so the authoriser cannot hand a device a bare digest
 /// the way the k256 arm does: it hands over the whole signature.
 fn sign_lifecycle_jubjub(
+    issue: &str,
     self_addr: &[u8; 32],
     device_sk: &JubjubScalar,
     device_pk: &EmbeddedGroupAffine,
@@ -1292,6 +1366,7 @@ fn sign_lifecycle_jubjub(
     let (r, sig_r) = fresh_nonce();
     let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
         challenge_issue_grant_jubjub(
+            issue,
             self_addr,
             &sig_r,
             device_pk,
@@ -1301,7 +1376,7 @@ fn sign_lifecycle_jubjub(
             grind_nonce,
         )
     })?;
-    out.insert("issue_grant".into(), ground_signature_json(&sig_r, &ground)?);
+    out.insert(issue.into(), ground_signature_json(&sig_r, &ground)?);
 
     let (r, sig_r) = fresh_nonce();
     let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
@@ -1439,6 +1514,7 @@ mod tests {
         GrantScopePlain {
             op_withdraw_unshielded: true,
             op_withdraw_shielded: true,
+            op_withdraw_unshielded_to_contract: false,
             op_withdraw_shielded_to_contract: false,
             read: true,
             color: COLOR,
@@ -1875,9 +1951,14 @@ mod tests {
     #[test]
     fn unshielded_grant_challenge_matches_the_by_hand_derivation() {
         let h = head();
-        let via_fab =
-            challenge_withdraw_unshielded_with_grant_k256(&h, &COLOR, AMOUNT, &RECIPIENT)
-                .unwrap();
+        let via_fab = challenge_withdraw_unshielded_with_grant_k256(
+            "withdraw_unshielded",
+            &h,
+            &COLOR,
+            AMOUNT,
+            &RECIPIENT,
+        )
+        .unwrap();
         let parts = [
             grant_dst("k1:", "withdraw_unshielded").unwrap().to_vec(),
             SELF.to_vec(),
@@ -1979,39 +2060,76 @@ mod tests {
     #[test]
     fn every_challenge_input_changes_the_challenge() {
         let h = head();
-        let base =
-            challenge_withdraw_unshielded_with_grant_k256(&h, &COLOR, AMOUNT, &RECIPIENT).unwrap();
+        let base = challenge_withdraw_unshielded_with_grant_k256(
+            "withdraw_unshielded",
+            &h,
+            &COLOR,
+            AMOUNT,
+            &RECIPIENT,
+        )
+        .unwrap();
         // GR-5: the record's nonce is bound, so an identical resubmission
         // signs a different challenge.
         let mut next = h.clone();
         next.record_nonce = RECORD_NONCE + 1;
         assert_ne!(
             base,
-            challenge_withdraw_unshielded_with_grant_k256(&next, &COLOR, AMOUNT, &RECIPIENT)
-                .unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &next,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT
+            )
+            .unwrap()
         );
         // GR-6: issued_at isolates incarnations of the same grant_id.
         let mut reissued = h.clone();
         reissued.issued_at = ISSUED_AT + 1;
         assert_ne!(
             base,
-            challenge_withdraw_unshielded_with_grant_k256(&reissued, &COLOR, AMOUNT, &RECIPIENT)
-                .unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &reissued,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT
+            )
+            .unwrap()
         );
         // GR-4: every operation argument is covered.
         assert_ne!(
             base,
-            challenge_withdraw_unshielded_with_grant_k256(&h, &RECIPIENT, AMOUNT, &RECIPIENT)
-                .unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &h,
+                &RECIPIENT,
+                AMOUNT,
+                &RECIPIENT
+            )
+            .unwrap()
         );
         assert_ne!(
             base,
-            challenge_withdraw_unshielded_with_grant_k256(&h, &COLOR, AMOUNT + 1, &RECIPIENT)
-                .unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &h,
+                &COLOR,
+                AMOUNT + 1,
+                &RECIPIENT
+            )
+            .unwrap()
         );
         assert_ne!(
             base,
-            challenge_withdraw_unshielded_with_grant_k256(&h, &COLOR, AMOUNT, &COLOR).unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &h,
+                &COLOR,
+                AMOUNT,
+                &COLOR
+            )
+            .unwrap()
         );
         // A foreign grant_id, which is what a wrong envelope or slot
         // produces, changes the challenge as well as the membership lookup.
@@ -2019,8 +2137,14 @@ mod tests {
         foreign.grant_id = [0u8; 32];
         assert_ne!(
             base,
-            challenge_withdraw_unshielded_with_grant_k256(&foreign, &COLOR, AMOUNT, &RECIPIENT)
-                .unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &foreign,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT
+            )
+            .unwrap()
         );
     }
 
@@ -2207,6 +2331,13 @@ mod tests {
         bad_envelope.circuit = "withdraw_unshielded".into();
         bad_envelope.envelope = 2;
         assert!(sign_grant(&bad_envelope).is_err());
+        let mut connector = base();
+        connector.circuit = CONTRACT_PAYMENT.into();
+        connector.envelope = 1;
+        assert!(sign_grant(&connector)
+            .unwrap_err()
+            .to_string()
+            .contains("unsupported_scheme"));
         // Exactly one of client_id and origin_hash.
         let mut both = base();
         both.circuit = "withdraw_unshielded".into();
@@ -2228,11 +2359,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn derive_grant_emits_the_lifecycle_challenges_and_the_v1_identity_over_both_paths() {
+    fn k256_derive_request() -> DeriveGrantRequest {
         let scope = ScopeJson {
             op_withdraw_unshielded: true,
             op_withdraw_shielded: true,
+            op_withdraw_unshielded_to_contract: false,
             op_withdraw_shielded_to_contract: false,
             read: true,
             color: hex::encode(COLOR),
@@ -2249,7 +2380,7 @@ mod tests {
             caller: None,
         };
         // k256 grantee (sk = 1), k256 device (sk = 2), auth_nonce 7.
-        let req = DeriveGrantRequest {
+        DeriveGrantRequest {
             arm: Some("k256".into()),
             sk: "0x01".into(),
             envelope: 0,
@@ -2264,8 +2395,82 @@ mod tests {
                 sk: "0x02".into(),
                 auth_nonce: "7".into(),
             }),
-        };
+        }
+    }
+
+    #[test]
+    fn derive_grant_checks_recipient_pins_before_lifecycle_signing() {
+        let mut req = k256_derive_request();
+        req.scope.op_withdraw_shielded = false;
+        for contract_payment in [false, true] {
+            req.scope.op_withdraw_unshielded_to_contract = contract_payment;
+            req.scope.recipient_kind = 0;
+            req.scope.recipient = hex::encode(RECIPIENT);
+            assert_eq!(
+                derive_grant(&req).unwrap_err().to_string(),
+                "invalid_scope: noncanonical wildcard recipient"
+            );
+            req.scope.recipient = hex::encode([0; 32]);
+            assert!(derive_grant(&req).is_ok());
+
+            req.scope.recipient = hex::encode(RECIPIENT);
+            for kind in [2, 4] {
+                req.scope.recipient_kind = kind;
+                assert_eq!(
+                    derive_grant(&req).unwrap_err().to_string(),
+                    "invalid_scope: recipient kind incompatible with scope"
+                );
+            }
+            req.scope.recipient_kind = 1;
+            assert_eq!(derive_grant(&req).is_ok(), !contract_payment);
+            req.scope.recipient_kind = 2;
+            req.scope.op_withdraw_shielded = true;
+            assert_eq!(derive_grant(&req).is_ok(), !contract_payment);
+            req.scope.op_withdraw_shielded = false;
+            req.scope.recipient_kind = 3;
+            assert_eq!(derive_grant(&req).is_ok(), contract_payment);
+        }
+        req.scope.op_withdraw_unshielded_to_contract = false;
+        req.scope.op_withdraw_shielded_to_contract = true;
+        assert!(
+            derive_grant(&req).is_ok(),
+            "legacy shielded contract withdrawal accepts kind 3"
+        );
+    }
+
+    #[test]
+    fn issue_challenges_reject_other_lifecycle_tags() {
+        let unrelated = "revoke_grant";
+        let error = "unsupported grant issuance operation: revoke_grant";
+        let (x, y) = pk_le();
+        assert_eq!(
+            challenge_issue_grant_k256(unrelated, &SELF, &x, &y, &SELF, &SALT, 0)
+                .unwrap_err()
+                .to_string(),
+            error
+        );
+        assert_eq!(
+            challenge_issue_grant_jubjub(
+                unrelated,
+                &SELF,
+                &jubjub_point(3),
+                &jubjub_point(7),
+                &SELF,
+                &SALT,
+                0,
+                0,
+            )
+            .unwrap_err()
+            .to_string(),
+            error
+        );
+    }
+
+    #[test]
+    fn derive_grant_emits_the_lifecycle_challenges_and_the_v1_identity_over_both_paths() {
+        let req = k256_derive_request();
         let out = derive_grant(&req).unwrap();
+        assert_eq!(out["grant_dsts"].as_object().unwrap().len(), 3);
         let (x_le, y_le) = pk_le();
         let gid = grant_id_k256(&SELF, &x_le, &y_le, 0, &origin(), 0).unwrap();
         assert_eq!(out["grant_id"].as_str().unwrap(), hex::encode(gid));
@@ -2281,7 +2486,9 @@ mod tests {
         assert_eq!(lc["auth_nonce"].as_u64().unwrap(), 7);
         assert_eq!(
             lc["issue_grant"].as_str().unwrap(),
-            hex::encode(challenge_issue_grant_k256(&SELF, &dx, &dy, &gid, &sd, 7).unwrap())
+            hex::encode(
+                challenge_issue_grant_k256("issue_grant", &SELF, &dx, &dy, &gid, &sd, 7).unwrap()
+            )
         );
         assert_eq!(
             lc["revoke_grant"].as_str().unwrap(),
@@ -2306,6 +2513,7 @@ mod tests {
             scope: ScopeJson {
                 op_withdraw_unshielded: true,
                 op_withdraw_shielded: true,
+                op_withdraw_unshielded_to_contract: false,
                 op_withdraw_shielded_to_contract: false,
                 read: true,
                 color: hex::encode(COLOR),
@@ -2349,7 +2557,8 @@ mod tests {
             )])
         };
 
-        let issue = challenge_issue_grant_k256(&SELF, &x_le, &y_le, &gid, &sd, 1).unwrap();
+        let issue =
+            challenge_issue_grant_k256("issue_grant", &SELF, &x_le, &y_le, &gid, &sd, 1).unwrap();
         let parts = [
             dst("issue_grant").to_vec(),
             SELF.to_vec(),
@@ -2395,9 +2604,14 @@ mod tests {
             issued_at: 1,
             record_nonce: 1,
         };
-        let grantee =
-            challenge_withdraw_unshielded_with_grant_k256(&head, &COLOR, AMOUNT, &RECIPIENT)
-                .unwrap();
+        let grantee = challenge_withdraw_unshielded_with_grant_k256(
+            "withdraw_unshielded",
+            &head,
+            &COLOR,
+            AMOUNT,
+            &RECIPIENT,
+        )
+        .unwrap();
         let all = [issue, revoke, revoke_all, grantee];
         for i in 0..all.len() {
             for j in (i + 1)..all.len() {
@@ -2492,7 +2706,12 @@ mod tests {
     fn unshielded_v1_grant_challenge_matches_the_by_hand_derivation() {
         let (pk, sig_r, h) = jubjub_head();
         let via_fab = challenge_withdraw_unshielded_with_grant_jubjub(
-            &h, &COLOR, AMOUNT, &RECIPIENT, GRIND,
+            "withdraw_unshielded",
+            &h,
+            &COLOR,
+            AMOUNT,
+            &RECIPIENT,
+            GRIND,
         )
         .unwrap();
         let parts = [
@@ -2521,7 +2740,12 @@ mod tests {
         assert_ne!(
             via_fab,
             challenge_withdraw_unshielded_with_grant_jubjub(
-                &h, &COLOR, AMOUNT, &RECIPIENT, GRIND + 1
+                "withdraw_unshielded",
+                &h,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT,
+                GRIND + 1
             )
             .unwrap()
         );
@@ -2530,7 +2754,12 @@ mod tests {
         assert_ne!(
             via_fab,
             challenge_withdraw_unshielded_with_grant_jubjub(
-                &other_r, &COLOR, AMOUNT, &RECIPIENT, GRIND
+                "withdraw_unshielded",
+                &other_r,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT,
+                GRIND
             )
             .unwrap()
         );
@@ -2539,7 +2768,12 @@ mod tests {
         assert_ne!(
             via_fab,
             challenge_withdraw_unshielded_with_grant_jubjub(
-                &next, &COLOR, AMOUNT, &RECIPIENT, GRIND
+                "withdraw_unshielded",
+                &next,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT,
+                GRIND
             )
             .unwrap()
         );
@@ -2555,8 +2789,14 @@ mod tests {
         };
         assert_ne!(
             via_fab,
-            challenge_withdraw_unshielded_with_grant_k256(&k1_head, &COLOR, AMOUNT, &RECIPIENT)
-                .unwrap()
+            challenge_withdraw_unshielded_with_grant_k256(
+                "withdraw_unshielded",
+                &k1_head,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT
+            )
+            .unwrap()
         );
     }
 
@@ -2679,7 +2919,14 @@ mod tests {
         };
 
         let issue = challenge_issue_grant_jubjub(
-            &SELF, &sig_r, &device_pk, &grant_id, &sd, 1, GRIND,
+            "issue_grant",
+            &SELF,
+            &sig_r,
+            &device_pk,
+            &grant_id,
+            &sd,
+            1,
+            GRIND,
         )
         .unwrap();
         let parts = [
@@ -2728,7 +2975,8 @@ mod tests {
         let (x_le, y_le) = pk_le();
         assert_ne!(
             issue,
-            challenge_issue_grant_k256(&SELF, &x_le, &y_le, &grant_id, &sd, 1).unwrap()
+            challenge_issue_grant_k256("issue_grant", &SELF, &x_le, &y_le, &grant_id, &sd, 1)
+                .unwrap()
         );
     }
 
@@ -2773,12 +3021,26 @@ mod tests {
             .unwrap()
         };
         let all = [
-            challenge_issue_grant_jubjub(&SELF, &sig_r, &pk, &grant_id, &sd, nonce, GRIND)
-                .unwrap(),
+            challenge_issue_grant_jubjub(
+                "issue_grant",
+                &SELF,
+                &sig_r,
+                &pk,
+                &grant_id,
+                &sd,
+                nonce,
+                GRIND,
+            )
+            .unwrap(),
             challenge_revoke_grant_jubjub(&SELF, &sig_r, &pk, &grant_id, nonce, GRIND).unwrap(),
             challenge_revoke_all_grants_jubjub(&SELF, &sig_r, &pk, nonce, GRIND).unwrap(),
             challenge_withdraw_unshielded_with_grant_jubjub(
-                &head, &COLOR, AMOUNT, &RECIPIENT, GRIND,
+                "withdraw_unshielded",
+                &head,
+                &COLOR,
+                AMOUNT,
+                &RECIPIENT,
+                GRIND,
             )
             .unwrap(),
             shielded("withdraw_shielded"),
@@ -2894,9 +3156,9 @@ mod tests {
                 value: COIN_VALUE,
                 mt_index: COIN_MT_INDEX,
             };
-            let expected = if circuit == "withdraw_unshielded" {
+            let expected = if is_unshielded_withdrawal(circuit) {
                 challenge_withdraw_unshielded_with_grant_jubjub(
-                    &head, &COLOR, AMOUNT, &RECIPIENT, grind,
+                    circuit, &head, &COLOR, AMOUNT, &RECIPIENT, grind,
                 )
                 .unwrap()
             } else {
@@ -2957,6 +3219,7 @@ mod tests {
             scope: ScopeJson {
                 op_withdraw_unshielded: true,
                 op_withdraw_shielded: true,
+                op_withdraw_unshielded_to_contract: false,
                 op_withdraw_shielded_to_contract: false,
                 read: true,
                 color: hex::encode(COLOR),
@@ -2999,7 +3262,14 @@ mod tests {
             let grind: u64 = triple["grind_nonce"].as_str().unwrap().parse().unwrap();
             let expected = match circuit {
                 "issue_grant" => challenge_issue_grant_jubjub(
-                    &SELF, &sig_r, &device_pk, &grant_id, &sd, 7, grind,
+                    "issue_grant",
+                    &SELF,
+                    &sig_r,
+                    &device_pk,
+                    &grant_id,
+                    &sd,
+                    7,
+                    grind,
                 ),
                 "revoke_grant" => {
                     challenge_revoke_grant_jubjub(&SELF, &sig_r, &device_pk, &grant_id, 7, grind)
@@ -3226,6 +3496,7 @@ mod tests {
                     &GrantScopePlain {
                         op_withdraw_unshielded: flag(&a["op_withdraw_unshielded"]),
                         op_withdraw_shielded: flag(&a["op_withdraw_shielded"]),
+                        op_withdraw_unshielded_to_contract: false,
                         op_withdraw_shielded_to_contract: flag(
                             &a["op_withdraw_shielded_to_contract"],
                         ),
@@ -3246,6 +3517,7 @@ mod tests {
                 ),
                 "challenge_withdraw_unshielded_with_grant_k256" => {
                     challenge_withdraw_unshielded_with_grant_k256(
+                        "withdraw_unshielded",
                         &head(a),
                         &h32(&a["color"]),
                         uint(&a["amount"]),
@@ -3268,6 +3540,7 @@ mod tests {
                 }
                 "challenge_withdraw_unshielded_with_grant_jubjub" => {
                     challenge_withdraw_unshielded_with_grant_jubjub(
+                        "withdraw_unshielded",
                         &head_jubjub(a),
                         &h32(&a["color"]),
                         uint(&a["amount"]),
@@ -3291,6 +3564,7 @@ mod tests {
                     )
                 }
                 "challenge_issue_grant_with_k256" => challenge_issue_grant_k256(
+                    "issue_grant",
                     &h32(&a["self"]),
                     &h32(&a["pk_x"]),
                     &h32(&a["pk_y"]),
@@ -3312,6 +3586,7 @@ mod tests {
                     uint(&a["auth_nonce"]) as u64,
                 ),
                 "challenge_issue_grant_with_jubjub" => challenge_issue_grant_jubjub(
+                    "issue_grant",
                     &h32(&a["self"]),
                     &point_le(&a["sig_r_x"], &a["sig_r_y"]),
                     &point_le(&a["pk_x"], &a["pk_y"]),
@@ -3404,6 +3679,7 @@ mod tests {
                 let recipient = h32(&a["recipient"]);
                 let ground = grind_and_sign(&sk_v1, &r_v1, |grind_nonce| {
                     challenge_withdraw_unshielded_with_grant_jubjub(
+                        "withdraw_unshielded",
                         &head_v1,
                         &color,
                         amount,
@@ -3474,5 +3750,187 @@ mod tests {
         }
         assert_eq!(k1_signatures, 2);
         assert_eq!(v1_signatures, 1);
+    }
+
+    #[test]
+    fn contract_payment_matches_the_amendment() {
+        let fixtures: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json"
+        ))
+        .unwrap();
+        let common = &fixtures["common"];
+        let scope = &fixtures["scope"];
+        let hex32 = |v: &serde_json::Value| bytes32_from_hex(v.as_str().unwrap()).unwrap();
+        let mut plain = GrantScopePlain::read_only([0; 32]);
+        plain.read = false;
+        plain.op_withdraw_unshielded_to_contract = true;
+        plain.recipient_kind = 3;
+        plain.recipient = hex32(&common["recipient"]);
+        plain.color = hex32(&common["color"]);
+        plain.max_coin_value = scope["max_coin_value"].as_u64().unwrap().into();
+        plain.per_call_cap = scope["per_call_cap"].as_u64().unwrap().into();
+        plain.cap = scope["cap"].as_u64().unwrap().into();
+        plain.rp_id_hash = hex32(&scope["rp_id_hash"]);
+        assert_eq!(
+            scope_digest(&hex32(&scope["scope_salt"]), &plain).unwrap(),
+            hex32(&scope["digest"])
+        );
+        let payment = crate::CallParams {
+            contract_address: hex32(&common["payer"]),
+            color: plain.color,
+            recipient: plain.recipient,
+            amount: common["amount"].as_u64().unwrap().into(),
+            auth_nonce: common["auth_nonce"].as_u64().unwrap(),
+        };
+        let origin = origin_hash(common["grantee_origin"].as_str().unwrap()).unwrap();
+        assert_eq!(origin, hex32(&common["grantee_origin_hash"]));
+        let mut verified = 0;
+        for row in fixtures["vectors"].as_array().unwrap() {
+            let route = row["route"].as_str().unwrap();
+            let role = if route == "grant" {
+                "grantee"
+            } else {
+                "device"
+            };
+            let arm = row["arm"].as_str().unwrap();
+            let secret = common["test_secret_scalars_hex_be"][role][arm]
+                .as_str()
+                .unwrap();
+            let grant_id = row.get("grant_id").map(hex32);
+            let issue_nonce = common["issue_auth_nonce"].as_u64().unwrap();
+            let issued_at = common["issued_at"].as_u64().unwrap();
+            let record_nonce = common["grant_nonce"].as_u64().unwrap();
+            let slot = common["slot"].as_u64().unwrap().try_into().unwrap();
+            match arm {
+                "jubjub" => {
+                    let sk = jubjub_secret_from_hex(secret).unwrap();
+                    let pk = EmbeddedGroupAffine(JubjubSubgroup::generator() * sk);
+                    let r = JubjubScalar::from(row["test_nonce_scalar"].as_u64().unwrap());
+                    let sig_r = EmbeddedGroupAffine(JubjubSubgroup::generator() * r);
+                    assert_eq!(hex::encode(point_le(&pk)), row["pk_xy_le"]);
+                    assert_eq!(hex::encode(point_le(&sig_r)), row["R_xy_le"]);
+                    if route == "grant" {
+                        assert_eq!(
+                            grant_id_jubjub(&payment.contract_address, &pk, &origin, slot).unwrap(),
+                            grant_id.unwrap()
+                        );
+                    }
+                    let ground = grind_and_sign(&sk, &r, |grind| match route {
+                        "device" => crate::jubjub_payment_challenge(
+                            &circuit_dst(&Arm::Jubjub, CONTRACT_PAYMENT)?,
+                            &payment,
+                            &sig_r,
+                            &pk,
+                            grind,
+                        ),
+                        "grant" => challenge_withdraw_unshielded_with_grant_jubjub(
+                            CONTRACT_PAYMENT,
+                            &GrantCallHeadJubjub {
+                                self_addr: payment.contract_address,
+                                sig_r,
+                                pk,
+                                issued_at,
+                                grant_id: grant_id.unwrap(),
+                                record_nonce,
+                            },
+                            &payment.color,
+                            payment.amount,
+                            &payment.recipient,
+                            grind,
+                        ),
+                        "issue_grant_v3" => challenge_issue_grant_jubjub(
+                            route,
+                            &payment.contract_address,
+                            &sig_r,
+                            &pk,
+                            &grant_id.unwrap(),
+                            &hex32(&scope["digest"]),
+                            issue_nonce,
+                            grind,
+                        ),
+                        other => panic!("unexpected route {other}"),
+                    })
+                    .unwrap();
+                    assert_eq!(hex::encode(ground.challenge), row["challenge"]);
+                    assert_eq!(ground.grind_nonce, row["grind_nonce"].as_u64().unwrap());
+                    assert_eq!(hex::encode(ground.s.to_bytes()), row["s_le"]);
+                    verified += 1;
+                }
+                "k256" => {
+                    let sk = k256_signing_key_from_hex(secret).unwrap();
+                    let (x, y) = pk_coords_le(sk.verifying_key()).unwrap();
+                    assert_eq!(hex::encode([x, y].concat()), row["pk_xy_le"]);
+                    for signature in row["signatures"].as_array().unwrap() {
+                        let envelope = signature["envelope"].as_u64().unwrap().try_into().unwrap();
+                        let (challenge, digest, signature_be) = match route {
+                            "device" | "grant" => {
+                                let request = json!({
+                                    "arm": arm, "sk": secret, "circuit": CONTRACT_PAYMENT,
+                                    "contract_address": common["payer"], "color": common["color"],
+                                    "recipient": common["recipient"], "amount": payment.amount.to_string(),
+                                    "auth_nonce": payment.auth_nonce.to_string(), "envelope": envelope,
+                                    "issued_at": issued_at.to_string(), "grant_nonce": record_nonce.to_string(),
+                                    "client_id": common["grantee_origin"], "slot": slot,
+                                });
+                                let signed = if route == "grant" {
+                                    let signed =
+                                        sign_grant(&serde_json::from_value(request).unwrap())
+                                            .unwrap();
+                                    assert_eq!(signed["grant_id"], row["grant_id"]);
+                                    signed
+                                } else {
+                                    let req = serde_json::from_value(request).unwrap();
+                                    let result = crate::sign_k256(&req);
+                                    if envelope != 0 {
+                                        assert_eq!(
+                                            result.unwrap_err().to_string(),
+                                            "K256 contract payment requires envelope 0"
+                                        );
+                                        let digest = envelope_digest(envelope, &hex32(&row["challenge"])).unwrap();
+                                        assert_eq!(hex::encode(digest), signature["verification_digest"]);
+                                        let rs = signature["signature_rs_be"].as_str().unwrap();
+                                        let sig = Signature::from_slice(&hex::decode(rs).unwrap()).unwrap();
+                                        sk.verifying_key().verify_prehash(&digest, &sig).unwrap();
+                                        verified += 1;
+                                        continue;
+                                    }
+                                    result.unwrap()
+                                };
+                                let sig = &signed["sig"];
+                                let rs = format!(
+                                    "{}{}",
+                                    &sig["r"].as_str().unwrap()[2..],
+                                    &sig["s"].as_str().unwrap()[2..]
+                                );
+                                (hex32(&signed["challenge"]), hex32(&signed["digest"]), rs)
+                            }
+                            "issue_grant_v3" => {
+                                let h = challenge_issue_grant_k256(
+                                    route,
+                                    &payment.contract_address,
+                                    &x,
+                                    &y,
+                                    &grant_id.unwrap(),
+                                    &hex32(&scope["digest"]),
+                                    issue_nonce,
+                                )
+                                .unwrap();
+                                let d = envelope_digest(envelope, &h).unwrap();
+                                let sig: Signature = sk.sign_prehash(&d).unwrap();
+                                (h, d, hex::encode(sig.to_bytes()))
+                            }
+                            other => panic!("unexpected route {other}"),
+                        };
+                        assert_eq!(hex::encode(challenge), row["challenge"]);
+                        assert_eq!(hex::encode(digest), signature["verification_digest"]);
+                        assert_eq!(signature_be, signature["signature_rs_be"]);
+                        verified += 1;
+                    }
+                }
+                "p256" => continue, // This independent signer implements Jubjub and K256.
+                other => panic!("unexpected arm {other}"),
+            }
+        }
+        assert_eq!(verified, 8);
     }
 }

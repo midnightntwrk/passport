@@ -20,10 +20,10 @@ required pull-request check. It has no automatic PR, push, or scheduled trigger.
 GitHub manual dispatch requires the workflow on the default branch; the local
 commands below provide a route before it merges.
 
-Routine commands retain ten-minute limits. Fresh reference compilation has
-a separate twenty-minute budget, within a thirty-minute job limit: the
-Ledger profile's [validated run](https://github.com/midnightntwrk/passport/actions/runs/44094728407)
-needed 725 seconds to compile. These are execution bounds, not latency guarantees.
+Routine commands retain ten-minute limits. Fresh reference compilation has a
+thirty-minute budget within a forty-minute job limit. The schema-5 account
+compiled in 972 seconds in [one hosted run](https://github.com/midnightntwrk/passport/actions/runs/46733114284)
+and reached the previous twenty-minute limit in [another](https://github.com/midnightntwrk/passport/actions/runs/46840846399).
 The initial keyed fast run took about twelve minutes, including 507 seconds of
 compilation. A complete key build took 58 minutes before proving or localnet
 execution. Routine CI therefore omits key generation; the one SDK assembly

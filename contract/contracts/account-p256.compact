@@ -96,6 +96,15 @@ export pure circuit challenge_withdraw_unshielded_with_p256(
     [color, amount, recipient], nonce_value);
 }
 
+export pure circuit challenge_withdraw_unshielded_to_contract_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, color: Bytes<32>, amount: Uint<128>,
+  recipient: ContractAddress, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<[Bytes<32>, Uint<128>, ContractAddress]>(
+    pad(64, "midnight:account:auth:r1:v1:withdraw_unshielded_to_contract"), self_addr, pk,
+    [color, amount, recipient], nonce_value);
+}
+
 export pure circuit challenge_withdraw_shielded_with_p256(
   self_addr: ContractAddress, pk: Secp256r1Point, recipient: ZswapCoinPublicKey,
   color: Bytes<32>, amount: Uint<128>, coin: QualifiedShieldedCoinInfo, nonce_value: Uint<64>
@@ -149,6 +158,13 @@ export pure circuit challenge_issue_grant_with_p256(
     pad(64, "midnight:account:auth:r1:v1:issue_grant"), self_addr, pk, [id, digest], nonce_value);
 }
 
+export pure circuit challenge_issue_grant_v3_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, id: Bytes<32>, digest: Bytes<32>, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<[Bytes<32>, Bytes<32>]>(
+    pad(64, "midnight:account:auth:r1:v1:issue_grant_v3"), self_addr, pk, [id, digest], nonce_value);
+}
+
 export pure circuit challenge_revoke_grant_with_p256(
   self_addr: ContractAddress, pk: Secp256r1Point, id: Bytes<32>, nonce_value: Uint<64>
 ): Bytes<32> {
@@ -186,6 +202,14 @@ export circuit withdraw_unshielded_with_p256(
   require_authorised_with_p256(auth, challenge_withdraw_unshielded_with_p256(
     kernel.self(), auth.pk, color, amount, recipient, auth_nonce));
   do_withdraw_unshielded(color, amount, recipient);
+}
+
+export circuit withdraw_unshielded_to_contract_with_p256(
+  color: Bytes<32>, amount: Uint<128>, recipient: ContractAddress, auth: P256Auth
+): [] {
+  require_authorised_with_p256(auth, challenge_withdraw_unshielded_to_contract_with_p256(
+    kernel.self(), auth.pk, color, amount, recipient, auth_nonce));
+  do_withdraw_unshielded_to_contract(color, amount, recipient);
 }
 
 export circuit withdraw_shielded_with_p256(
@@ -242,7 +266,27 @@ export circuit issue_grant_with_p256(
   require_authorised_with_p256(auth, challenge_issue_grant_with_p256(
     kernel.self(), auth.pk, grant_id, digest, auth_nonce));
   do_issue_grant(grant_id, op_withdraw_unshielded, op_withdraw_shielded,
-    op_withdraw_shielded_to_contract, read, color, recipient_kind, recipient, max_coin_value,
+    op_withdraw_shielded_to_contract, false, read, color, recipient_kind, recipient, max_coin_value,
+    per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap, caller,
+    scope_salt);
+}
+
+export circuit issue_grant_v3_with_p256(
+  grant_id: Bytes<32>, op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean,
+  op_withdraw_shielded_to_contract: Boolean, op_withdraw_unshielded_to_contract: Boolean, read: Boolean, color: Bytes<32>,
+  recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>,
+  per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>, rp_id_hash: Bytes<32>,
+  read_pk_hash: Bytes<32>, window_len: Uint<64>, window_cap: Uint<128>,
+  caller: Maybe<ContractAddress>, scope_salt: Bytes<32>, auth: P256Auth
+): [] {
+  const digest = derive_grant_scope_digest_v3(
+    scope_salt, op_withdraw_unshielded, op_withdraw_shielded, op_withdraw_shielded_to_contract,
+    op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient, max_coin_value, per_call_cap, cap, expires_at,
+    rp_id_hash, read_pk_hash, window_len, window_cap, caller);
+  require_authorised_with_p256(auth, challenge_issue_grant_v3_with_p256(
+    kernel.self(), auth.pk, grant_id, digest, auth_nonce));
+  do_issue_grant(grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+    op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient, max_coin_value,
     per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap, caller,
     scope_salt);
 }
@@ -296,6 +340,15 @@ export pure circuit challenge_withdraw_unshielded_with_grant_p256(
 ): Bytes<32> {
   return p256_grant_challenge<[Bytes<32>, Uint<128>, UserAddress]>(
     pad(64, "midnight:account:grant:auth:r1:v1:withdraw_unshielded"), self_addr, pk,
+    id, issued_at, [color, amount, recipient], nonce_value);
+}
+
+export pure circuit challenge_withdraw_unshielded_to_contract_with_grant_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, id: Bytes<32>, issued_at: Uint<64>,
+  color: Bytes<32>, amount: Uint<128>, recipient: ContractAddress, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_grant_challenge<[Bytes<32>, Uint<128>, ContractAddress]>(
+    pad(64, "midnight:account:grant:auth:r1:v1:withdraw_unshielded_ct"), self_addr, pk,
     id, issued_at, [color, amount, recipient], nonce_value);
 }
 
@@ -360,6 +413,21 @@ export circuit withdraw_unshielded_with_grant_p256(
     kernel.self(), auth.pk, id, g.issued_at, color, amount, recipient, g.nonce);
   settle_grant_with_p256(id, g, auth, challenge, scope_salt, new_spent);
   do_withdraw_unshielded(color, amount, recipient);
+}
+
+export circuit withdraw_unshielded_to_contract_with_grant_p256(
+  color: Bytes<32>, amount: Uint<128>, recipient: ContractAddress,
+  origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>, auth: P256GrantAuth
+): [] {
+  const [id, g] = authenticate_grant_with_p256(auth, origin_hash, slot, scope_salt);
+  assert(g.scope.caller_commit == pad(32, ""), "contract payment requires an unrestricted caller");
+  const new_spent = check_spend_scope(g, g.scope.op_withdraw_unshielded_to_contract, scope_salt, color,
+    recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev, 3, recipient.bytes);
+  const challenge = challenge_withdraw_unshielded_to_contract_with_grant_p256(
+    kernel.self(), auth.pk, id, g.issued_at, color, amount, recipient, g.nonce);
+  settle_grant_with_p256(id, g, auth, challenge, scope_salt, new_spent);
+  do_withdraw_unshielded_to_contract(color, amount, recipient);
 }
 
 export circuit withdraw_shielded_with_grant_p256(

@@ -27,7 +27,7 @@ test('measurement completes without Git and resolves evidence from contract rath
       writeFileSync(join(managed, directory, name), value);
       (manifest[directory] ??= { type: 'directory' })[name] = { type: 'file', size: Buffer.byteLength(value), hash: sha(value) };
     };
-    for (const name of ['activate_initial_passkey', ...Array.from({ length: 52 }, (_, i) => `fixture_${i}`)]) {
+    for (const name of ['activate_initial_passkey', ...Array.from({ length: 61 }, (_, i) => `fixture_${i}`)]) {
       for (const [directory, extension] of [['zkir', 'zkir'], ['zkir', 'bzkir'], ['keys', 'prover'], ['keys', 'verifier']]) {
         const value = `${name}/${extension}: synthetic fixture\n`;
         add(directory, `${name}.${extension}`, value);
@@ -52,12 +52,12 @@ test('measurement completes without Git and resolves evidence from contract rath
         { cwd: temporary, env, encoding: 'utf8', timeout: 30_000 });
       assert.equal(run.error, undefined);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /PASS keyed schema-4 inventory: 53 circuits, 213 manifest entries/);
+      assert.match(run.stdout, /PASS keyed schema-5 inventory: 62 circuits, 249 manifest entries/);
       const result = JSON.parse(readFileSync(join(resolve(root, override ?? 'evidence/signed-bootstrap'), 'circuit-sizes.json'), 'utf8'));
       assert.equal(result.gitCommit, null);
       assert.equal(result.gitStatus, null);
-      assert.equal(result.circuits.length, 53);
-      assert.equal(result.manifest.verifiedFiles, 213);
+      assert.equal(result.circuits.length, 62);
+      assert.equal(result.manifest.verifiedFiles, 249);
       assert.equal(result.sources['contracts/webauthn.compact'], sha(readFileSync(join(root, 'contracts/webauthn.compact'))));
     }
   } finally { rmSync(temporary, { recursive: true, force: true }); }

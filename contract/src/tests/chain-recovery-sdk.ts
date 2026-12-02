@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   ChargedState, ContractState, StateValue, ZswapChainState, ZswapInput,
@@ -124,6 +125,17 @@ async function fixture(t: TestContext) {
     (await open()).inspect(coin, { hints, nextIndex, maxIndices, eventOffset, mode });
   return { replies, observed, options, adapter, open, inspect, event, spentRow, index, input, sim, keys, entry };
 }
+
+test('SDK reads the encryption key and inbox from a flat schema-1 account', async t => {
+  const f = await fixture(t);
+  // Compact 0.33.0-rc.2, Passport 0b8a228: activate, deposit unshielded, then deposit shielded.
+  const historical = readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url));
+  f.replies.contractState = historical.toString('hex');
+  const snapshot = await f.adapter().openSnapshot({ address: hex(7) });
+  assert.deepEqual(snapshot.encKey, new Uint8Array(32).fill(5));
+  assert.equal(snapshot.inboxCount, 1n);
+  assert.deepEqual(await snapshot.readInbox(0n), new Uint8Array(192).fill(12));
+});
 
 test('SDK uses an indexed finalised snapshot, real inbox bytes, checked membership, and completed nullifier absence', async t => {
   const f = await fixture(t), snapshot = await f.open();

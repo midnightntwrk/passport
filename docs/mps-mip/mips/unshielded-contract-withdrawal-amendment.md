@@ -93,19 +93,32 @@ deposit advances neither.
 
 **Liveness.** This profile gives no finite bound in blocks or retries under sustained conflicting
 writes. A stale attempt must leave no partial payment. Before retrying, resolve the previous
-submission's settlement status, refresh the relevant state, and check the signed inputs. Once
+submission's settlement status, refresh the relevant state, and check the signed inputs.
+Before proving each attempt, the wallet checks both rounds and the payer’s mirrored
+balance for the signed color against the prepared state. If any differ, it MUST stop
+that attempt and require a fresh preparation. Once
 conflicting writes cease, a still-valid payment rebuilt against the settled state should be able
-to settle under normal inclusion conditions. #224 must measure the pinned stack's behaviour.
-Binding a callable handle would leave this shared write in place.
-[Pinned deposit circuit](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/contract/contracts/account.compact#L1056-L1062) ·
+to settle under normal inclusion conditions. On node 2.1.0-rc.4, a funded deposit at the payee
+ahead of a prepared K256 device payment made that payment `FailFallible`. Both balances,
+mirrors, rounds, and payer authorisation state stayed at their post-deposit values. Rebuilding
+against the settled state succeeded. Concurrent payer cases remain open. Binding a callable
+handle would leave this shared write in place.
+[Finalised stale-payment failure](https://github.com/midnightntwrk/passport/blob/f757626077cac3bc975740be0ba78f4494a6090e/contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
+[Wallet stale-state check](../../../contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
+[Schema-5 deposit circuit](https://github.com/midnightntwrk/passport/blob/6c55fc3bd6bb32783498b7db2f8669dc445be777/contract/contracts/account.compact#L1106-L1113) ·
 [MIP-0012 invariants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#7-invariants)
 
 **Evidence boundary.** P6 settled 100 mint-funded test tokens on node 2.1.0. The payer went from
 1,000 to 900 and the Till received 100. Inside its own `pay_unshielded` circuit, the payer
 called `sendUnshielded` and then `till.take_unshielded` through the handle fixed at
-construction. That receipt demonstrates a nested contract call. Settlement of two independently
-composed root calls remains unverified. #224 must produce a separate receipt for the §1.4
-composition and test the address, color, amount, and entry-point assumptions in §4.
+construction. That receipt demonstrates a nested contract call. The schema-5 reference wallet
+also settled two independent roots on node 2.1.0-rc.4. It placed both complete transcripts
+in the same fallible segment. In each payment the payer's actual and mirrored balances
+fell by ten raw units of the selected asset and the payee's rose by ten.
+The funded two-account run settled all twelve combinations of signing arm, device or grant
+authorisation, and asset (NIGHT or the faucet token). Each receipt records the selected
+addresses, entry points, segment, and block hash alongside the before-and-after balances.
+[Schema-5 settlement evidence](../../../contract/evidence/unshielded-contract-payments/localnet.json)
 [P6 payer](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/contracts/payer.compact) ·
 [P6 transaction and balance attestations](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/evidence/p6-unshielded-value.json)
 
@@ -153,10 +166,10 @@ grant spends, derive the 32-byte lookup key `id` as in §3. Read the issuance co
   scalar range and check key, commitment, and scalar admissibility. It verifies `sG = R + cP`
   over the recomputed challenge. The device use counter opens the active entry. It is separate
   from the signed account nonce.
-- **K256.** Follow MIP-0030 §2 for the enrolled envelope. Envelope 0 verifies ECDSA over `H(h)`.
-  Device envelope 1 verifies over `H(ASCII("midnight_signed_message:32:") || h)`. Grant spending
-  requires envelope 0. Reject other selectors. Enforce canonical key, scalar, and ECDSA
-  verification rules.
+- **K256.** Both payment circuits MUST require envelope 0 and verify ECDSA over `H(h)`
+  using the MIP-0030 §2 canonical key, scalar, and signature checks. The wallet MUST
+  refuse a different envelope before requesting a payment signature. Grant issuance
+  follows the separate device rule in §3.
 - **P256.** Use the account's enrolled, bounded WebAuthn profile. Require `webauthn.get`, UP and
   UV, the bound RP and exact origin, and the unpadded base64url of `h` as the challenge. Verify
   ES256 over `H(authenticatorData || H(exact clientDataJSON))` with the MIP-0030 key, scalar, and
@@ -172,8 +185,9 @@ proposal uses the pinned MIPs' account-address replay domain. The signing preima
 network discriminator. Wallets must select and verify the intended network before signing.
 
 **Signing vectors.** The linked JSON contains one known-answer challenge and Schnorr or ECDSA
-signatures for all six payment routes and all three device arms of `issue_grant_v3`. Both K256
-device operations cover envelopes 0 and 1. The issuance rows are alternative ways to issue the
+signatures for all six payment routes and all three device arms of `issue_grant_v3`. The K256
+device payment vector includes a valid ECDSA signature under envelope 1 as a required
+circuit refusal. The K256 issuance vector covers both enrolled envelopes. The issuance rows are alternative ways to issue the
 same pinned P256 grant. They sign with `issue_auth_nonce = 6`, giving `issued_at = 7`. The
 payer's P256 device uses `payer.example` for both withdrawal and issuance. The grantee uses
 `payee.example`. These fixture origins identify signing credentials independently of the payment
@@ -218,15 +232,19 @@ grant, subject to §1.4's settlement requirements. The response may narrow a req
 **Recipient pin.** Wire `bounds.recipient = {"kind":"contract","value":"<64 hex>"}` encodes kind
 3 and the actual contract-address bytes. Every schema-5 issuance circuit, including the legacy
 issue ABI, MUST reject `recipient_kind == 0` unless the supplied `recipient: Bytes<32>` is
-32 zero bytes. Apply this check to the supplied scope before writing the grant. Silently
-zeroing the bytes would change the scope the device signed.
+32 zero bytes. When `op_withdraw_unshielded_to_contract` is true, the authoriser MUST
+reject kinds 1 and 2 before consent, and every v3 issuance circuit MUST require kind 0
+or 3, including for mixed-operation scopes. Check the supplied scope before writing the
+grant. Silently zeroing the bytes would change the scope the device signed.
 
 At spend, kind 3 requires equality between the pin and the signed contract address. Kind 0
 admits any signed contract address within the grant's operation and spending bounds. A user or
 Zswap pin cannot admit this operation, even with equal bytes. A contract pin binds only the first receiving address. The payee can spend or forward funds after receipt. For a
 wildcard, assume the grantee can direct the entire permitted amount to itself, subject to the
 color, per-call and cumulative caps, and expiry. A recipient kind incompatible with every
-requested operation is invalid at issue. Each twin enforces its own kind at use in a mixed grant.
+requested operation is invalid at issue. In a mixed grant, a nonzero pin refuses every
+withdrawal whose recipient type differs from that pin. A wildcard permits each enabled
+withdrawal within the remaining bounds.
 
 **Immediate caller.** The withdrawal in §1.4 is a root call and has no immediate *contract*
 caller. When `op_withdraw_unshielded_to_contract` is true, every v3 issuance circuit MUST
@@ -362,6 +380,7 @@ construction.
 | Signing key selection | Reproduce every positive signature. Keep the signed digest and signature fixed and verify with the generator and the other role's key on the same arm. Both must fail. For a grant spend, also substitute the device key when deriving the grant ID or hashing the signing key and require disagreement with the published ID or challenge. |
 | Signature and replay | Reuse the signature while changing one of payer, recipient, amount (including a high byte), color, key, nonce, or operation. Cross device/grant and user/contract domains with the same address bytes. Replay after success. For grants also change ID or issuance. Reissue the same ID from a different device with the same local use counter as the original issuer. Verify that the new record takes the later account nonce and refuses an old signature even at the same grant nonce. Supply a stale device entry, wrong K256 envelope, and a P256 assertion for a different RP, origin, or challenge. All refuse. |
 | Grant scope refusal | Try missing flag, wrong kind, wrong contract pin, wrong color, bad spent opening, per-call or cumulative cap exceeded by one, widened sum beyond Uint<128>, expiry at the boundary, revoked grant, stale generation, and stale epoch. Each refuses. |
+| Contract-payment pin at issuance | Request the new permission together with a user or Zswap withdrawal and a pin of kind 1 or 2. The wallet refuses before consent. Each v3 issuing arm refuses these pins even if the other enabled operation could use them. |
 | Grant issuance bounds and envelope | Request an unshielded withdrawal grant for a K256 envelope-1 grantee. Expect `unsupported_scheme` before issuance. A directly created record for that ID still cannot spend. Check that the unshielded-only client default equals the per-call cap, a bound below it fails issuance, and a mixed grant enforces its coin bound on shielded spends. |
 | Compatibility and issuance | Run existing user withdrawals and shielded user/contract payments with their original signing vectors. Legacy grants with wildcard or contract pin refuse the new operation. Flip just the new flag in a signed issue request, replay a scope:v2 issue signature on the v3 path, and try to add the feature in the consent response. Each refuses. |
 
@@ -373,9 +392,11 @@ missing or mismatched receive and alternate-entry-point controls above. Record t
 observed result of each control. If the stack cannot settle this composition or the observed
 matching rules differ, revise §1.4 before claiming implementation conformance.
 
-#224 must determine whether the pinned stack supports a callable handle that the circuit can
-bind to the signed address to enforce the deposit entry point. Even a verified call to that
-entry point would leave the payee in control of onward spending. On-chain rejection of an otherwise value-matched
-alternate entry point is an acceptance case only for a future ABI that binds the callable
-handle. If #224 introduces that ABI, update its signing rules and report the rejection there.
-If funding or toolchain support prevents a case, identify the missing evidence by case.
+Callable handles can force a receiving entry point, as P6 demonstrates. Its payer stores the
+`Till` handle and the raw `ContractAddress` separately, with no in-circuit equality between
+them. The schema-5 wallet composes the deposit root for the signed address, but the payer circuit
+still cannot verify that a dynamically selected handle targets that address. A future ABI must
+establish this binding before requiring on-chain rejection of another value-matched receiving
+entry point. Even a verified deposit call leaves the payee in control of onward spending.
+If a future ABI introduces the binding, update its signing rules and test the rejection there.
+[P6 payer](https://github.com/midnightntwrk/passport/blob/110cdc9620641f7080156ae668a21ab41dec8bca/experiments/cross-contract-calls/contracts/payer.compact)

@@ -5,6 +5,7 @@ midnight-level-db/
 infra/.env
 deployment.json
 *.log
+*-partial.json
 signer-rs/target/
 buss-rs/target/
 evidence/p256-webauthn/run-*.jsonl
@@ -23,5 +24,6 @@ evidence/signed-bootstrap/*
 !evidence/signed-bootstrap/native-runtime-preimage.json
 !evidence/signed-bootstrap/constraints.json
 !evidence/signed-bootstrap/circuit-sizes.json
+!evidence/signed-bootstrap/circuit-sizes-schema4.json
 !evidence/signed-bootstrap/environment.json
 !evidence/signed-bootstrap/on-node-summary.json
