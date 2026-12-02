@@ -94,25 +94,38 @@ function jubjubPointError({ x, y }) {
   return point.isTorsionFree() ? null : 'outside prime-order subgroup';
 }
 
-function jubjubInputError({ pk, R, s, c }) {
+const useTags = { v1: 'mip-0033:grant:use-auth:jj[v1]', k1: 'mip-0033:grant:use-auth:k1[v1]' };
+
+function usePreimage(arm, { pk, R, grantId, immediateCaller, grind_nonce }) {
+  const parts = [proposedDomain(useTags[arm], 30), self];
+  if (arm === 'v1') parts.push(pointBytes(R));
+  parts.push(
+    pointBytes(pk), grantId, le(issuedAt, 8), deploymentTag, immediateCaller,
+    checkedOperation(operation), argsHash, le(nonce, 8),
+  );
+  if (arm === 'v1') parts.push(le(grind_nonce, 8));
+  return Buffer.concat(parts);
+}
+
+function jubjubVerificationError(inputs) {
+  const { pk, R, s } = inputs;
   if (s < 0n || s >= jubjubOrder) return 's outside scalar range';
-  if (c < 0n || c >= jubjubOrder) return 'c outside scalar range';
   for (const [role, point] of Object.entries({ pk, R })) {
     const error = jubjubPointError(point);
     if (error) return role + ': ' + error;
   }
+  const c = intLE(sha256(usePreimage('v1', inputs)));
+  if (c >= jubjubOrder) return 'derived challenge outside scalar range';
+  if (!pointBytes(ecMulGenerator(s)).equals(pointBytes(ecAdd(R, ecMul(pk, c))))) return 'invalid signature';
   return null;
-}
-
-function verifyJubjub(inputs) {
-  if (jubjubInputError(inputs)) return false;
-  const { pk, R, s, c } = inputs;
-  return pointBytes(ecMulGenerator(s)).equals(pointBytes(ecAdd(R, ecMul(pk, c))));
 }
 
 const { p: k256Field, n: k256Order } = secp256k1.Point.CURVE();
 
-function k256InputError(pk, r, s) {
+function k256VerificationError(pk, message, signature) {
+  if (signature.length !== 64) return 'invalid signature length';
+  const r = BigInt('0x' + hex(signature.subarray(0, 32)));
+  const s = BigInt('0x' + hex(signature.subarray(32)));
   if (pk.x < 0n || pk.x >= k256Field || pk.y < 0n || pk.y >= k256Field) return 'noncanonical coordinate';
   const point = secp256k1.Point.fromAffine(pk);
   if (pk.identity === true || point.is0()) return 'identity';
@@ -123,27 +136,19 @@ function k256InputError(pk, r, s) {
   }
   if (r < 1n || r >= k256Order) return 'r outside scalar range';
   if (s < 1n || s >= k256Order) return 's outside scalar range';
-  return null;
-}
-
-function verifyK256(pk, message, signature) {
-  if (signature.length !== 64) return false;
-  const r = BigInt('0x' + hex(signature.subarray(0, 32)));
-  const s = BigInt('0x' + hex(signature.subarray(32)));
-  if (k256InputError(pk, r, s)) return false;
   const jwk = {
     kty: 'EC', crv: 'secp256k1',
     x: le(pk.x, 32).reverse().toString('base64url'),
     y: le(pk.y, 32).reverse().toString('base64url'),
   };
   const key = createPublicKey({ key: jwk, format: 'jwk' });
-  return verify('sha256', message, { key, dsaEncoding: 'ieee-p1363' }, signature);
+  return verify('sha256', message, { key, dsaEncoding: 'ieee-p1363' }, signature) ? null : 'invalid signature';
 }
 
 function signVector(arm) {
   const jubjub = arm === 'v1';
   const marker = jubjub ? '' : 'k1:';
-  const tag = jubjub ? 'mip-0033:grant:use-auth:jj[v1]' : 'mip-0033:grant:use-auth:k1[v1]';
+  const tag = useTags[arm];
   const tagBytes = proposedDomain(tag, 30);
   const pk = jubjub ? ecMulGenerator(secret) : secp256k1.Point.BASE.toAffine();
   const key = pointBytes(pk);
@@ -153,25 +158,21 @@ function signVector(arm) {
 
   const nonceScalar = 2n;
   const announcement = jubjub ? ecMulGenerator(nonceScalar) : null;
-  function preimage(immediateCaller, grindNonce) {
-    const parts = [tagBytes, self];
-    if (jubjub) parts.push(pointBytes(announcement));
-    parts.push(key, grantId, le(issuedAt, 8), deploymentTag, immediateCaller, checkedOperation(operation), argsHash, le(nonce, 8));
-    if (jubjub) parts.push(le(grindNonce, 8));
-    return Buffer.concat(parts);
-  }
+  const inputs = { pk, R: announcement, grantId, immediateCaller: caller };
 
   let grindNonce = 0;
-  let bytes = preimage(caller, grindNonce);
+  let bytes = usePreimage(arm, { ...inputs, grind_nonce: grindNonce });
   let h = sha256(bytes);
   while (jubjub && intLE(h) >= jubjubOrder) {
-    bytes = preimage(caller, ++grindNonce);
+    grindNonce++;
+    bytes = usePreimage(arm, { ...inputs, grind_nonce: grindNonce });
     h = sha256(bytes);
   }
   assert.equal(bytes.length, jubjub ? 374 : 302);
 
   const otherCaller = Buffer.alloc(32, 0x67);
-  const wrongChallenge = sha256(preimage(otherCaller, grindNonce));
+  const otherInputs = { ...inputs, immediateCaller: otherCaller, grind_nonce: grindNonce };
+  const wrongChallenge = sha256(usePreimage(arm, otherInputs));
   const vector = {
     arm, tag, tag_hex: hex(tagBytes), pk_xy_le: hex(key), grant_id: hex(grantId),
     preimage: hex(bytes), challenge: hex(h),
@@ -179,8 +180,10 @@ function signVector(arm) {
   };
   if (jubjub) {
     const response = (nonceScalar + intLE(h) * secret) % jubjubOrder;
-    assert(verifyJubjub({ pk, R: announcement, s: response, c: intLE(h) }));
-    assert(!verifyJubjub({ pk, R: announcement, s: response, c: intLE(wrongChallenge) }));
+    const signedInputs = { ...inputs, grind_nonce: grindNonce, s: response };
+    assert.equal(jubjubVerificationError(signedInputs), null);
+    assert.notEqual(jubjubVerificationError({ ...otherInputs, s: response }), null);
+    assert.equal(jubjubVerificationError({ ...signedInputs, s: (response + 1n) % jubjubOrder }), 'invalid signature');
     Object.assign(vector, {
       test_nonce_scalar: Number(nonceScalar), R_xy_le: hex(pointBytes(announcement)),
       grind_nonce: grindNonce, s_le: hex(le(response, 32)),
@@ -197,12 +200,15 @@ function signVector(arm) {
     assert.equal(sigHigh.s + sigLow.s, k256Order);
     for (const form of [signature, high]) {
       assert(secp256k1.verify(form, digest, secp256k1.getPublicKey(sk), { prehash: false, lowS: false }));
-      assert(verifyK256(pk, h, form));  // OpenSSL hashes the challenge and verifies it independently.
+      assert.equal(k256VerificationError(pk, h, form), null);  // OpenSSL hashes the challenge independently.
     }
-    assert(!verifyK256(pk, wrongChallenge, signature));
+    assert.equal(k256VerificationError(pk, wrongChallenge, signature), 'invalid signature');
     const body = bytes.subarray(tagBytes.length);
     for (const wrongPrefix of [sha256(tagBytes), padAscii(tag, 64), sha256(padAscii(tag, 64))]) {
-      assert(!verifyK256(pk, sha256(wrongPrefix, body), signature));
+      const alternateChallenge = sha256(wrongPrefix, body);
+      const alternateSignature = Buffer.from(secp256k1.sign(sha256(alternateChallenge), sk, { prehash: false }));
+      assert.equal(k256VerificationError(pk, alternateChallenge, alternateSignature), null);
+      assert.equal(k256VerificationError(pk, h, alternateSignature), 'invalid signature');
     }
     Object.assign(vector, {
       scenario: 'Independent k1 issuance at device nonce 256 and use at grant nonce 2',
@@ -269,7 +275,7 @@ function verifyIssuance(grant) {
   assert.equal(issuance.challenge, hex(challenge));
   assert.equal(issuance.signed_digest, hex(sha256(challenge)));
   const signature = Buffer.concat([bytes(issuance.r_le).reverse(), bytes(issuance.s_le).reverse()]);
-  assert(verifyK256(pk, challenge, signature));
+  assert.equal(k256VerificationError(pk, challenge, signature), null);
   assert.equal(issuance.issued_at, owner.auth_nonce + 1);
   assert.equal(issuance.issued_at, fixture.issued_at);
   assert.equal(issuance.initial_grant_nonce, 0);
@@ -297,9 +303,8 @@ function k256Refusals(vector) {
   const challenge = Buffer.from(vector.challenge, 'hex');
   return cases.map(([name, field, replacement, expected_error]) => {
     const { pk, r, s } = { ...base, [field]: replacement };
-    assert.equal(k256InputError(pk, r, s), expected_error, name);
     const raw = Buffer.concat([le(r, 32).reverse(), le(s, 32).reverse()]);
-    assert.equal(verifyK256(pk, challenge, raw), false, name);
+    assert.equal(k256VerificationError(pk, challenge, raw), expected_error, name);
     if (field === 'pk') {
       return { name, field, replacement_le: hex(pointBytes(pk)), identity: pk.identity, expected_error };
     }
@@ -307,7 +312,6 @@ function k256Refusals(vector) {
   });
 }
 
-// A refusal vector replaces exactly one input of the v1 signing vector.
 // Exercise the amendment’s three-doubling relation separately from Noble’s subgroup predicate.
 function checkCofactorRootRelation({ pk, R }) {
   const inverseCofactor = Jubjub.Fn.inv(8n);
@@ -329,7 +333,20 @@ function checkCofactorRootRelation({ pk, R }) {
   }
 }
 
-// Check the admissibility predicate itself before asking the signature verifier.
+// Isolate the equation on the fixed positive transcript. By distributivity the
+// change on the right for a public-key offset T is [c]T. This control uses only
+// the published challenge; verification always hashes its own input fields.
+function checkJubjubEquationOnFixture(inputs) {
+  const c = intLE(sha256(usePreimage('v1', inputs)));
+  assert.equal(c % 2n, 0n);
+  const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
+  assert(!orderTwo.is0() && orderTwo.double().is0());
+  const lhs = Jubjub.fromAffine(ecMulGenerator(inputs.s));
+  const rhs = Jubjub.fromAffine(inputs.R).add(Jubjub.fromAffine(inputs.pk).multiply(c));
+  assert(lhs.equals(rhs));
+  assert(lhs.equals(rhs.add(orderTwo.multiply(c))), 'fixed-challenge equation with the order-two public-key offset');
+}
+
 function jubjubRefusals(vector) {
   const point = xy => {
     const raw = Buffer.from(xy, 'hex');
@@ -338,21 +355,23 @@ function jubjubRefusals(vector) {
   };
   const base = {
     pk: point(vector.pk_xy_le), R: point(vector.R_xy_le),
-    s: intLE(Buffer.from(vector.s_le, 'hex')), c: intLE(Buffer.from(vector.challenge, 'hex')),
+    s: intLE(Buffer.from(vector.s_le, 'hex')), grind_nonce: BigInt(vector.grind_nonce),
+    grantId: Buffer.from(vector.grant_id, 'hex'), immediateCaller: caller,
   };
-  assert.equal(jubjubInputError(base), null);
+  assert.equal(hex(sha256(usePreimage('v1', base))), vector.challenge);
+  assert.equal(jubjubVerificationError(base), null);
   checkCofactorRootRelation(base);
+  checkJubjubEquationOnFixture(base);
   const cases = [];
   function check(name, field, replacement, expectedError) {
-    const inputs = { ...base, [field]: replacement };
-    assert.equal(jubjubInputError(inputs), expectedError, name);
-    assert.equal(verifyJubjub(inputs), false, name);
-    const encoded = typeof replacement === 'bigint' ? le(replacement, 32) : pointBytes(replacement);
+    assert.equal(jubjubVerificationError({ ...base, [field]: replacement }), expectedError, name);
+    const width = field === 'grind_nonce' ? 8 : 32;
+    const encoded = typeof replacement === 'bigint' ? le(replacement, width) : pointBytes(replacement);
     cases.push({ name, field, replacement_le: hex(encoded), expected_error: expectedError });
   }
   check('s equals the subgroup order', 's', jubjubOrder, 's outside scalar range');
   check('s aliases the valid response modulo the subgroup order', 's', base.s + jubjubOrder, 's outside scalar range');
-  check('challenge equals the subgroup order', 'c', jubjubOrder, 'c outside scalar range');
+  check('grind nonce yields an out-of-range challenge', 'grind_nonce', 1n, 'derived challenge outside scalar range');
 
   const orderTwo = Jubjub.fromAffine({ x: 0n, y: jubjubField - 1n });
   for (const role of ['pk', 'R']) {

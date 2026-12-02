@@ -1,12 +1,19 @@
-// From the repository root, install contract/package-lock.json with npm ci --prefix contract,
-// then run this file with Node 22 and Compact 0.35.0 installed.
+// From contract/ with Node 22 and Compact compiler 0.35.0 installed:
+//   npm ci
+//   node ../docs/mps-mip/mips/grant-authentication-hashcheck/verify.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const requireFromContract = createRequire(new URL('../../../../contract/package.json', import.meta.url));
+const { ecMulGenerator } = requireFromContract('@midnight-ntwrk/compact-runtime');
+const { jubjub } = requireFromContract('@noble/curves/misc.js');
+const { p256 } = requireFromContract('@noble/curves/nist.js');
 
 const readFixture = (relative) => JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8'));
 const issuance = readFixture('../grant-authentication-issuance-vector.json');
@@ -97,6 +104,15 @@ function verify(circuits) {
     assert.equal(vector.scope_digest, scope.scope_digest);
     assert.equal(vector.owner_nonce, issuance.owner.auth_nonce);
     const isJubjub = vector.arm === 'jubjub';
+    if (isJubjub) {
+      // Use Midnight's Jubjub generator with Noble's independent point multiplication.
+      const generator = jubjub.Point.fromAffine(ecMulGenerator(1n));
+      assert.deepEqual(coordinates(vector.owner_pk_xy_le), generator.multiply(3n).toAffine(), 'Jubjub owner [3]G');
+      assert.deepEqual(coordinates(vector.R_xy_le), generator.multiply(5n).toAffine(), 'Jubjub announcement [5]G');
+    } else {
+      assert.equal(vector.arm, 'p256');
+      assert.deepEqual(coordinates(vector.owner_pk_xy_le), p256.Point.BASE.toAffine(), 'P-256 owner G');
+    }
     const tag = Buffer.from(vector.tag_ascii, 'ascii');
     assert.equal(tag.toString('hex'), vector.tag_hex);
     const ownerNonce = u64(vector.owner_nonce);
@@ -127,7 +143,6 @@ function verify(circuits) {
         id, digest, nonce, BigInt(vector.grind_nonce),
       ), vector.challenge);
     } else {
-      assert.equal(vector.arm, 'p256');
       compare('issue_p256 (hash only)', circuits.issue_p256(
         source, ecdsaPoint(vector.owner_pk_xy_le), id, digest, nonce,
       ), vector.challenge);

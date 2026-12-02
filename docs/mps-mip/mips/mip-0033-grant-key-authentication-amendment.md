@@ -78,10 +78,12 @@ padding, or hashing the separator first. The account address A is a separate fie
 | USE(k256) | `mip-0033:grant:use-auth:k1[v1]` | 30 |
 
 MIP-0033 §14 documents the existing `midnight:account:` compatibility forms. Continue to use
-the established grant-ID, origin, and device-entry recipes when deriving those values. Each new
-construction above has exactly one encoding. Implementations MUST reject signatures made under
-the padded domains in earlier local drafts. The application-specific resolver bytes in the worked
-example reproduce the existing #218 fixture.
+the established grant-ID, origin, and device-entry recipes when deriving those values. For each new
+construction above, let `tag` be its exact ASCII bytes and `pad64(tag)` those bytes right-padded
+with zeros to 64 bytes. Implementations MUST reject a signature made after replacing `tag` with
+`SHA-256(tag)`, `pad64(tag)`, or `SHA-256(pad64(tag))` anywhere in its derivation. A conformance
+test changes one prefix, keeps the other fields fixed, and recomputes the enclosing hashes before
+signing. The application-specific resolver bytes in the worked example reproduce the existing #218 fixture.
 
 The authentication-capable ACC MUST seal a 32-byte deployment context N at construction, for either
 bootstrap mode. Derive N from the configured chain ID, genesis hash, and fixed checkpoint using the exact
@@ -319,6 +321,10 @@ v1: preimage = USE(jubjub) || A || R || pk || I || u64(issued_at) || N || C || O
 h = H(preimage)
 ```
 
+For Jubjub the circuit MUST compute `h` from these fields and derive `c` from `h` in-circuit.
+It MUST NOT accept a witness-supplied challenge. The `challenge` in the published vectors is an
+expected output of the hash step.
+
 | Grantee profile | Preimage width | Verification |
 |---|---|---|
 | MIP-0033 `schnorr_jubjub` (v1) | 374 bytes | Use the MIP-0033 §6.2 ground Schnorr challenge. Decode c as the unsigned little-endian integer represented by h and require `c < r_J`, canonical prime-order nonidentity pk and R, and canonical response `s < r_J`. Verify `[s]G = R + [c]pk`. Sign with fresh secret nonce r, R = [r]G, and `s = (r + c·sk) mod r_J`, grinding the unsigned 64-bit suffix for an admissible c. |
@@ -338,11 +344,18 @@ the k1 key. Its low-S and high-S signatures cover the same challenge. The privat
 in these examples are test values.
 
 Each entry in `jubjub_refusals` and `k1_refusals` replaces one input in that profile’s positive
-vector. Decode `replacement_le` as a scalar or affine `x || y` according to `field`. For a k1 key
-also apply the `identity` flag. These cases cover scalar bounds, noncanonical coordinates, off-curve
-points, and the identity. The Jubjub checks cover both pk and R. Three doublings of a cofactor root
-recover both coordinates of each valid point and fail the same comparison on mixed-order inputs.
-The `operation_refusals` entries exercise the nonzero 32-byte operation rule.
+vector. Decode `replacement_le` as an eight-byte `grind_nonce`, a 32-byte scalar, or affine
+`x || y` according to `field`. For a k1 key also apply the `identity` flag. The runner checks
+where verification fails. Changing the Jubjub grind nonce to 1 exercises the range check on
+the *derived* challenge. Other cases exercise scalar bounds, noncanonical coordinates, off-curve
+points, and the identity. The `operation_refusals` entries exercise the nonzero 32-byte operation rule.
+
+The Jubjub subgroup checks cover both pk and R. Three doublings of a cofactor root recover both
+coordinates of each valid point and fail the same comparison on mixed-order inputs. A separate
+arithmetic check holds the positive fixture’s derived challenge fixed. For this even `c`, an
+order-two component of the public key contributes the identity to `[c]pk`, so the Schnorr
+equation still holds. The mixed-order public-key refusal exercises the subgroup check. During
+signature verification the circuit always binds both points to the hash above.
 
 The runner also checks the base MIP-0033 §10 chain-state predicate, assuming a valid sign-in message
 and signature. The predicate reads the ordinary `grants[id]` slot and its nested `scope.expires_at`.

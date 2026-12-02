@@ -71,10 +71,10 @@
       "expected_error": "s outside scalar range"
     },
     {
-      "name": "challenge equals the subgroup order",
-      "field": "c",
-      "replacement_le": "b72cf7d65e0e97d08210c8cc932068a6003b3401013b6706a9af3365eab47d0e",
-      "expected_error": "c outside scalar range"
+      "name": "grind nonce yields an out-of-range challenge",
+      "field": "grind_nonce",
+      "replacement_le": "0100000000000000",
+      "expected_error": "derived challenge outside scalar range"
     },
     {
       "name": "pk noncanonical x",

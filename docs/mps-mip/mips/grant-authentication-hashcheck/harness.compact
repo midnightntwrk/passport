@@ -1,4 +1,5 @@
-pragma language_version >= 0.17.0;
+// Compact compiler 0.35.0 implements language 0.27.0.
+pragma language_version 0.27.0;
 import CompactStandardLibrary;
 
 // Exact-width literal bytes match the MIP-0033 amendment’s domain-separation table.
