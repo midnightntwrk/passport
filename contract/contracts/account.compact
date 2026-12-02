@@ -1173,6 +1173,7 @@ export circuit withdraw_unshielded_to_contract_with_k256(
   sig:         Secp256k1EcdsaSignature,
   envelope:    Uint<8>,
 ): [] {
+  assert(envelope == 0, "K256 contract payment requires envelope 0");
   const challenge = challenge_withdraw_unshielded_to_contract_with_k256(
     kernel.self(), pk, color, amount, recipient, auth_nonce
   );
@@ -2563,8 +2564,8 @@ circuit do_issue_grant(
   const spend = op_withdraw_unshielded || op_withdraw_shielded || op_withdraw_shielded_to_contract
                 || op_withdraw_unshielded_to_contract;
   assert(recipient_kind != 0 || recipient == pad(32, ""), "noncanonical wildcard recipient");
-  assert(recipient_kind == 0 || (recipient_kind == 1 && op_withdraw_unshielded)
-         || (recipient_kind == 2 && op_withdraw_shielded)
+  assert(recipient_kind == 0 || (recipient_kind == 1 && op_withdraw_unshielded && !op_withdraw_unshielded_to_contract)
+         || (recipient_kind == 2 && op_withdraw_shielded && !op_withdraw_unshielded_to_contract)
          || (recipient_kind == 3 && (op_withdraw_shielded_to_contract || op_withdraw_unshielded_to_contract)),
          "recipient kind incompatible with scope");
   assert(!op_withdraw_unshielded_to_contract || !caller.is_some, "contract payment cannot restrict caller");
