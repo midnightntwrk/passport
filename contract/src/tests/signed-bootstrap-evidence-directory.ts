@@ -12,10 +12,12 @@ test('conformance receipts share contract-relative paths from any working direct
   const oldDefault = path.join(sandbox, 'generic-default');
   try {
     mkdirSync(path.join(contractRoot, 'src/tests'), { recursive: true });
+    mkdirSync(path.join(contractRoot, 'scripts'));
     mkdirSync(elsewhere);
     writeFileSync(path.join(contractRoot, 'package.json'), '{"type":"module"}');
     const modulePath = path.join(contractRoot, 'src/tests/evidence.ts');
     copyFileSync(new URL('./evidence.ts', import.meta.url), modulePath);
+    copyFileSync(new URL('../../scripts/git-provenance.mjs', import.meta.url), path.join(contractRoot, 'scripts/git-provenance.mjs'));
     // The copied real module resolves its own contract root; every destination
     // remains in the sandbox, even if the resolver is broken.
     process.env.EVIDENCE_DIR = oldDefault;
