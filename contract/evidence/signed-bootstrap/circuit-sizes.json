@@ -1,7 +1,8 @@
 {
-  "recordedAt": "2026-12-01T17:21:47.770Z",
-  "gitCommit": "3b0e11126a5a940feb89b88bab823dcf151f9d00",
-  "gitStatus": "M contract/README.md\n M contract/contracts/account-p256.compact\n M contract/contracts/account.compact\n M contract/package.json\n M contract/scripts/ci-reference.mjs\n M contract/scripts/measure-signed-bootstrap.mjs\n M contract/scripts/measure-signed-bootstrap.test.mjs\n M contract/signer-rs/src/grants.rs\n M contract/signer-rs/src/main.rs\n M contract/src/tests/grant-preflight.ts\n M contract/src/tests/grants-caller-offline.ts\n M contract/src/tests/grants-caller.ts\n M contract/src/tests/grants-conformance.ts\n M contract/src/tests/grants-offline.ts\n M contract/src/tests/grants-unshielded.ts\n M contract/src/tests/p256-grant-refusals.ts\n M contract/src/tests/p256-grants.ts\n M contract/src/tests/signed-bootstrap-offline.ts\n M contract/src/wallet/account.ts\n M contract/src/wallet/signer-p256.ts\n M contract/src/wallet/signer.ts\n M contract/src/wallet/wave-deploy.ts\n?? contract/src/tests/unshielded-contract-ledger.ts\n?? contract/src/tests/unshielded-contract-localnet.ts\n?? contract/src/tests/unshielded-contract-payments.ts\n?? contract/src/wallet/contract-payment-grant.ts\n?? contract/src/wallet/schema4-ledger.ts\n?? contract/src/wallet/unshielded-contract-payment.ts",
+  "recordedAt": "2026-12-02T11:57:28.384Z",
+  "gitCommit": "0cd8be326539762b9a24b68d969d713e491fdf76",
+  "gitStatus": "",
+  "compiledFromGitCommit": "92ab9dc4bba870b936c70f2150fff8643fee06d1",
   "compilerVersion": "0.35.0",
   "runtimeVersion": "0.20.0",
   "zkirVersion": "midnight-zkir 3.1.0-rc.1",
@@ -19,12 +20,12 @@
     "expectedVkCount": 62
   },
   "sources": {
-    "contracts/account.compact": "6f33e88ae126aae5f9a3d38004d2a239269690b288e05d5d1231d50bdc61014c",
+    "contracts/account.compact": "3ac143a7288776a9be94c8b07ed682773c7d0d56429f567575bcabfaf911dac9",
     "contracts/account-p256.compact": "c4353441d8887ee901d5e197648d4841d0261d90a66b44363be4b717e84e185f",
     "contracts/account-bootstrap.compact": "3dd649f3bdd8d18d856d1e9f31cdfe4f154375f4580d34a628b79d9dc9d8f3e7",
     "contracts/webauthn.compact": "16eaf754400718abb2f39c3fdd68feceb8b33304316c525da550f1ce36674315"
   },
-  "packageLockSha256": "a57a8056dfa3989a6fb237f0ff071b172f4864082173ba9c4274c09eac9bee51",
+  "packageLockSha256": "1f1189ba4a2af48044975a1cf087b6ff8a87d9586f8f47d5e45058a43e7f81b4",
   "circuits": [
     {
       "name": "activate_initial_device_with_jubjub",

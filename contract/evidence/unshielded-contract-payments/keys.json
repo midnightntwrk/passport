@@ -1,16 +1,19 @@
 {
-  "recordedAt": "2026-12-01T17:21:47.770Z",
+  "recordedAt": "2026-12-02T11:57:28.384Z",
+  "gitCommit": "0cd8be326539762b9a24b68d969d713e491fdf76",
+  "gitStatus": "",
+  "compiledFromGitCommit": "92ab9dc4bba870b936c70f2150fff8643fee06d1",
   "compilerVersion": "0.35.0",
   "runtimeVersion": "0.20.0",
   "zkirVersion": "midnight-zkir 3.1.0-rc.1",
   "nodeVersion": "v22.22.2",
   "sources": {
-    "contracts/account.compact": "6f33e88ae126aae5f9a3d38004d2a239269690b288e05d5d1231d50bdc61014c",
+    "contracts/account.compact": "3ac143a7288776a9be94c8b07ed682773c7d0d56429f567575bcabfaf911dac9",
     "contracts/account-p256.compact": "c4353441d8887ee901d5e197648d4841d0261d90a66b44363be4b717e84e185f",
     "contracts/account-bootstrap.compact": "3dd649f3bdd8d18d856d1e9f31cdfe4f154375f4580d34a628b79d9dc9d8f3e7",
     "contracts/webauthn.compact": "16eaf754400718abb2f39c3fdd68feceb8b33304316c525da550f1ce36674315"
   },
-  "packageLockSha256": "a57a8056dfa3989a6fb237f0ff071b172f4864082173ba9c4274c09eac9bee51",
+  "packageLockSha256": "1f1189ba4a2af48044975a1cf087b6ff8a87d9586f8f47d5e45058a43e7f81b4",
   "manifest": {
     "sha256": "7e85ac3ede8e34375bfd06345f6fbd57b1ffe9edf8c9bf19be6843427c0e70f4",
     "verifiedFiles": 252,
