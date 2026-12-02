@@ -53,7 +53,7 @@ export function describeContractGrantRecipient(scope: PlainScope): string {
   if (scope.recipientKind === RECIPIENT_CONTRACT_ADDRESS) {
     return `The grantee can pay contract ${bytesToHex(scope.recipient)}. That contract can forward the funds.`;
   }
-  return 'This recipient pin permits only the other matching operations in this grant.';
+  throw new Error('invalid_scope: recipient kind incompatible with scope');
 }
 
 /** Mirror the public grant checks before asking for a grantee signature. */

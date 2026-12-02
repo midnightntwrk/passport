@@ -1,9 +1,10 @@
 // Issue #224. Both legs are submitted through the public wallet payment API.
 // Capture the finalised calls and read both ledger balances and Passport mirrors.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { filter, firstValueFrom, timeout } from 'rxjs';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
+import { ContractState } from '@midnightntwrk/ledger-v9';
 import { deployAccount, deployFaucet, setupWallet, type TestContext } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
 import type { CustodyAccount } from '../wallet/account.js';
@@ -13,14 +14,17 @@ import { generateEncKeyPair } from '../wallet/inbox.js';
 import {
   JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, k256Challenges, openingOf, originHash, spendScope,
 } from '../wallet/signer.js';
-import { prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
+import { ContractPaymentStaleState, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
+import { allCircuits } from '../wallet/wave-deploy.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
-import { writeContractPaymentEvidence, serialiseError, type Verdict } from './evidence.js';
+import { contractPaymentProvenance, writeContractPaymentEvidence, serialiseError, type PaymentDeployment, type Verdict } from './evidence.js';
 import { runScenario, sleep } from './runner.js';
 
 const fund = 360n, amount = 10n;
 type Observation = { stage: string; [key: string]: unknown };
 const observations: Observation[] = [];
+const source = contractPaymentProvenance();
+let deployment: PaymentDeployment | undefined;
 function errorDetail(error: unknown) {
   const { name, message, causeChain } = serialiseError(error);
   return { name, message, causeChain };
@@ -28,7 +32,27 @@ function errorDetail(error: unknown) {
 
 const staleOnly = process.env.PASSPORT_PAYMENT_STALE_ONLY === '1';
 function capture(verdict: Verdict, stage: string, detail?: unknown) {
-  writeContractPaymentEvidence(staleOnly, verdict, stage, observations, detail);
+  writeContractPaymentEvidence(staleOnly, verdict, stage, observations, source, deployment, detail);
+}
+
+async function checkDeployedVerifiers(ctx: TestContext, payer: string, payee: string): Promise<PaymentDeployment> {
+  const block = await ctx.providers.publicDataProvider.queryBlock();
+  const states = await Promise.all([payer, payee].map(async address => {
+    const state = await ctx.providers.publicDataProvider.queryContractState(address, { type: 'blockHash', blockHash: block.hash });
+    assert.ok(state, `missing deployed account ${address} at ${block.hash}`);
+    return ContractState.deserialize(state.serialize());
+  }));
+  const verifierKeySha256: Record<string, string> = {};
+  for (const circuit of allCircuits().sort()) {
+    const expected = await ctx.providers.zkConfigProvider.getVerifierKey(circuit);
+    for (const state of states) {
+      const installed = state.operation(circuit)?.verifierKey;
+      assert.ok(installed, `missing installed verifier for ${circuit}`);
+      assert.deepEqual(Buffer.from(installed), Buffer.from(expected), `deployed verifier differs for ${circuit}`);
+    }
+    verifierKeySha256[circuit] = createHash('sha256').update(expected).digest('hex');
+  }
+  return { payer, payee, blockHash: block.hash, verifierKeySha256 };
 }
 
 async function snapshot(account: CustodyAccount, color: Uint8Array, blockHash?: string) {
@@ -50,7 +74,10 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
   const color = await faucet.unshieldedColor(domain);
   await faucet.mintUnshielded(domain, 20n, recipient);
   await sleep(15_000);
-  await payer.depositUnshielded(color, 20n);
+  const funding = await payer.depositUnshielded(color, 20n);
+  const funded = await ctx.providers.publicDataProvider.watchForTxData(funding.txId);
+  assert.equal(funded.status, SucceedEntirely);
+  const before = await Promise.all([payer, payee].map(account => snapshot(account, color, funded.blockHash)));
 
   const prepared = await prepareContractPayment(ctx.providers, payer.address, payee.addressBytes,
     color, 10n, 'withdraw_unshielded_to_contract_with_k256');
@@ -63,9 +90,11 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
   await faucet.mintUnshielded(domain, 1n, recipient);
   await sleep(15_000);
   const deposit = await payee.depositUnshielded(color, 1n);
-  const deposited = await Promise.all([payer, payee].map(account => snapshot(account, color)));
-  assert.equal(deposited[0].balance, 20n);
-  assert.equal(deposited[1].balance, 1n);
+  const received = await ctx.providers.publicDataProvider.watchForTxData(deposit.txId);
+  assert.equal(received.status, SucceedEntirely);
+  const deposited = await Promise.all([payer, payee].map(account => snapshot(account, color, received.blockHash)));
+  assert.deepEqual(deposited, [before[0], { ...before[1], balance: before[1].balance + 1n,
+    mirror: before[1].mirror + 1n, round: before[1].round + 1n }]);
 
   let refusal: unknown;
   try {
@@ -73,18 +102,16 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
   } catch (error) {
     refusal = error;
   }
-  assert.ok(refusal instanceof Error, 'payment prepared before the payee write must be refused');
-  const rejected = /^payment (\S+) ended with FailFallible$/.exec(refusal.message);
-  assert.ok(rejected, `expected a finalised stale-payment refusal: ${refusal.message}`);
-  const failed = await ctx.providers.publicDataProvider.watchForTxData(rejected[1]);
-  assert.equal(failed.status, 'FailFallible');
-  const afterRefusal = await Promise.all([payer, payee].map(account => snapshot(account, color, failed.blockHash)));
+  assert.ok(refusal instanceof ContractPaymentStaleState, 'expected a local stale-state refusal');
+  const head = await ctx.providers.publicDataProvider.queryBlock();
+  const afterRefusal = await Promise.all([payer, payee].map(account => snapshot(account, color, head.hash)));
   assert.deepEqual(afterRefusal, deposited);
   assert.equal(await payer.resolveUseCounter(device), counter);
   observations.push({ stage: 'payee deposit before prepared payment', color: bytesToHex(color),
-    deposit, before: deposited, after: afterRefusal,
-    refusal: { txId: rejected[1], txHash: failed.txHash, blockHash: failed.blockHash,
-      status: failed.status, message: refusal.message } });
+    funding: { ...funding, txHash: funded.txHash, blockHash: funded.blockHash, status: funded.status },
+    before, deposit: { ...deposit, txHash: received.txHash, blockHash: received.blockHash, status: received.status },
+    afterDeposit: deposited, refusal: { stage: 'preflight', name: refusal.name, message: refusal.message },
+    observedBlockHash: head.hash, afterRefusal });
   capture('PARTIAL', 'stale prepared payment refused');
 
   const retry = await payer.withdrawUnshieldedToContract(device, color, 10n, payee.addressBytes);
@@ -98,7 +125,7 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
     authNonce: s.authNonce + (index ? 0n : 1n),
   })));
   observations.push({ stage: 'rebuilt payment after payee deposit', ...retry,
-    txHash: receipt.txHash, status: receipt.status, before: deposited, after: settled });
+    txHash: receipt.txHash, blockHash: receipt.blockHash, status: receipt.status, before: deposited, after: settled });
 }
 
 await runScenario('unshielded-contract-localnet', async () => {
@@ -109,6 +136,7 @@ await runScenario('unshielded-contract-localnet', async () => {
     const k256 = K256Device.generate(), payeeDevice = JubjubDevice.generate();
     const a = await deployAccount(ctx, k256, generateEncKeyPair());
     const b = await deployAccount(ctx, payeeDevice, generateEncKeyPair());
+    deployment = await checkDeployedVerifiers(ctx, a.address, b.address);
     observations.push({ stage, payer: a.address, payee: b.address, payerSchema: (await a.ledgerState()).spec_version,
       payeeSchema: (await b.ledgerState()).spec_version });
     capture('PARTIAL', stage);

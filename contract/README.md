@@ -53,7 +53,10 @@ Pass the payee’s 32-byte contract address. The wallet pairs the payer’s sign
 payee’s permissionless `deposit_unshielded` in one transaction. The reference wallet requires
 schema 5 and the recognised verifier key on both sides. Before requesting approval, it
 checks that the two accounts are distinct and the payer’s mirror covers the amount
-in the selected color. The grant pins the immediate payee by
+in the selected color. K256 contract payments require envelope 0 whether the
+signer is the owner’s device or a grantee. An enrolled K256 device can issue
+the grant with envelope 0 or 1.
+The grant pins the immediate payee by
 default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
 Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
 Pass the grantee’s public credential. The wallet checks the installed spend verifier and asks
@@ -61,13 +64,17 @@ Pass the grantee’s public credential. The wallet checks the installed spend ve
 Return true only for an approved request. A wildcard must be explicitly selected with
 `recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
 For a scope that permits both user and contract withdrawals, specify `recipientKind`
-explicitly. A pin applies only to withdrawals whose recipient type matches it.
+explicitly. A contract-address pin (kind 3) permits only that contract and refuses
+withdrawals to every other address or recipient type. To admit both types in one
+contract-payment grant, select the wildcard (kind 0).
 
 The wallet returns definite node refusals such as `1010 Malformed` to the caller.
 For a temporary DUST shortfall or a confirmed DUST race, it waits ten seconds and retries
 with the original payment approval, up to three times. Before each attempt, the wallet
-rechecks the payer’s authorisation nonce, device epoch, and device entry for a device
-payment, or the current grant for a grant payment.
+checks both account rounds and the payer’s mirrored balance for the payment color
+against the approved snapshot. A change raises `ContractPaymentStaleState` before
+proving. The wallet also rechecks the device’s authorisation state or the current grant.
+An indexed payment failure raises `ContractPaymentFailed` with its `txId` and `status`.
 If submission may have succeeded but the acknowledgement or receipt is lost,
 `ContractPaymentOutcomeUnknown` carries the balanced transaction identifiers. Resolve them
 with the public data provider before requesting another signature.
@@ -75,11 +82,10 @@ with the public data provider before requesting another signature.
 Every deposit advances the payee’s shared `round`, even across different asset colors.
 Of the payments independently prepared against the same payee round, at most one can
 settle. A permissionless deposit of one raw unit plus the submitter’s transaction fee
-can advance that round first. A previously prepared payment can then incur a fee and
-finish with `FailFallible` without transferring value. Rebuild from the latest indexed
-state after confirming that outcome. Continued contention gives no guaranteed time to
-settlement. The [funded stale-payment receipt](evidence/unshielded-contract-payments/localnet-stale.json)
-demonstrates this conflict and a successful rebuild.
+can advance that round first. The wallet stops locally if it observes the change
+before proving. A change after that check can still cost a fee and produce
+`FailFallible`. Rebuild from the latest indexed state after the local refusal or
+confirmed failure. Continued contention gives no guaranteed time to settlement.
 
 Run `npm run test:unshielded-contract-offline` after compiling the runtime. With fresh keys, run
 `npm run test:unshielded-contract-keyed` for single-intent assembly and
@@ -87,7 +93,8 @@ Run `npm run test:unshielded-contract-offline` after compiling the runtime. With
 `PASSPORT_PAYMENT_STALE_ONLY=1 npm run test:unshielded-contract-localnet` to reproduce
 the stale-payment case. Successful runs write `localnet.json` and `localnet-stale.json`,
 respectively, under `evidence/unshielded-contract-payments/`. Set `EVIDENCE_DIR` to capture
-a run elsewhere. The
+a run elsewhere. Each completed run records its Git revision, source hashes, and
+the 62 verifier hashes checked on both deployed accounts at a single indexed block. The
 [localnet receipts](evidence/unshielded-contract-payments/localnet.json)
 record twelve transfers on node 2.1.0-rc.4. For each of NIGHT and the faucet token, all six
 combinations of device or grant with Jubjub, K256, or P256 settled, and the payee spent the
@@ -105,10 +112,13 @@ checks the amount, color, recipient, and segment of both actions. It covers a mi
 operation and a different deposit verifier during wallet preparation. In each case the wallet
 refuses before signing or submitting and both account snapshots stay unchanged.
 The keyed suite also confirms that an absent deposit, or one with a different amount or color,
-leaves a ledger-v9 imbalance before submission. A [funded stale-state test](evidence/unshielded-contract-payments/localnet-stale.json)
-settled an intervening payee deposit first. The prepared payment then failed with `FailFallible`
-without advancing either account's balances, mirrors, rounds, or authorisation state.
-A rebuilt payment settled once. Node-level rollback for absent or mismatched receipts and
+leaves a ledger-v9 imbalance before submission. The stale-state test settles a funded
+payee deposit before attempting a prepared payment. It checks for a local stale-state
+refusal and verifies that a freshly prepared payment settles once. An earlier run
+recorded a finalised `FailFallible` with both accounts’ payment state preserved.
+[Stale-state receipt](evidence/unshielded-contract-payments/localnet-stale.json) ·
+[Earlier finalised failure](https://github.com/midnightntwrk/passport/blob/f757626077cac3bc975740be0ba78f4494a6090e/contract/evidence/unshielded-contract-payments/localnet-stale.json).
+Node-level rollback for absent or mismatched receipts and
 settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
@@ -451,9 +461,8 @@ above. After a refusal, a caller may invoke the high-level method again. It will
 current state and head time, reassess the horizon, and sign only if still usable. The
 raw `grantContext`, `issueGrantWithAuth`, and `withdraw*WithGrantAuth` surfaces
 remain available for explicit caller-controlled authorisations and negative
-conformance tests. Their existing automatic dust retries are retained and do not perform these
-preflight checks; callers using the raw surface must account for that behaviour. Circuit predicates remain
-authoritative; no ledger schema or signature recipe changed.
+conformance tests. The raw submission methods retry recognised DUST errors.
+Callers using those methods must perform their own preflight checks.
 
 `npm run test:grant-preflight` checks all three spending twins and signing arms,
 clock skew, timing boundaries, serialisation types, no-sign refusals, slow

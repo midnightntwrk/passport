@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +13,7 @@ import {
 } from '../wallet/signer.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
-import { writeContractPaymentEvidence } from './evidence.js';
+import { contractPaymentProvenance, writeContractPaymentEvidence } from './evidence.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json',
   import.meta.url), 'utf8'));
@@ -71,6 +72,12 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
           .withdrawUnshieldedToContract(ctx, owner.pk, color, 5n, b.address), count);
       const withdraw = (amount: bigint, recipient: Uint8Array) => a.call(`withdraw_unshielded_to_contract_with_${arm}`,
         color, amount, { bytes: recipient }, ...authArgs(auth));
+      if (auth.arm === 'k256') {
+        const before = a.state.state.encode();
+        await assert.rejects(() => a.call('withdraw_unshielded_to_contract_with_k256',
+          color, 5n, { bytes: b.address }, ...authArgs({ ...auth, envelope: 1n })), /K256 contract payment requires envelope 0/);
+        assert.deepEqual(a.state.state.encode(), before);
+      }
       await assert.rejects(() => withdraw(4n, b.address), /signature|range error/);
       await assert.rejects(() => withdraw(5n, a.address), /signature|range error/);
       await withdraw(5n, b.address);
@@ -81,12 +88,22 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
       const id = grantee.grantId(a.address, origin, slot);
       const scope = spendScope({ withdrawUnshieldedToContract: true, color, recipient: b.address, cap: 20n, perCallCap: 12n,
         expiresAt: 0n, rpIdHash: delegate.policy.rp_id_hash });
-      const issueCtx = a.callContext(), digest = scopeDigest(salt, scope);
-      const issueAuth = owner.arm === 'jubjub'
-        ? owner.sign(jubjubChallenges.issueGrantV3(issueCtx, owner.pk, id, digest), count + 1n)
-        : await owner.sign((owner.arm === 'k256' ? k256Challenges : p256Challenges)
-          .issueGrantV3(issueCtx, owner.pk, id, digest), count + 1n);
-      await a.call(`issue_grant_v3_with_${arm}`, id, ...scopeArgs(scope), salt, ...authArgs(issueAuth));
+      const issueCtx = a.callContext();
+      const issue = async (terms: typeof scope) => {
+        const digest = scopeDigest(salt, terms);
+        const issueAuth = owner.arm === 'jubjub'
+          ? owner.sign(jubjubChallenges.issueGrantV3(issueCtx, owner.pk, id, digest), count + 1n)
+          : await owner.sign((owner.arm === 'k256' ? k256Challenges : p256Challenges)
+            .issueGrantV3(issueCtx, owner.pk, id, digest), count + 1n);
+        return a.call(`issue_grant_v3_with_${arm}`, id, ...scopeArgs(terms), salt, ...authArgs(issueAuth));
+      };
+      await assert.rejects(() => issue({ ...scope, recipientKind: 1n, opWithdrawUnshielded: true }),
+        /recipient kind incompatible with scope/);
+      await assert.rejects(() => issue({ ...scope, recipientKind: 2n, opWithdrawShielded: true, read: true, readPkHash: salt }),
+        /recipient kind incompatible with scope/);
+      assert.equal(a.ledger().auth_nonce, issueCtx.authNonce);
+      assert.equal(a.ledger().grants.member(id), false);
+      await issue(scope);
       const record = a.ledger().grants.lookup(id);
       assert.equal(record.issued_at, issueCtx.authNonce + 1n);
       assert.equal(record.scope.op_withdraw_unshielded_to_contract, true);
@@ -204,11 +221,16 @@ test('partial localnet runs preserve both published receipts and the original fu
   const initial = join(directory, 'localnet-initial.json');
   writeFileSync(initial, 'historical funding capture');
   const modes = [[false, 'localnet'], [true, 'localnet-stale']] as const;
+  const deployment = { payer: 'fixture payer', payee: 'fixture payee', blockHash: 'fixture block',
+    verifierKeySha256: { deposit_unshielded: 'fixture key hash' } };
+  const source = contractPaymentProvenance();
+  const expectedHash = createHash('sha256').update(readFileSync(new URL('../../contracts/account.compact', import.meta.url))).digest('hex');
   for (const [staleOnly, name] of modes) {
-    writeContractPaymentEvidence(staleOnly, 'PASS', 'fixture completed', [{ stage: name }]);
+    assert.throws(() => writeContractPaymentEvidence(staleOnly, 'PASS', 'incomplete', [], source), /deployed verifier/);
+    writeContractPaymentEvidence(staleOnly, 'PASS', 'fixture completed', [{ stage: name }], source, deployment);
   }
   for (const [staleOnly, name] of modes) {
-    writeContractPaymentEvidence(staleOnly, 'PARTIAL', 'fixture interrupted', [], { message: 'funding unavailable' });
+    writeContractPaymentEvidence(staleOnly, 'PARTIAL', 'fixture interrupted', [], source, undefined, { message: 'funding unavailable' });
     const partial = JSON.parse(readFileSync(join(directory, `${name}-${process.pid}-partial.json`), 'utf8'));
     assert.equal(partial.verdict, 'PARTIAL');
     assert.equal(partial.details.detail.message, 'funding unavailable');
@@ -217,6 +239,9 @@ test('partial localnet runs preserve both published receipts and the original fu
     const published = JSON.parse(readFileSync(join(directory, `${name}.json`), 'utf8'));
     assert.equal(published.verdict, 'PASS');
     assert.deepEqual(published.details.observations, [{ stage: name }]);
+    assert.equal(published.details.provenance.sources['contracts/account.compact'], expectedHash);
+    assert.ok('gitCommit' in published.details.provenance);
+    assert.deepEqual(published.details.provenance.deployment, deployment);
   }
   assert.equal(readFileSync(initial, 'utf8'), 'historical funding capture');
 });

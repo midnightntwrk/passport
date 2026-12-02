@@ -3,9 +3,11 @@
 // contract-custody-feasibility). compose-findings.ts renders the table in
 // FINDINGS.md from these files.
 
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitProvenance } from '../../scripts/git-provenance.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export function evidenceDirectory(fallback = path.resolve(__dirname, '..', '..', 'evidence')): string {
@@ -65,14 +67,35 @@ export function writeEvidence(e: Omit<Evidence, 'ranAt' | 'stack'>, directory = 
   console.log(`\n■ evidence → ${path.relative(process.cwd(), file)} [${e.verdict}]`);
 }
 
+export interface PaymentDeployment {
+  payer: string;
+  payee: string;
+  blockHash: string;
+  verifierKeySha256: Record<string, string>;
+}
+
+export function contractPaymentProvenance() {
+  const root = path.resolve(__dirname, '../..');
+  const sources = Object.fromEntries([
+    'contracts/account.compact', 'contracts/account-p256.compact', 'contracts/account-bootstrap.compact',
+    'contracts/webauthn.compact', 'contracts/faucet.compact', 'package-lock.json',
+    'src/wallet/account.ts', 'src/wallet/unshielded-contract-payment.ts', 'src/wallet/dust-retry.ts',
+    'src/tests/unshielded-contract-localnet.ts',
+  ].map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
+  return { ...gitProvenance(root), sources };
+}
+
 export function writeContractPaymentEvidence(staleOnly: boolean, verdict: Verdict, note: string,
-  observations: readonly { stage: string }[], detail?: unknown): void {
+  observations: readonly { stage: string }[], source: ReturnType<typeof contractPaymentProvenance>,
+  deployment?: PaymentDeployment, detail?: unknown): void {
+  if (verdict === 'PASS' && !deployment) throw new Error('completed payment evidence requires deployed verifier hashes');
   const evidenceDir = path.resolve(__dirname, '../..', process.env.EVIDENCE_DIR ?? 'evidence/unshielded-contract-payments');
+  const provenance = { ...source, deployment };
   const name = staleOnly ? 'localnet-stale' : 'localnet';
   const partial = `${name}-${process.pid}-partial.json`;
   writeEvidence({ testId: '224', name: 'unshielded-contract-localnet', verdict,
     description: 'Schema-5 device and grant contract payments with two root calls in one intent',
-    note, details: { observations, detail } }, evidenceDir, partial);
+    note, details: { provenance, observations, detail } }, evidenceDir, partial);
   if (verdict === 'PASS') {
     const final = path.resolve(evidenceDir, `${name}.json`);
     fs.renameSync(path.resolve(evidenceDir, partial), final);

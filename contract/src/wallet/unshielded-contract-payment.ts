@@ -1,14 +1,13 @@
 import { createCircuitContext, type ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { getPublicStates, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { encodeContractKeyLocation, hashVerifierKey, SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
+import { encodeContractKeyLocation, hashVerifierKey, SucceedEntirely, type TxStatus } from '@midnight-ntwrk/midnight-js-types';
 import {
   ContractState, ContractCallPrototype, Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness,
   partitionTranscripts,
 } from '@midnightntwrk/ledger-v9';
-import { Cause, Runtime } from 'effect';
-import { submitWithDustRetry } from './dust-retry.js';
-import { Contract, ledger } from './contract.js';
+import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
+import { Contract, ledger, type Ledger } from './contract.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { emptyCoinStore, makeWitnesses } from './witnesses.js';
 import { equalBytes } from './webauthn.js';
@@ -26,44 +25,29 @@ export class ContractPaymentOutcomeUnknown extends Error {
   }
 }
 
-// The pinned node client wraps an RPC refusal in two submission errors and
-// Effect.runPromise exposes the original chain on its FiberFailure cause.
-function* errorCauses(error: unknown): Generator<unknown> {
-  const seen = new Set<unknown>();
-  while (error != null && !seen.has(error)) {
-    seen.add(error);
-    yield error;
-    if (Runtime.isFiberFailure(error)) {
-      const cause = error[Runtime.FiberFailureCauseId];
-      if (!Cause.isFailType(cause)) return;
-      error = cause.error;
-    } else if (typeof error === 'object' && 'cause' in error) {
-      error = error.cause;
-    } else {
-      return;
-    }
+/** An indexed receipt reports that the payment failed. */
+export class ContractPaymentFailed extends Error {
+  constructor(readonly txId: string, readonly status: Exclude<TxStatus, typeof SucceedEntirely>) {
+    super(`payment ${txId} ended with ${status}`);
+    this.name = 'ContractPaymentFailed';
   }
 }
 
-function messageOf(error: unknown): string {
-  return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
+/** The indexed account state no longer matches the prepared payment. */
+export class ContractPaymentStaleState extends Error {
+  constructor(reason: string) {
+    super(`Contract payment state changed: ${reason}. Prepare a new payment.`);
+    this.name = 'ContractPaymentStaleState';
+  }
 }
 
-function isNodeRefusal(error: unknown): boolean {
-  for (const cause of errorCauses(error)) {
-    if (typeof cause === 'object' && cause !== null &&
-        (('code' in cause && cause.code === 1010) || ('_tag' in cause && cause._tag === 'TransactionInvalidError'))) return true;
-    if (/^Invalid Transaction\b|\b1010:\s*(?:Invalid Transaction|Malformed)\b|\bMalformed\(|\b(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized)\b/i.test(messageOf(cause))) return true;
-  }
-  return false;
-}
-
-function isDustRace(error: unknown): boolean {
-  if (error instanceof ContractPaymentOutcomeUnknown) return false;
-  for (const cause of errorCauses(error)) {
-    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(messageOf(cause))) return true;
-  }
-  return false;
+async function readPaymentStates(providers: Providers, payer: string, payee: string) {
+  const block = await providers.publicDataProvider.queryBlock();
+  if (!block) throw new Error('no indexed block available');
+  const at = { type: 'blockHash' as const, blockHash: block.hash };
+  const [sender, receiver] = await Promise.all([payer, payee].map(address =>
+    providers.publicDataProvider.queryContractState(address, at)));
+  return { blockHash: block.hash, sender, receiver };
 }
 
 export async function requirePaymentOperation(providers: Providers, address: string, circuit: string,
@@ -98,12 +82,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const paymentColor = new Uint8Array(color);
   const payee = bytesToHex(destination);
   if (equalBytes(hexToBytes(payer), destination)) throw new Error('self payment');
-  const block = await providers.publicDataProvider.queryBlock();
-  if (!block) throw new Error('no indexed block available');
-  const blockHash = block.hash;
-  const at = { type: 'blockHash' as const, blockHash };
-  const [sender, receiver] = await Promise.all([payer, payee].map(addr =>
-    providers.publicDataProvider.queryContractState(addr, at)));
+  const { blockHash, sender, receiver } = await readPaymentStates(providers, payer, payee);
   const [sendOp, receiveOp] = await Promise.all([
     requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
     requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
@@ -111,7 +90,9 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const payerLedger = ledger(sender!.data);
   const balances = payerLedger.unshielded_balances;
   if (!balances.member(paymentColor)) throw new Error('no balance for color');
-  if (balances.lookup(paymentColor) < amount) throw new Error('insufficient balance');
+  const payerBalance = balances.lookup(paymentColor);
+  const payerRound = payerLedger.round, payeeRound = ledger(receiver!.data).round;
+  if (payerBalance < amount) throw new Error('insufficient balance');
   const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
   const contract = new Contract(makeWitnesses());
   const time = Math.floor(Date.now() / 1000);
@@ -137,7 +118,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
   }
 
   let consumed = false;
-  async function submit(auth: unknown[], beforeAttempt?: () => Promise<void>) {
+  async function submit(auth: unknown[], beforeAttempt?: (payerLedger: Ledger) => Promise<void>) {
     if (consumed) throw new Error('payment preparation already used');
     consumed = true;
     const send = await root(payer, withdrawal, sender!, sendOp, [paymentColor, amount, { bytes: destination }, ...auth]);
@@ -145,7 +126,16 @@ export async function prepareContractPayment(providers: Providers, payer: string
     const intent = Intent.new(new Date(Date.now() + 3_600_000)).addCall(send).addCall(receive);
     const tx = Transaction.fromPartsRandomized(getNetworkId(), undefined, undefined, intent);
     const receipt = await submitWithDustRetry(withdrawal, async () => {
-      await beforeAttempt?.();
+      const current = await readPaymentStates(providers, payer, payee);
+      if (!current.sender || !current.receiver) throw new ContractPaymentStaleState('account unavailable');
+      const payerNow = ledger(current.sender.data);
+      await beforeAttempt?.(payerNow);
+      if (payerNow.round !== payerRound) throw new ContractPaymentStaleState('payer round changed');
+      if (ledger(current.receiver.data).round !== payeeRound) throw new ContractPaymentStaleState('payee round changed');
+      const balancesNow = payerNow.unshielded_balances;
+      if (!balancesNow.member(paymentColor) || balancesNow.lookup(paymentColor) !== payerBalance) {
+        throw new ContractPaymentStaleState('payer balance changed');
+      }
       let acknowledgedIds: string[] = [];
       try {
         return await submitTx({ ...providers, midnightProvider: {
@@ -169,8 +159,8 @@ export async function prepareContractPayment(providers: Providers, payer: string
         if (acknowledgedIds.length) throw new ContractPaymentOutcomeUnknown(acknowledgedIds, error);
         throw error;
       }
-    }, isDustRace);
-    if (receipt.status !== SucceedEntirely) throw new Error(`payment ${receipt.txId} ended with ${receipt.status}`);
+    }, error => !(error instanceof ContractPaymentOutcomeUnknown) && isDustRace(error));
+    if (receipt.status !== SucceedEntirely) throw new ContractPaymentFailed(receipt.txId, receipt.status);
     return { txId: receipt.txId };
   }
   return { payerLedger, color: paymentColor.slice(), recipient: destination.slice(), submit };

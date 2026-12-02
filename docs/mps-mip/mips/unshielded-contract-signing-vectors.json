@@ -78,6 +78,7 @@
         },
         {
           "envelope": 1,
+          "expected_circuit_result": "reject: K256 contract payment requires envelope 0",
           "verification_digest": "efa7ccf0e6ae7c4830921b0bed5a35d9045f63c50e26f508fe492c3053bc88c2",
           "signature_rs_be": "8c4192d8af4b99e8b49ed4aa4f8ef7993df9e616bf5b349654129fc4e292fdfd67c687e4ef3abba32374f5b5c3e92d439a038201265cdf7d74018e3099fbb63f"
         }

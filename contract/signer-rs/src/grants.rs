@@ -484,6 +484,13 @@ pub fn challenge_withdraw_shielded_with_grant_k256(
 // `DST || self || x || y || ...args || u64(auth_nonce)`. The whole plaintext
 // scope enters `issue_grant` through the single `scope_digest` element.
 
+fn require_issue_operation(operation: &str) -> Result<()> {
+    if !matches!(operation, "issue_grant" | "issue_grant_v3") {
+        bail!("unsupported grant issuance operation: {operation}");
+    }
+    Ok(())
+}
+
 /// `challenge_issue_grant_with_k256`: seven elements, 200 preimage bytes,
 /// argument list `[grant_id, scope_digest]`.
 pub fn challenge_issue_grant_k256(
@@ -495,6 +502,7 @@ pub fn challenge_issue_grant_k256(
     scope_digest: &[u8; 32],
     auth_nonce: u64,
 ) -> Result<[u8; 32]> {
+    require_issue_operation(operation)?;
     persistent_hash(&[
         el_bytes(32, &circuit_dst(&Arm::K256, operation)?),
         el_bytes(32, self_addr),
@@ -673,6 +681,7 @@ pub fn challenge_issue_grant_jubjub(
     auth_nonce: u64,
     grind_nonce: u64,
 ) -> Result<[u8; 32]> {
+    require_issue_operation(operation)?;
     let mut elements = lifecycle_head_jubjub(operation, self_addr, sig_r, pk)?;
     elements.push(el_bytes(32, grant_id));
     elements.push(el_bytes(32, scope_digest));
@@ -1199,8 +1208,8 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
     }
     let compatible = match scope.recipient_kind {
         0 => true,
-        1 => scope.op_withdraw_unshielded,
-        2 => scope.op_withdraw_shielded,
+        1 => scope.op_withdraw_unshielded && !scope.op_withdraw_unshielded_to_contract,
+        2 => scope.op_withdraw_shielded && !scope.op_withdraw_unshielded_to_contract,
         3 => scope.op_withdraw_shielded_to_contract || scope.op_withdraw_unshielded_to_contract,
         _ => false,
     };
@@ -2412,6 +2421,12 @@ mod tests {
                     "invalid_scope: recipient kind incompatible with scope"
                 );
             }
+            req.scope.recipient_kind = 1;
+            assert_eq!(derive_grant(&req).is_ok(), !contract_payment);
+            req.scope.recipient_kind = 2;
+            req.scope.op_withdraw_shielded = true;
+            assert_eq!(derive_grant(&req).is_ok(), !contract_payment);
+            req.scope.op_withdraw_shielded = false;
             req.scope.recipient_kind = 3;
             assert_eq!(derive_grant(&req).is_ok(), contract_payment);
         }
@@ -2420,6 +2435,34 @@ mod tests {
         assert!(
             derive_grant(&req).is_ok(),
             "legacy shielded contract withdrawal accepts kind 3"
+        );
+    }
+
+    #[test]
+    fn issue_challenges_reject_other_lifecycle_tags() {
+        let unrelated = "revoke_grant";
+        let error = "unsupported grant issuance operation: revoke_grant";
+        let (x, y) = pk_le();
+        assert_eq!(
+            challenge_issue_grant_k256(unrelated, &SELF, &x, &y, &SELF, &SALT, 0)
+                .unwrap_err()
+                .to_string(),
+            error
+        );
+        assert_eq!(
+            challenge_issue_grant_jubjub(
+                unrelated,
+                &SELF,
+                &jubjub_point(3),
+                &jubjub_point(7),
+                &SELF,
+                &SALT,
+                0,
+                0,
+            )
+            .unwrap_err()
+            .to_string(),
+            error
         );
     }
 
@@ -3836,8 +3879,22 @@ mod tests {
                                     assert_eq!(signed["grant_id"], row["grant_id"]);
                                     signed
                                 } else {
-                                    crate::sign_k256(&serde_json::from_value(request).unwrap())
-                                        .unwrap()
+                                    let req = serde_json::from_value(request).unwrap();
+                                    let result = crate::sign_k256(&req);
+                                    if envelope != 0 {
+                                        assert_eq!(
+                                            result.unwrap_err().to_string(),
+                                            "K256 contract payment requires envelope 0"
+                                        );
+                                        let digest = envelope_digest(envelope, &hex32(&row["challenge"])).unwrap();
+                                        assert_eq!(hex::encode(digest), signature["verification_digest"]);
+                                        let rs = signature["signature_rs_be"].as_str().unwrap();
+                                        let sig = Signature::from_slice(&hex::decode(rs).unwrap()).unwrap();
+                                        sk.verifying_key().verify_prehash(&digest, &sig).unwrap();
+                                        verified += 1;
+                                        continue;
+                                    }
+                                    result.unwrap()
                                 };
                                 let sig = &signed["sig"];
                                 let rs = format!(

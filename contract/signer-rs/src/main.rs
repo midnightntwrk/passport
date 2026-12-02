@@ -489,6 +489,9 @@ fn sign_jubjub(req: &SignRequest) -> Result<serde_json::Value> {
 }
 
 fn sign_k256(req: &SignRequest) -> Result<serde_json::Value> {
+    if req.circuit == CONTRACT_PAYMENT && req.envelope != 0 {
+        bail!("K256 contract payment requires envelope 0");
+    }
     let p = call_params(req)?;
     let sk = k256_signing_key_from_hex(&req.sk)?;
     let vk = sk.verifying_key();

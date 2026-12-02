@@ -597,8 +597,8 @@ export function assertIssueRules(s: PlainScope): void {
     throw new Error('invalid_scope: noncanonical wildcard recipient');
   }
   const compatiblePin = s.recipientKind === RECIPIENT_ANY ||
-    (s.recipientKind === RECIPIENT_USER_ADDRESS && s.opWithdrawUnshielded) ||
-    (s.recipientKind === RECIPIENT_ZSWAP_COIN_PUBLIC_KEY && s.opWithdrawShielded) ||
+    (s.recipientKind === RECIPIENT_USER_ADDRESS && s.opWithdrawUnshielded && !s.opWithdrawUnshieldedToContract) ||
+    (s.recipientKind === RECIPIENT_ZSWAP_COIN_PUBLIC_KEY && s.opWithdrawShielded && !s.opWithdrawUnshieldedToContract) ||
     (s.recipientKind === RECIPIENT_CONTRACT_ADDRESS && (s.opWithdrawShieldedToContract || s.opWithdrawUnshieldedToContract));
   if (!compatiblePin) throw new Error('invalid_scope: recipient kind incompatible with scope');
   if (s.opWithdrawUnshieldedToContract && s.caller !== undefined) {

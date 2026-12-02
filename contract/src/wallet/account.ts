@@ -22,8 +22,8 @@ import {
   type ContractPaymentGrantTarget,
 } from './contract-payment-grant.js';
 import { readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
-export { ContractPaymentOutcomeUnknown } from './unshielded-contract-payment.js';
-import { submitWithDustRetry } from './dust-retry.js';
+export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
+import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
@@ -722,24 +722,28 @@ export class CustodyAccount {
         await options.persist(record);
         validateRetainedApproval(record);
         const args = signedBootstrapActivationArgs(record.approval!);
-        let lastSubmissionFailure: { error: unknown } | undefined;
+        let lastSubmissionFailure: { error: unknown; observationFailed: boolean } | undefined;
+        const preserveFailure = (): never => {
+          lastSubmissionFailure!.observationFailed = true;
+          throw lastSubmissionFailure!.error;
+        };
         const submitted = await submitWithDustRetry('activate_initial_passkey', async () => {
           if (lastSubmissionFailure) {
             const original = lastSubmissionFailure.error;
-            const preserveFailure = () => { throw original; };
+            lastSubmissionFailure.observationFailed = false;
             const observeBeforeRetry = () => check(preserveFailure);
             const retryState = await observeBeforeRetry();
             if (await complete(retryState, observeBeforeRetry, preserveFailure)) return { completed: true };
             // The deployment/network must still be trusted after the retry
             // delay. An unavailable observation must never permit dispatch.
             dormant(retryState); validateRetainedApproval(record);
+            if (!isDustRace(original)) throw original;
           }
           try { return { result: await this.dispatch('activate_initial_passkey', ...args) }; }
           catch (error) {
             // Inclusion can win a race with the reply, another tab, or a
             // relayer. Inspect before attempting another proof/submission.
-            lastSubmissionFailure = { error };
-            const preserveFailure = () => { throw error; };
+            lastSubmissionFailure = { error, observationFailed: false };
             const observeAfterFailure = () => check(preserveFailure);
             // Keep definitive completion failures (wrong device/recovery)
             // distinct, but preserve retry classification if a provider
@@ -748,7 +752,11 @@ export class CustodyAccount {
             if (await complete(await observeAfterFailure(), observeAfterFailure, preserveFailure)) return { completed: true };
             throw error;
           }
-        });
+        }, error => isDustRace(error) || (
+          // A lost submission reply may require another read to confirm inclusion.
+          lastSubmissionFailure?.observationFailed === true && error === lastSubmissionFailure.error
+          && /SubmissionError/.test(String(error)) && !isNodeRefusal(error)
+        ));
         // A lost reply supplies no trustworthy transaction ID. The verified
         // state is sufficient for completion; never manufacture an ID.
         if ('completed' in submitted) return this;
@@ -1341,6 +1349,9 @@ export class CustodyAccount {
    * advance the round first, leaving this payment to incur a fee and fail.
    */
   async withdrawUnshieldedToContract(device: AnyDevice, color: Uint8Array, amount: bigint, recipient: Uint8Array): Promise<TxResult> {
+    if (device.arm === 'k256' && device.envelope !== 0n) {
+      throw new Error('unsupported_scheme: K256 contract payment requires envelope 0');
+    }
     const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
       `withdraw_unshielded_to_contract_with_${device.arm}`);
     const ctx = { contractAddress: this.addressBytes, authNonce: pay.payerLedger.auth_nonce };
@@ -1349,8 +1360,7 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
         .withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter);
-    const result = await pay.submit(authArgs(auth), async () => {
-      const current = await this.ledgerState();
+    const result = await pay.submit(authArgs(auth), async current => {
       if (current.auth_nonce !== ctx.authNonce || current.device_epoch !== epoch || !current.devices.member(entry)) {
         throw new Error('device authorisation changed before payment submission');
       }
@@ -1698,8 +1708,9 @@ export class CustodyAccount {
     before: Awaited<ReturnType<CustodyAccount['checkedGrant']>>,
     options?: GrantPreflightOptions,
     encKey?: Uint8Array,
+    snapshot?: Ledger,
   ): Promise<void> {
-    const after = await this.checkedGrant(before.context.grantId, options);
+    const after = await this.checkedGrant(before.context.grantId, options, snapshot);
     if (after.context.issuedAt !== before.context.issuedAt || after.context.grantNonce !== before.context.grantNonce
       || after.epoch !== before.epoch || after.generation !== before.generation) {
       throw new GrantPreflightError('state_changed', 'grant signing state changed; read current state before a new authorisation');
@@ -1885,7 +1896,7 @@ export class CustodyAccount {
       ? grantee.sign(jubjubGrantChallenges.withdrawUnshieldedToContract(g, grantee.pk, pay.color, amount, pay.recipient))
       : await grantee.sign((grantee.arm === 'p256' ? p256GrantChallenges : k256GrantChallenges)
         .withdrawUnshieldedToContract(g, grantee.pk, pay.color, amount, pay.recipient));
-    return pay.submit(grantAuthArgs(opening, auth), () => this.recheckGrant(checked, options));
+    return pay.submit(grantAuthArgs(opening, auth), current => this.recheckGrant(checked, options, undefined, current));
   }
 
   async withdrawShieldedWithGrant(

@@ -1,13 +1,47 @@
-function isLegacyDustRace(error: unknown): boolean {
-  const message = typeof error === 'object' && error !== null && 'message' in error
-    ? error.message ?? error
-    : error;
-  return /SubmissionError|Invalid Transaction|DustDoubleSpend|NotNormalized/.test(String(message));
+import { Cause, Runtime } from 'effect';
+
+// The pinned node client wraps an RPC refusal in two submission errors and
+// Effect.runPromise exposes the original chain on its FiberFailure cause.
+function* errorCauses(error: unknown): Generator<unknown> {
+  const seen = new Set<unknown>();
+  while (error != null && !seen.has(error)) {
+    seen.add(error);
+    yield error;
+    if (Runtime.isFiberFailure(error)) {
+      const cause = error[Runtime.FiberFailureCauseId];
+      if (!Cause.isFailType(cause)) return;
+      error = cause.error;
+    } else if (typeof error === 'object' && 'cause' in error) {
+      error = error.cause;
+    } else {
+      return;
+    }
+  }
+}
+
+function messageOf(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
+}
+
+export function isNodeRefusal(error: unknown): boolean {
+  for (const cause of errorCauses(error)) {
+    if (typeof cause === 'object' && cause !== null &&
+        (('code' in cause && cause.code === 1010) || ('_tag' in cause && cause._tag === 'TransactionInvalidError'))) return true;
+    if (/^Invalid Transaction\b|\b1010:\s*(?:Invalid Transaction|Malformed)\b|\bMalformed\(|\b(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized)\b/i.test(messageOf(cause))) return true;
+  }
+  return false;
+}
+
+export function isDustRace(error: unknown): boolean {
+  for (const cause of errorCauses(error)) {
+    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(messageOf(cause))) return true;
+  }
+  return false;
 }
 
 /** Retry after the fee wallet has had time to sync. */
 export async function submitWithDustRetry<T>(label: string, fn: () => Promise<T>,
-  shouldRetry = isLegacyDustRace,
+  shouldRetry = isDustRace,
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
