@@ -17,6 +17,14 @@
 // counters advance on every successful gated call, and an unknown counter
 // is recovered by rescanning ledger membership of candidate entries.
 
+import {
+  contractPaymentGrantId, describeContractGrantRecipient, checkContractGrantPayment, CONTRACT_PAYMENT_PERMISSION,
+  type ContractPaymentGrantTarget,
+} from './contract-payment-grant.js';
+import { readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
+export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
+import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
+import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { catchError, defer, filter, firstValueFrom, map, timeout, type Observable } from 'rxjs';
@@ -153,7 +161,7 @@ export interface DurableChangesOptions {
   }) => DurableTransactionAdapter);
 }
 
-export interface ConnectOptions {
+export interface ConnectOptions extends HistoricalLedgerReaders {
   /** Required for durable mode. Reopens existing private state without replacing it. */
   privateStateId?: string;
   durableChanges?: DurableChangesOptions;
@@ -318,30 +326,6 @@ export class DeviceCounterCursorError extends Error {
   }
 }
 
-/**
- * Submit with a dust-race retry. The wallet builds fees from its own dust
- * state, which lags the chain by a sync cycle; two transactions built in
- * quick succession can reuse a dust nullifier (DustDoubleSpend) or emit an
- * empty dust action set (NotNormalized), and the node rejects at
- * submission. A rejected submission changes no state — the signed
- * authorisation is still valid — so waiting for the wallet to catch up and
- * rebuilding is sound.
- */
-async function submitWithDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
-  const RETRIES = 3;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      const dustRace = /SubmissionError|Invalid Transaction|DustDoubleSpend|NotNormalized/.test(msg);
-      if (!dustRace || attempt >= RETRIES) throw e;
-      console.log(`  (${label}: submission rejected — dust-state race; retrying in 10s)`);
-      await new Promise((r) => setTimeout(r, 10_000));
-    }
-  }
-}
-
 function txId(r: any): string {
   const id = r?.public?.txId ?? r?.public?.transactionHash;
   if (!id) throw new Error('contract call returned without a transaction id');
@@ -390,6 +374,7 @@ export class CustodyAccount {
     private readonly handle: any,
     compiledContract?: any,
     durableChanges?: DurableChangesOptions,
+    private readonly ledgerReaders?: HistoricalLedgerReaders,
   ) {
     if (durableChanges) {
       if (!durableChanges.networkId?.trim() || !durableChanges.journalStore || !durableChanges.adapter) {
@@ -737,24 +722,28 @@ export class CustodyAccount {
         await options.persist(record);
         validateRetainedApproval(record);
         const args = signedBootstrapActivationArgs(record.approval!);
-        let lastSubmissionFailure: { error: unknown } | undefined;
+        let lastSubmissionFailure: { error: unknown; observationFailed: boolean } | undefined;
+        const preserveFailure = (): never => {
+          lastSubmissionFailure!.observationFailed = true;
+          throw lastSubmissionFailure!.error;
+        };
         const submitted = await submitWithDustRetry('activate_initial_passkey', async () => {
           if (lastSubmissionFailure) {
             const original = lastSubmissionFailure.error;
-            const preserveFailure = () => { throw original; };
+            lastSubmissionFailure.observationFailed = false;
             const observeBeforeRetry = () => check(preserveFailure);
             const retryState = await observeBeforeRetry();
             if (await complete(retryState, observeBeforeRetry, preserveFailure)) return { completed: true };
             // The deployment/network must still be trusted after the retry
             // delay. An unavailable observation must never permit dispatch.
             dormant(retryState); validateRetainedApproval(record);
+            if (!isDustRace(original)) throw original;
           }
           try { return { result: await this.dispatch('activate_initial_passkey', ...args) }; }
           catch (error) {
             // Inclusion can win a race with the reply, another tab, or a
             // relayer. Inspect before attempting another proof/submission.
-            lastSubmissionFailure = { error };
-            const preserveFailure = () => { throw error; };
+            lastSubmissionFailure = { error, observationFailed: false };
             const observeAfterFailure = () => check(preserveFailure);
             // Keep definitive completion failures (wrong device/recovery)
             // distinct, but preserve retry classification if a provider
@@ -763,7 +752,11 @@ export class CustodyAccount {
             if (await complete(await observeAfterFailure(), observeAfterFailure, preserveFailure)) return { completed: true };
             throw error;
           }
-        });
+        }, error => isDustRace(error) || (
+          // A lost submission reply may require another read to confirm inclusion.
+          lastSubmissionFailure?.observationFailed === true && error === lastSubmissionFailure.error
+          && /SubmissionError/.test(String(error)) && !isNodeRefusal(error)
+        ));
         // A lost reply supplies no trustworthy transaction ID. The verified
         // state is sufficient for completion; never manufacture an ID.
         if ('completed' in submitted) return this;
@@ -794,7 +787,9 @@ export class CustodyAccount {
         privateStateId,
         initialPrivateState: migrateCoinStore(stored ?? initialState),
       });
-      return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges);
+      const { schema3Ledger, schema4Ledger } = options;
+      return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges,
+        { schema3Ledger, schema4Ledger });
     });
   }
 
@@ -803,7 +798,7 @@ export class CustodyAccount {
   async ledgerState(): Promise<Ledger> {
     const state = await this.providers.publicDataProvider.queryContractState(this.address);
     if (!state) throw new Error(`no contract state found at ${this.address}`);
-    return ledger(state.data);
+    return readAccountLedger(state.data, this.ledgerReaders);
   }
 
   /** The signing context for the next authorised call (MIP-0013 §5.1). */
@@ -832,6 +827,10 @@ export class CustodyAccount {
     device: AnyDevice,
     options: DeviceCounterSearchOptions = {},
   ): Promise<DeviceCounterSearchResult> {
+    return this.findUseCounter(device, options);
+  }
+
+  private async findUseCounter(device: AnyDevice, options: DeviceCounterSearchOptions, snapshot?: Ledger): Promise<DeviceCounterSearchResult> {
     const maxProbes = options.maxProbes ?? COUNTER_PAGE_LIMIT;
     if (!Number.isSafeInteger(maxProbes) || maxProbes < 1 || maxProbes > COUNTER_PAGE_LIMIT) {
       throw new RangeError('maxProbes must be an integer from 1 through 4096');
@@ -839,7 +838,7 @@ export class CustodyAccount {
     if (options.cursor && options.hint) {
       throw new DeviceCounterCursorError('supply a cursor or a hint, not both');
     }
-    const l = await this.ledgerState();
+    const l = snapshot ?? await this.ledgerState();
     const epoch = l.device_epoch;
     const account = bytesToHex(this.addressBytes);
     const credential = credentialKey(device);
@@ -922,8 +921,9 @@ export class CustodyAccount {
   private async requireUseCounter(
     device: AnyDevice,
     options: DeviceCounterSearchOptions = {},
+    snapshot?: Ledger,
   ): Promise<DeviceCounterFound> {
-    const result = await this.discoverUseCounter(device, options);
+    const result = await this.findUseCounter(device, options, snapshot);
     if (result.status === 'exhausted') throw new DeviceCounterSearchExhaustedError(result);
     return result;
   }
@@ -1343,6 +1343,32 @@ export class CustodyAccount {
     return r;
   }
 
+  /**
+   * The receipt writes the payee’s shared round. At most one payment prepared
+   * against that round can settle. A funded one-unit deposit plus its fee can
+   * advance the round first, leaving this payment to incur a fee and fail.
+   */
+  async withdrawUnshieldedToContract(device: AnyDevice, color: Uint8Array, amount: bigint, recipient: Uint8Array): Promise<TxResult> {
+    if (device.arm === 'k256' && device.envelope !== 0n) {
+      throw new Error('unsupported_scheme: K256 contract payment requires envelope 0');
+    }
+    const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
+      `withdraw_unshielded_to_contract_with_${device.arm}`);
+    const ctx = { contractAddress: this.addressBytes, authNonce: pay.payerLedger.auth_nonce };
+    const { counter, epoch, entry } = await this.requireUseCounter(device, {}, pay.payerLedger);
+    const auth = device.arm === 'jubjub'
+      ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter)
+      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
+        .withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter);
+    const result = await pay.submit(authArgs(auth), async current => {
+      if (current.auth_nonce !== ctx.authNonce || current.device_epoch !== epoch || !current.devices.member(entry)) {
+        throw new Error('device authorisation changed before payment submission');
+      }
+    });
+    this.advanceCounter(device, counter, epoch);
+    return result;
+  }
+
   async withdrawShielded(
     device: AnyDevice,
     recipient: Uint8Array,
@@ -1640,6 +1666,7 @@ export class CustodyAccount {
     if (typeof version !== 'bigint' || version < 3n) {
       throw new Error('account_not_capable: scoped grants require spec_version >= 3');
     }
+    if (version > 5n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
   }
 
   /** The record under a grant id, or null when the map has no entry (a
@@ -1659,10 +1686,10 @@ export class CustodyAccount {
 
   /** Keep liveness and signing inputs on one ledger snapshot. The raw
    * grantContext remains available for deliberate conformance faults. */
-  private async checkedGrant(grantId: Uint8Array, options?: GrantPreflightOptions): Promise<{
-    context: GrantContext; encKey: Uint8Array; epoch: bigint; generation: bigint;
+  private async checkedGrant(grantId: Uint8Array, options?: GrantPreflightOptions, snapshot?: Ledger): Promise<{
+    context: GrantContext; record: GrantRecord; encKey: Uint8Array; epoch: bigint; generation: bigint;
   }> {
-    const l = await this.ledgerState();
+    const l = snapshot ?? await this.ledgerState();
     if (!l.grants.member(grantId)) throw new GrantPreflightError('missing', 'unknown grant');
     const g = l.grants.lookup(grantId);
     if (!g.active) throw new GrantPreflightError('inactive', 'grant revoked');
@@ -1671,7 +1698,7 @@ export class CustodyAccount {
     await checkGrantExpiry(g.scope.expires_at, options);
     return {
       context: { contractAddress: this.addressBytes, grantId, issuedAt: g.issued_at, grantNonce: g.nonce },
-      encKey: l.enc_key, epoch: l.device_epoch, generation: l.grant_generation,
+      record: g, encKey: l.enc_key, epoch: l.device_epoch, generation: l.grant_generation,
     };
   }
 
@@ -1681,8 +1708,9 @@ export class CustodyAccount {
     before: Awaited<ReturnType<CustodyAccount['checkedGrant']>>,
     options?: GrantPreflightOptions,
     encKey?: Uint8Array,
+    snapshot?: Ledger,
   ): Promise<void> {
-    const after = await this.checkedGrant(before.context.grantId, options);
+    const after = await this.checkedGrant(before.context.grantId, options, snapshot);
     if (after.context.issuedAt !== before.context.issuedAt || after.context.grantNonce !== before.context.grantNonce
       || after.epoch !== before.epoch || after.generation !== before.generation) {
       throw new GrantPreflightError('state_changed', 'grant signing state changed; read current state before a new authorisation');
@@ -1717,18 +1745,46 @@ export class CustodyAccount {
    * rules are checked client-side first so a refused scope never reaches a
    * device signature.
    */
-  async issueGrant(device: AnyDevice, grantId: Uint8Array, scope: PlainScope, scopeSalt: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
-    await this.requireGrantCapability();
+  async issueGrant(device: AnyDevice, target: Uint8Array | ContractPaymentGrantTarget, scope: PlainScope,
+    scopeSalt: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
     assertIssueRules(scope);
+    // Retain the exact terms and salt through capability checks, consent, and asynchronous signing.
+    scope = structuredClone(scope);
+    scopeSalt = new Uint8Array(scopeSalt);
     const digest = scopeDigest(scopeSalt, scope);
+    const issue = scope.opWithdrawUnshieldedToContract ? 'issueGrantV3' : 'issueGrant';
+    const name = `${scope.opWithdrawUnshieldedToContract ? 'issue_grant_v3' : 'issue_grant'}_with_${device.arm}`;
+    let grantId: Uint8Array;
+    if (scope.opWithdrawUnshieldedToContract) {
+      if (target instanceof Uint8Array || typeof target.confirm !== 'function') {
+        throw new Error('invalid_scope: contract payments require a grantee credential and explicit consent');
+      }
+      grantId = contractPaymentGrantId(this.addressBytes, target, scope);
+      const payer = await this.providers.publicDataProvider.queryContractState(this.address);
+      await Promise.all([name, `withdraw_unshielded_to_contract_with_grant_${target.grantee.arm}`].map(id =>
+        requirePaymentOperation(this.providers, this.address, id, 'payer', payer)));
+      if (scope.recipientKind === 3n) {
+        const payee = bytesToHex(scope.recipient);
+        await requirePaymentOperation(this.providers, payee, 'deposit_unshielded', 'recipient',
+          await this.providers.publicDataProvider.queryContractState(payee));
+      }
+      await checkGrantExpiry(scope.expiresAt, options);
+      if (await target.confirm({ permission: CONTRACT_PAYMENT_PERMISSION, payer: this.address, grantId: bytesToHex(grantId),
+        scope: structuredClone(scope), recipientDescription: describeContractGrantRecipient(scope) }) !== true) {
+        throw new Error('user_rejected: contract payment grant declined');
+      }
+    } else {
+      if (!(target instanceof Uint8Array)) throw new Error('expected grantId for legacy issuance');
+      await this.requireGrantCapability();
+      grantId = new Uint8Array(target);
+    }
     const ctx = await this.callContext();
     const { counter, epoch } = await this.requireUseCounter(device);
     await checkGrantExpiry(scope.expiresAt, options);
     const auth = device.arm === 'jubjub'
-      ? device.sign(jubjubChallenges.issueGrant(ctx, device.pk, grantId, digest), counter)
-      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).issueGrant(ctx, device.pk, grantId, digest), counter);
+      ? device.sign(jubjubChallenges[issue](ctx, device.pk, grantId, digest), counter)
+      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)[issue](ctx, device.pk, grantId, digest), counter);
     await checkGrantExpiry(scope.expiresAt, options);
-    const name = `issue_grant_with_${auth.arm}`;
     const submitted = await this.dispatch(name, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(auth));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(submitted) };
@@ -1762,8 +1818,13 @@ export class CustodyAccount {
   // ── Scoped grants: lifecycle (low level: caller supplies the Authorisation)
 
   async issueGrantWithAuth(grantId: Uint8Array, scope: PlainScope, scopeSalt: Uint8Array, a: Authorisation): Promise<TxResult> {
-    await this.requireGrantCapability();
-    const name = `issue_grant_with_${a.arm}`;
+    const name = `${scope.opWithdrawUnshieldedToContract ? 'issue_grant_v3' : 'issue_grant'}_with_${a.arm}`;
+    if (scope.opWithdrawUnshieldedToContract) {
+      await requirePaymentOperation(this.providers, this.address, name, 'payer',
+        await this.providers.publicDataProvider.queryContractState(this.address));
+    } else {
+      await this.requireGrantCapability();
+    }
     const r = await submitWithDustRetry(name, () => this.dispatch(name,
       grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(a),
     ));
@@ -1820,6 +1881,22 @@ export class CustodyAccount {
     const name = `withdraw_unshielded_with_grant_${auth.arm}`;
     const r = await this.dispatch(name, color, amount, { bytes: recipient }, ...grantAuthArgs(opening, auth));
     return { txId: txId(r) };
+  }
+
+  /** Pay through a grant with the same payee-round contention as {@link withdrawUnshieldedToContract}. */
+  async withdrawUnshieldedToContractWithGrant(grantee: AnyGrantee, opening: GrantOpening, color: Uint8Array,
+    amount: bigint, recipient: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
+    opening = structuredClone(opening);
+    const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
+      `withdraw_unshielded_to_contract_with_grant_${grantee.arm}`);
+    const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), options, pay.payerLedger);
+    checkContractGrantPayment(checked.record, opening, grantee, pay.color, amount, pay.recipient);
+    const g = checked.context;
+    const auth = grantee.arm === 'jubjub'
+      ? grantee.sign(jubjubGrantChallenges.withdrawUnshieldedToContract(g, grantee.pk, pay.color, amount, pay.recipient))
+      : await grantee.sign((grantee.arm === 'p256' ? p256GrantChallenges : k256GrantChallenges)
+        .withdrawUnshieldedToContract(g, grantee.pk, pay.color, amount, pay.recipient));
+    return pay.submit(grantAuthArgs(opening, auth), current => this.recheckGrant(checked, options, undefined, current));
   }
 
   async withdrawShieldedWithGrant(

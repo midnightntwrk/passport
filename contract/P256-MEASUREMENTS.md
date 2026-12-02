@@ -24,7 +24,7 @@ Measured 2026-10-01T11:09:03.133Z. Compact 0.35.0, midnight-zkir 3.1.0-rc.1; run
 
 ## Recorded account inventory
 
-This capture contains 52 account circuits compiled on the recorded stack. It describes the captured revision; see [signed-bootstrap evidence](evidence/signed-bootstrap/README.md) for the schema-4 roster and its measurements. Sizes below are exact uncompressed bytes. A dash in other reports must not be interpreted as a measured proving time: only the comparison above has repeated timings.
+This run measured 52 account circuits. Later measurements cover [53 circuits in schema 4](evidence/signed-bootstrap/circuit-sizes-schema4.json) and [62 circuits in schema 5](evidence/signed-bootstrap/circuit-sizes.json). Sizes below are exact uncompressed bytes from the original run. The comparison above contains its repeated proving times.
 
 | Circuit | k | Rows | Prover bytes | Verifier bytes |
 |---|---:|---:|---:|---:|

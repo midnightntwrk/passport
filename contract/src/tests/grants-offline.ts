@@ -1,4 +1,4 @@
-// Off-node execution of the scoped-grants seam (`spec_version = 4`) through
+// Off-node execution of the scoped-grants seam (`spec_version = 5`) through
 // the compact-runtime local simulator: no node, no docker, no proof, no
 // zswap. Block time is the simulator's `time` parameter, which is what
 // makes the `expires_at` items expressible here at all.
@@ -397,7 +397,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 4n, `${tag} spec_version is 4`);
+  ok(L().spec_version === 5n, `${tag} spec_version is 5`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();
@@ -483,7 +483,8 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
     `${tag} read-only grant with object fields`,
     () =>
       acc.issue(
-        { ...scope, opWithdrawUnshielded: false, read: true, readPkHash: rnd(32), cap: 0n, perCallCap: 0n },
+        { ...scope, opWithdrawUnshielded: false, read: true, readPkHash: rnd(32), cap: 0n, perCallCap: 0n,
+          recipientKind: 0n, recipient: new Uint8Array(32) },
         gid,
         scopeSalt,
       ),
@@ -615,7 +616,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
         cap: 450n,
         perCallCap: 300n,
         maxCoinValue: 300n,
-        recipientKind: RECIPIENT_USER_ADDRESS,
+        recipientKind: RECIPIENT_ZSWAP_COIN_PUBLIC_KEY,
         recipient,
         readPkHash: rnd(32),
       });

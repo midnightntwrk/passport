@@ -51,6 +51,9 @@
     "test:chain-recovery": "node --import tsx --test src/tests/chain-recovery.ts src/tests/chain-recovery-account.ts src/tests/chain-recovery-ledger.ts src/tests/chain-recovery-sdk.ts",
     "test:recovery-bootstrap": "node --import tsx --test src/tests/recovery-bootstrap.ts",
     "test:recovery": "tsx src/tests/recovery-conformance.ts",
+    "test:unshielded-contract-localnet": "node --import tsx src/tests/unshielded-contract-localnet.ts",
+    "test:unshielded-contract-keyed": "node --import tsx --test src/tests/unshielded-contract-ledger.ts",
+    "test:unshielded-contract-offline": "node --import tsx --test src/tests/unshielded-contract-payments.ts",
     "test:grants-offline": "tsx src/tests/grants-offline.ts",
     "test:grants-caller-offline": "tsx src/tests/grants-caller-offline.ts",
     "test:grants-caller": "tsx src/tests/grants-caller.ts",
@@ -110,6 +113,7 @@
     "@midnightntwrk/wallet-sdk-unshielded-wallet": "4.0.0-rc.0",
     "@noble/curves": "2.2.0",
     "@noble/hashes": "2.2.0",
+    "effect": "3.22.2",
     "rxjs": "^7.8.2",
     "ws": "^8.19.0"
   }

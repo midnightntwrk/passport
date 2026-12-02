@@ -177,6 +177,20 @@ test('retry preflight recognises inclusion after the first reconciliation read f
   assert.deepEqual(delays, [10_000]); assert.equal(r.record.retired, true); assert.ok(r.session.device);
 });
 
+test('a lost reply followed by a dormant observation never resubmits the activation', async t => {
+  const f = await fixture(), delays = immediateDustRetries(t);
+  const lost = new Error('SubmissionError: reply lost');
+  const r = f.resume(undefined, undefined, undefined, async () => { throw lost; });
+  let reads = 0;
+  r.account.ledgerState = async () => {
+    if (++reads === 2) throw new Error('indexer temporarily unavailable');
+    return f.sim.ledger();
+  };
+  await assert.rejects(() => r.session.activate(), error => error === lost);
+  assert.equal(r.seen.submitted, 1);
+  assert.deepEqual(delays, [10_000]);
+});
+
 for (const unavailable of ['source error', 'source throw', 'empty stream', 'timeout'] as const) {
   test(`retry completes from history after a transient ${unavailable}`, async t => {
     const f = await fixture(), delays = immediateDustRetries(t);

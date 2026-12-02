@@ -56,8 +56,8 @@ for (const name of readdirSync(resolve(managed, 'zkir')).filter(f => f.endsWith(
   circuits.push({ name, k: Number(match[1]), rows: Number(match[2]), assets });
   console.log(`${name}: k=${match[1]}, rows=${match[2]}`);
 }
-if (circuits.length !== 53 || !circuits.some(c => c.name === 'activate_initial_passkey'))
-  throw new Error('Unexpected schema-4 operation roster');
+if (circuits.length !== 62 || !circuits.some(c => c.name === 'activate_initial_passkey'))
+  throw new Error('Unexpected schema-5 operation roster');
 const sources = {};
 for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'webauthn.compact'])
   sources[`contracts/${name}`] = await sha(resolve(root, 'contracts', name));
@@ -73,4 +73,4 @@ const report = {
 };
 mkdirSync(out, { recursive: true });
 writeFileSync(resolve(out, 'circuit-sizes.json'), JSON.stringify(report, null, 2) + '\n');
-console.log(`PASS keyed schema-4 inventory: ${circuits.length} circuits, ${manifestFiles} manifest entries`);
+console.log(`PASS keyed schema-5 inventory: ${circuits.length} circuits, ${manifestFiles} manifest entries`);

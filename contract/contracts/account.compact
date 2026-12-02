@@ -254,6 +254,7 @@ export struct GrantScope {
   op_withdraw_unshielded:           Boolean;
   op_withdraw_shielded:             Boolean;
   op_withdraw_shielded_to_contract: Boolean;
+  op_withdraw_unshielded_to_contract: Boolean;
   read:                             Boolean;
   object_commit:                    Bytes<32>;
   per_call_cap:                     Uint<128>;
@@ -367,7 +368,7 @@ constructor(
   round        = 0 as Uint<64>;
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
-  spec_version = 4 as Uint<32>;
+  spec_version = 5 as Uint<32>;
   boot         = disclose(initial_device_boot);
   booted       = false;
   bootstrap_mode = disclose(initial_bootstrap_mode);
@@ -602,6 +603,24 @@ export pure circuit challenge_withdraw_unshielded_with_jubjub(
   );
 }
 
+export pure circuit challenge_withdraw_unshielded_to_contract_with_jubjub(
+  self_addr:   ContractAddress,
+  sig_r:       JubjubPoint,
+  pk:          JubjubPoint,
+  color:       Bytes<32>,
+  amount:      Uint<128>,
+  recipient:   ContractAddress,
+  nonce_value: Uint<64>,
+  grind_nonce: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:v1:withdraw_unshielded_to_contract")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<128>, ContractAddress, Uint<64>, Uint<64>]>(
+    [dst, self_addr, sig_r, pk, color, amount, recipient, nonce_value, grind_nonce]
+  );
+}
+
 // The two witness-consuming circuits bind the held_coin return value into
 // the challenge (AUTH-10): the approver signs over the exact qualified
 // coin the spend will consume, so a proving environment cannot substitute
@@ -733,6 +752,24 @@ export pure circuit challenge_withdraw_unshielded_with_k256(
     [pad(64, "midnight:account:auth:k1:v1:withdraw_unshielded")]
   );
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<128>, UserAddress, Uint<64>]>(
+    [dst, self_addr,
+     secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
+     color, amount, recipient, nonce_value]
+  );
+}
+
+export pure circuit challenge_withdraw_unshielded_to_contract_with_k256(
+  self_addr:   ContractAddress,
+  pk:          Secp256k1Point,
+  color:       Bytes<32>,
+  amount:      Uint<128>,
+  recipient:   ContractAddress,
+  nonce_value: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:k1:v1:withdraw_unshielded_to_contract")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<128>, ContractAddress, Uint<64>]>(
     [dst, self_addr,
      secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
      color, amount, recipient, nonce_value]
@@ -965,6 +1002,19 @@ circuit do_withdraw_unshielded(
   sendUnshielded(c, a, right<ContractAddress, UserAddress>(disclose(recipient)));
 }
 
+circuit do_withdraw_unshielded_to_contract(
+  color:     Bytes<32>,
+  amount:    Uint<128>,
+  recipient: ContractAddress,
+): [] {
+  const c = disclose(color);
+  const a = disclose(amount);
+  assert(a > 0, "payment amount must be positive");
+  assert(recipient != kernel.self(), "self payment");
+  debit_unshielded(c, a);
+  sendUnshielded(c, a, left<ContractAddress, UserAddress>(disclose(recipient)));
+}
+
 // MIP-0012 §6.2: inbox append without a coin claim (change-coin backfill).
 circuit do_append_inbox(entry: Bytes<192>): [] {
   inbox.insert(inbox_count, disclose(entry));
@@ -1056,6 +1106,7 @@ circuit do_remove_device(entry: Bytes<32>, caller_entry: Bytes<32>): [] {
 export circuit deposit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
   const c = disclose(color);
   const a = disclose(amount);
+  assert(a > 0, "deposit amount must be positive");
   receiveUnshielded(c, a);
   credit_unshielded(c, a);
   bump_round();
@@ -1080,6 +1131,23 @@ export circuit withdraw_unshielded_with_jubjub(
   do_withdraw_unshielded(color, amount, recipient);
 }
 
+export circuit withdraw_unshielded_to_contract_with_jubjub(
+  color:       Bytes<32>,
+  amount:      Uint<128>,
+  recipient:   ContractAddress,
+  pk:          JubjubPoint,
+  use_counter: Uint<64>,
+  sig_r:       JubjubPoint,
+  sig_s:       Field,
+  grind_nonce: Uint<64>,
+): [] {
+  const challenge = challenge_withdraw_unshielded_to_contract_with_jubjub(
+    kernel.self(), sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce
+  );
+  require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
+  do_withdraw_unshielded_to_contract(color, amount, recipient);
+}
+
 export circuit withdraw_unshielded_with_k256(
   color:       Bytes<32>,
   amount:      Uint<128>,
@@ -1094,6 +1162,23 @@ export circuit withdraw_unshielded_with_k256(
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
   do_withdraw_unshielded(color, amount, recipient);
+}
+
+export circuit withdraw_unshielded_to_contract_with_k256(
+  color:       Bytes<32>,
+  amount:      Uint<128>,
+  recipient:   ContractAddress,
+  pk:          Secp256k1Point,
+  use_counter: Uint<64>,
+  sig:         Secp256k1EcdsaSignature,
+  envelope:    Uint<8>,
+): [] {
+  assert(envelope == 0, "K256 contract payment requires envelope 0");
+  const challenge = challenge_withdraw_unshielded_to_contract_with_k256(
+    kernel.self(), pk, color, amount, recipient, auth_nonce
+  );
+  require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
+  do_withdraw_unshielded_to_contract(color, amount, recipient);
 }
 
 // ── Shielded custody, stateless (MIP-0012 §6) ───────────────────────────────
@@ -1557,6 +1642,35 @@ export pure circuit derive_grant_scope_digest(
   );
 }
 
+export pure circuit derive_grant_scope_digest_v3(
+  scope_salt:                       Bytes<32>,
+  op_withdraw_unshielded:           Boolean,
+  op_withdraw_shielded:             Boolean,
+  op_withdraw_shielded_to_contract: Boolean,
+  op_withdraw_unshielded_to_contract: Boolean,
+  read:                             Boolean,
+  color:                            Bytes<32>,
+  recipient_kind:                   Uint<8>,
+  recipient:                        Bytes<32>,
+  max_coin_value:                   Uint<128>,
+  per_call_cap:                     Uint<128>,
+  cap:                              Uint<128>,
+  expires_at:                       Uint<64>,
+  rp_id_hash:                       Bytes<32>,
+  read_pk_hash:                     Bytes<32>,
+  window_len:                       Uint<64>,
+  window_cap:                       Uint<128>,
+  caller:                           Maybe<ContractAddress>,
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Boolean, Boolean, Boolean, Boolean, Boolean, Bytes<32>, Uint<8>, Bytes<32>, Uint<128>, Uint<128>, Uint<128>, Uint<64>, Bytes<32>, Bytes<32>, Uint<64>, Uint<128>, Bytes<32>]>(
+    [pad(32, "midnight:account:grant:scope:v3"), scope_salt,
+     op_withdraw_unshielded, op_withdraw_shielded, op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read,
+     color, recipient_kind, recipient, max_coin_value,
+     per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap,
+     derive_grant_caller_commit(scope_salt, caller)]
+  );
+}
+
 // ── Grant challenge constructions, grantee arm k256 (MIP section 6.3) ───────
 //
 // Preimage:
@@ -1583,6 +1697,26 @@ export pure circuit challenge_withdraw_unshielded_with_grant_k256(
     [pad(64, "midnight:account:grant:auth:k1:v1:withdraw_unshielded")]
   );
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, UserAddress, Uint<64>]>(
+    [dst, self_addr,
+     secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
+     grant_id, issued_at, color, amount, recipient, nonce_value]
+  );
+}
+
+export pure circuit challenge_withdraw_unshielded_to_contract_with_grant_k256(
+  self_addr:   ContractAddress,
+  pk:          Secp256k1Point,
+  grant_id:    Bytes<32>,
+  issued_at:   Uint<64>,
+  color:       Bytes<32>,
+  amount:      Uint<128>,
+  recipient:   ContractAddress,
+  nonce_value: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:grant:auth:k1:v1:withdraw_unshielded_ct")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, ContractAddress, Uint<64>]>(
     [dst, self_addr,
      secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
      grant_id, issued_at, color, amount, recipient, nonce_value]
@@ -1673,6 +1807,26 @@ export pure circuit challenge_withdraw_unshielded_with_grant_jubjub(
   );
 }
 
+export pure circuit challenge_withdraw_unshielded_to_contract_with_grant_jubjub(
+  self_addr:   ContractAddress,
+  sig_r:       JubjubPoint,
+  pk:          JubjubPoint,
+  grant_id:    Bytes<32>,
+  issued_at:   Uint<64>,
+  color:       Bytes<32>,
+  amount:      Uint<128>,
+  recipient:   ContractAddress,
+  nonce_value: Uint<64>,
+  grind_nonce: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:grant:auth:v1:withdraw_unshielded_ct")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, ContractAddress, Uint<64>, Uint<64>]>(
+    [dst, self_addr, sig_r, pk, grant_id, issued_at, color, amount, recipient, nonce_value, grind_nonce]
+  );
+}
+
 // The shielded twins bind the held_coin return value (AUTH-10) and the
 // change entry the grantee pre-encrypted, with the enc_key it encrypted to:
 // fourteen members, the qualified coin one of them.
@@ -1748,6 +1902,23 @@ export pure circuit challenge_issue_grant_with_k256(
   );
 }
 
+export pure circuit challenge_issue_grant_v3_with_k256(
+  self_addr:    ContractAddress,
+  pk:           Secp256k1Point,
+  grant_id:     Bytes<32>,
+  scope_digest: Bytes<32>,
+  nonce_value:  Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:k1:v1:issue_grant_v3")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst, self_addr,
+     secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
+     grant_id, scope_digest, nonce_value]
+  );
+}
+
 export pure circuit challenge_revoke_grant_with_k256(
   self_addr:   ContractAddress,
   pk:          Secp256k1Point,
@@ -1797,6 +1968,23 @@ export pure circuit challenge_issue_grant_with_jubjub(
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
     [pad(64, "midnight:account:auth:v1:issue_grant")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst, self_addr, sig_r, pk, grant_id, scope_digest, nonce_value, grind_nonce]
+  );
+}
+
+export pure circuit challenge_issue_grant_v3_with_jubjub(
+  self_addr:    ContractAddress,
+  sig_r:        JubjubPoint,
+  pk:           JubjubPoint,
+  grant_id:     Bytes<32>,
+  scope_digest: Bytes<32>,
+  nonce_value:  Uint<64>,
+  grind_nonce:  Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:v1:issue_grant_v3")]
   );
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>]>(
     [dst, self_addr, sig_r, pk, grant_id, scope_digest, nonce_value, grind_nonce]
@@ -2081,6 +2269,35 @@ export circuit withdraw_unshielded_with_grant_k256(
   do_withdraw_unshielded(color, amount, recipient);
 }
 
+export circuit withdraw_unshielded_to_contract_with_grant_k256(
+  color:            Bytes<32>,
+  amount:           Uint<128>,
+  recipient:        ContractAddress,
+  pk:               Secp256k1Point,
+  envelope:         Uint<8>,
+  origin_hash:      Bytes<32>,
+  slot:             Uint<8>,
+  scope_salt:       Bytes<32>,
+  recipient_kind:   Uint<8>,
+  pinned_recipient: Bytes<32>,
+  max_coin_value:   Uint<128>,
+  spent_prev:       Uint<128>,
+  sig:              Secp256k1EcdsaSignature,
+): [] {
+  const [id, g] = authenticate_grant_with_k256(pk, envelope, origin_hash, slot);
+  assert(g.scope.caller_commit == pad(32, ""), "contract payment requires an unrestricted caller");
+  const new_spent = check_spend_scope(
+    g, g.scope.op_withdraw_unshielded_to_contract, scope_salt, color,
+    recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev,
+    3 as Uint<8>, recipient.bytes
+  );
+  const challenge = challenge_withdraw_unshielded_to_contract_with_grant_k256(
+    kernel.self(), pk, id, g.issued_at, color, amount, recipient, g.nonce
+  );
+  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  do_withdraw_unshielded_to_contract(color, amount, recipient);
+}
+
 // The witness is invoked first so its returned value enters the challenge
 // (AUTH-10) and the scope predicates test the coin actually consumed. After
 // the custody chip, the change entry the grantee pre-encrypted is appended
@@ -2200,6 +2417,36 @@ export circuit withdraw_unshielded_with_grant_jubjub(
   do_withdraw_unshielded(color, amount, recipient);
 }
 
+export circuit withdraw_unshielded_to_contract_with_grant_jubjub(
+  color:            Bytes<32>,
+  amount:           Uint<128>,
+  recipient:        ContractAddress,
+  pk:               JubjubPoint,
+  origin_hash:      Bytes<32>,
+  slot:             Uint<8>,
+  scope_salt:       Bytes<32>,
+  recipient_kind:   Uint<8>,
+  pinned_recipient: Bytes<32>,
+  max_coin_value:   Uint<128>,
+  spent_prev:       Uint<128>,
+  sig_r:            JubjubPoint,
+  sig_s:            Field,
+  grind_nonce:      Uint<64>,
+): [] {
+  const [id, g] = authenticate_grant_with_jubjub(pk, origin_hash, slot);
+  assert(g.scope.caller_commit == pad(32, ""), "contract payment requires an unrestricted caller");
+  const new_spent = check_spend_scope(
+    g, g.scope.op_withdraw_unshielded_to_contract, scope_salt, color,
+    recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev,
+    3 as Uint<8>, recipient.bytes
+  );
+  const challenge = challenge_withdraw_unshielded_to_contract_with_grant_jubjub(
+    kernel.self(), sig_r, pk, id, g.issued_at, color, amount, recipient, g.nonce, grind_nonce
+  );
+  settle_grant_with_jubjub(id, g, pk, challenge, sig_r, sig_s, scope_salt, new_spent);
+  do_withdraw_unshielded_to_contract(color, amount, recipient);
+}
+
 export circuit withdraw_shielded_with_grant_jubjub(
   recipient:        ZswapCoinPublicKey,
   color:            Bytes<32>,
@@ -2288,6 +2535,7 @@ circuit do_issue_grant(
   op_withdraw_unshielded:           Boolean,
   op_withdraw_shielded:             Boolean,
   op_withdraw_shielded_to_contract: Boolean,
+  op_withdraw_unshielded_to_contract: Boolean,
   read:                             Boolean,
   color:                            Bytes<32>,
   recipient_kind:                   Uint<8>,
@@ -2312,8 +2560,15 @@ circuit do_issue_grant(
     assert(!old.active || old.epoch != device_epoch || old.gen != grant_generation,
            "grant already active");
   }
-  // Issue rules of MIP section 5.1, in order.
-  const spend = op_withdraw_unshielded || op_withdraw_shielded || op_withdraw_shielded_to_contract;
+  // Check schema-5 recipient and caller restrictions before the MIP section 5.1 scope rules.
+  const spend = op_withdraw_unshielded || op_withdraw_shielded || op_withdraw_shielded_to_contract
+                || op_withdraw_unshielded_to_contract;
+  assert(recipient_kind != 0 || recipient == pad(32, ""), "noncanonical wildcard recipient");
+  assert(recipient_kind == 0 || (recipient_kind == 1 && op_withdraw_unshielded && !op_withdraw_unshielded_to_contract)
+         || (recipient_kind == 2 && op_withdraw_shielded && !op_withdraw_unshielded_to_contract)
+         || (recipient_kind == 3 && (op_withdraw_shielded_to_contract || op_withdraw_unshielded_to_contract)),
+         "recipient kind incompatible with scope");
+  assert(!op_withdraw_unshielded_to_contract || !caller.is_some, "contract payment cannot restrict caller");
   assert(spend || read, "empty scope");
   assert(spend || !caller.is_some, "read-only grant cannot restrict caller");
   assert(!(op_withdraw_shielded || op_withdraw_shielded_to_contract) || read,
@@ -2344,6 +2599,7 @@ circuit do_issue_grant(
       op_withdraw_unshielded:           disclose(op_withdraw_unshielded),
       op_withdraw_shielded:             disclose(op_withdraw_shielded),
       op_withdraw_shielded_to_contract: disclose(op_withdraw_shielded_to_contract),
+      op_withdraw_unshielded_to_contract: disclose(op_withdraw_unshielded_to_contract),
       read:                             disclose(read),
       object_commit: disclose(derive_grant_object_commit(
         scope_salt, color, recipient_kind, recipient, max_coin_value
@@ -2423,7 +2679,50 @@ export circuit issue_grant_with_k256(
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
   do_issue_grant(
     grant_id, op_withdraw_unshielded, op_withdraw_shielded,
-    op_withdraw_shielded_to_contract, read, color, recipient_kind, recipient,
+    op_withdraw_shielded_to_contract, false, read, color, recipient_kind, recipient,
+    max_coin_value, per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash,
+    window_len, window_cap, caller, scope_salt
+  );
+}
+
+export circuit issue_grant_v3_with_k256(
+  grant_id:                         Bytes<32>,
+  op_withdraw_unshielded:           Boolean,
+  op_withdraw_shielded:             Boolean,
+  op_withdraw_shielded_to_contract: Boolean,
+  op_withdraw_unshielded_to_contract: Boolean,
+  read:                             Boolean,
+  color:                            Bytes<32>,
+  recipient_kind:                   Uint<8>,
+  recipient:                        Bytes<32>,
+  max_coin_value:                   Uint<128>,
+  per_call_cap:                     Uint<128>,
+  cap:                              Uint<128>,
+  expires_at:                       Uint<64>,
+  rp_id_hash:                       Bytes<32>,
+  read_pk_hash:                     Bytes<32>,
+  window_len:                       Uint<64>,
+  window_cap:                       Uint<128>,
+  caller:                           Maybe<ContractAddress>,
+  scope_salt:                       Bytes<32>,
+  pk:                               Secp256k1Point,
+  use_counter:                      Uint<64>,
+  sig:                              Secp256k1EcdsaSignature,
+  envelope:                         Uint<8>,
+): [] {
+  const scope_digest = derive_grant_scope_digest_v3(
+    scope_salt, op_withdraw_unshielded, op_withdraw_shielded,
+    op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient,
+    max_coin_value, per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash,
+    window_len, window_cap, caller
+  );
+  const challenge = challenge_issue_grant_v3_with_k256(
+    kernel.self(), pk, grant_id, scope_digest, auth_nonce
+  );
+  require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
+  do_issue_grant(
+    grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+    op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient,
     max_coin_value, per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash,
     window_len, window_cap, caller, scope_salt
   );
@@ -2498,7 +2797,51 @@ export circuit issue_grant_with_jubjub(
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
   do_issue_grant(
     grant_id, op_withdraw_unshielded, op_withdraw_shielded,
-    op_withdraw_shielded_to_contract, read, color, recipient_kind, recipient,
+    op_withdraw_shielded_to_contract, false, read, color, recipient_kind, recipient,
+    max_coin_value, per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash,
+    window_len, window_cap, caller, scope_salt
+  );
+}
+
+export circuit issue_grant_v3_with_jubjub(
+  grant_id:                         Bytes<32>,
+  op_withdraw_unshielded:           Boolean,
+  op_withdraw_shielded:             Boolean,
+  op_withdraw_shielded_to_contract: Boolean,
+  op_withdraw_unshielded_to_contract: Boolean,
+  read:                             Boolean,
+  color:                            Bytes<32>,
+  recipient_kind:                   Uint<8>,
+  recipient:                        Bytes<32>,
+  max_coin_value:                   Uint<128>,
+  per_call_cap:                     Uint<128>,
+  cap:                              Uint<128>,
+  expires_at:                       Uint<64>,
+  rp_id_hash:                       Bytes<32>,
+  read_pk_hash:                     Bytes<32>,
+  window_len:                       Uint<64>,
+  window_cap:                       Uint<128>,
+  caller:                           Maybe<ContractAddress>,
+  scope_salt:                       Bytes<32>,
+  pk:                               JubjubPoint,
+  use_counter:                      Uint<64>,
+  sig_r:                            JubjubPoint,
+  sig_s:                            Field,
+  grind_nonce:                      Uint<64>,
+): [] {
+  const scope_digest = derive_grant_scope_digest_v3(
+    scope_salt, op_withdraw_unshielded, op_withdraw_shielded,
+    op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient,
+    max_coin_value, per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash,
+    window_len, window_cap, caller
+  );
+  const challenge = challenge_issue_grant_v3_with_jubjub(
+    kernel.self(), sig_r, pk, grant_id, scope_digest, auth_nonce, grind_nonce
+  );
+  require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
+  do_issue_grant(
+    grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+    op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient,
     max_coin_value, per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash,
     window_len, window_cap, caller, scope_salt
   );

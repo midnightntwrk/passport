@@ -185,7 +185,8 @@ resolve from `contract/`, regardless of the working directory. Raw captures
 remain local or in CI; the repository retains a compact evidence set.
 `npm run measure:signed-bootstrap`
 checks every compiler-manifest artefact and runtime verifier-key hash before
-recording circuit sizes and key identities. `ZKIR_BIN` selects the pinned
+writing the [schema 5 inventory](evidence/signed-bootstrap/circuit-sizes.json). The
+[53-circuit schema 4 inventory](evidence/signed-bootstrap/circuit-sizes-schema4.json) describes the original bootstrap run. `ZKIR_BIN` selects the pinned
 native binary. Shape measurement uses `mock-compile`; it is distinct from
 the real proving and node verification recorded by the conformance runner.
 

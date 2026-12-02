@@ -168,6 +168,12 @@ export const jubjubChallenges = {
       pureCircuits.challenge_withdraw_unshielded_with_jubjub(
         addr(ctx), sigR, pk, color, amount, { bytes: recipient }, ctx.authNonce, grind,
       ),
+  withdrawUnshieldedToContract:
+    (ctx: CallContext, pk: JubjubPoint, color: Uint8Array, amount: bigint, recipient: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_withdraw_unshielded_to_contract_with_jubjub(
+        addr(ctx), sigR, pk, color, amount, { bytes: recipient }, ctx.authNonce, grind,
+      ),
 
   // The witness-consuming circuits bind the held_coin return value into
   // the challenge (AUTH-10): the approver receives — and signs over — the
@@ -216,6 +222,10 @@ export const jubjubChallenges = {
     (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array, digest: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_issue_grant_with_jubjub(addr(ctx), sigR, pk, grantId, digest, ctx.authNonce, grind),
+  issueGrantV3:
+    (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array, digest: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_issue_grant_v3_with_jubjub(addr(ctx), sigR, pk, grantId, digest, ctx.authNonce, grind),
 
   revokeGrant:
     (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array): ChallengeBuilder =>
@@ -372,6 +382,10 @@ export const k256Challenges = {
     pureCircuits.challenge_withdraw_unshielded_with_k256(
       addr(ctx), pk, color, amount, { bytes: recipient }, ctx.authNonce,
     ),
+  withdrawUnshieldedToContract: (ctx: CallContext, pk: Secp256k1Point, color: Uint8Array, amount: bigint, recipient: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_withdraw_unshielded_to_contract_with_k256(
+      addr(ctx), pk, color, amount, { bytes: recipient }, ctx.authNonce,
+    ),
 
   withdrawShielded: (ctx: CallContext, pk: Secp256k1Point, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin): Uint8Array =>
     pureCircuits.challenge_withdraw_shielded_with_k256(
@@ -399,6 +413,8 @@ export const k256Challenges = {
   // `midnight:account:auth:k1:v1:<op>`; see the jubjub builders.
   issueGrant: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array, digest: Uint8Array): Uint8Array =>
     pureCircuits.challenge_issue_grant_with_k256(addr(ctx), pk, grantId, digest, ctx.authNonce),
+  issueGrantV3: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array, digest: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_issue_grant_v3_with_k256(addr(ctx), pk, grantId, digest, ctx.authNonce),
 
   revokeGrant: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array): Uint8Array =>
     pureCircuits.challenge_revoke_grant_with_k256(addr(ctx), pk, grantId, ctx.authNonce),
@@ -505,6 +521,7 @@ export const RECIPIENT_CONTRACT_ADDRESS = 3n;
  */
 export interface PlainScope {
   opWithdrawUnshielded: boolean;
+  opWithdrawUnshieldedToContract?: boolean;
   opWithdrawShielded: boolean;
   opWithdrawShieldedToContract: boolean;
   read: boolean;
@@ -540,7 +557,7 @@ function isZero(bytes: Uint8Array): boolean {
 
 /** The scope arguments in the circuit's declaration order, as
  *  `issue_grant_with_<arm>` and `derive_grant_scope_digest` take them. */
-export function scopeArgs(s: PlainScope): [
+function legacyScopeArgs(s: PlainScope): [
   boolean, boolean, boolean, boolean,
   Uint8Array, bigint, Uint8Array, bigint, bigint, bigint, bigint,
   Uint8Array, Uint8Array, bigint, bigint,
@@ -554,40 +571,53 @@ export function scopeArgs(s: PlainScope): [
   ];
 }
 
+/** Select the ABI that the issuing device signs. Existing grants use v2. */
+export function scopeArgs(s: PlainScope) {
+  const args = legacyScopeArgs(s);
+  if (!s.opWithdrawUnshieldedToContract) return args;
+  const [user, shielded, shieldedContract, ...rest] = args;
+  return [user, shielded, shieldedContract, true, ...rest] as const;
+}
+
 /** True when any spend flag is set. */
 export function isSpendScope(s: PlainScope): boolean {
-  return s.opWithdrawUnshielded || s.opWithdrawShielded || s.opWithdrawShieldedToContract;
+  return s.opWithdrawUnshielded || s.opWithdrawShielded || s.opWithdrawShieldedToContract || !!s.opWithdrawUnshieldedToContract;
 }
 
 /**
- * The issue rules of section 5.1, checked client-side in the circuit's
- * order so a refused scope is caught before a device signs over it. Throws
- * with the rule number; the circuit asserts the same predicates.
+ * Validate wallet inputs, then apply do_issue_grant's scope checks in order
+ * before requesting a device signature.
  */
 export function assertIssueRules(s: PlainScope): void {
   assertExplicitGrantExpiry(s.expiresAt);
+  if (s.caller !== undefined && s.caller.length !== 32) throw new Error('caller must be a 32-byte contract address');
   const spend = isSpendScope(s);
   const shielded = s.opWithdrawShielded || s.opWithdrawShieldedToContract;
-  if (!spend && !s.read) throw new Error('issue rule 1: empty scope (no operation flag and no read)');
-  if (s.caller !== undefined) {
-    if (s.caller.length !== 32) throw new Error('caller must be a 32-byte contract address');
-    if (!spend) throw new Error('read-only grant cannot restrict caller');
+  if (s.recipientKind === RECIPIENT_ANY && !isZero(s.recipient)) {
+    throw new Error('invalid_scope: noncanonical wildcard recipient');
   }
-  if (shielded && !s.read) throw new Error('issue rule 2: a shielded spend flag requires read');
-  if (s.perCallCap > s.cap) throw new Error('issue rule 3: per_call_cap above cap');
-  if (spend && (s.cap === 0n || s.maxCoinValue < s.perCallCap)) {
-    throw new Error('issue rule 4: a spend grant requires cap > 0 and max_coin_value >= per_call_cap');
+  const compatiblePin = s.recipientKind === RECIPIENT_ANY ||
+    (s.recipientKind === RECIPIENT_USER_ADDRESS && s.opWithdrawUnshielded && !s.opWithdrawUnshieldedToContract) ||
+    (s.recipientKind === RECIPIENT_ZSWAP_COIN_PUBLIC_KEY && s.opWithdrawShielded && !s.opWithdrawUnshieldedToContract) ||
+    (s.recipientKind === RECIPIENT_CONTRACT_ADDRESS && (s.opWithdrawShieldedToContract || s.opWithdrawUnshieldedToContract));
+  if (!compatiblePin) throw new Error('invalid_scope: recipient kind incompatible with scope');
+  if (s.opWithdrawUnshieldedToContract && s.caller !== undefined) {
+    throw new Error('invalid_scope: contract payment cannot restrict caller');
   }
-  if (s.read && isZero(s.readPkHash)) throw new Error('issue rule 5: read without a delegate key hash');
-  if (s.windowLen !== 0n || s.windowCap !== 0n) throw new Error('issue rule 6: window bounds are reserved');
+  if (!spend && !s.read) throw new Error('issue rule 1: empty scope');
+  if (!spend && s.caller !== undefined) throw new Error('read-only grant cannot restrict caller');
+  if (shielded && !s.read) throw new Error('issue rule 2: shielded spend requires read');
+  if (s.perCallCap > s.cap) throw new Error('issue rule 3: per-call cap above cap');
+  if (spend && s.cap === 0n) throw new Error('issue rule 4: spend without cap');
+  if (spend && s.maxCoinValue < s.perCallCap) throw new Error('issue rule 4: coin bound below per-call cap');
+  if (s.read && isZero(s.readPkHash)) throw new Error('issue rule 5: read without delegate key');
+  if (s.windowLen !== 0n || s.windowCap !== 0n) throw new Error('issue rule 6: window bounds reserved');
   if (!spend && (
     !isZero(s.color) || s.recipientKind !== 0n || !isZero(s.recipient)
     || s.maxCoinValue !== 0n || s.perCallCap !== 0n || s.cap !== 0n
   )) {
-    throw new Error('issue rule 7: a read-only grant carries object fields');
+    throw new Error('issue rule 7: read-only grant carries object fields');
   }
-  if (s.recipientKind > 3n) throw new Error('recipient_kind outside 0..3');
-  if (s.recipientKind === 0n && !isZero(s.recipient)) throw new Error('recipient given without a recipient kind');
 }
 
 /** A read-only grant (section 8): the viewing capability alone, every
@@ -613,11 +643,13 @@ export function readOnlyScope(opts: {
  * A spend grant. `read` is implied by either shielded flag (rule 2), in
  * which case `readPkHash` is mandatory (rule 5). `perCallCap` and
  * `maxCoinValue` default to `cap`, the MIP's recommendation where the
- * owner can pre-split coins (R7). A pin needs both `recipientKind` and
- * `recipient`; without one the grant admits any recipient.
+ * owner can pre-split coins (R7). Unshielded contract payments default to a
+ * contract pin. Combining that permission with a user-address or coin-key
+ * withdrawal requires an explicit recipient kind.
  */
 export function spendScope(opts: {
   withdrawUnshielded?: boolean;
+  withdrawUnshieldedToContract?: boolean;
   withdrawShielded?: boolean;
   withdrawShieldedToContract?: boolean;
   color: Uint8Array;
@@ -631,16 +663,24 @@ export function spendScope(opts: {
   rpIdHash?: Uint8Array;
   caller?: Uint8Array;
 }): PlainScope {
+  if (opts.withdrawUnshieldedToContract && opts.recipientKind !== RECIPIENT_ANY && !opts.recipient) {
+    throw new Error('contract payment requires a recipient or an explicit wildcard (recipientKind: 0n)');
+  }
+  if (opts.withdrawUnshieldedToContract && opts.recipientKind === undefined
+      && (opts.withdrawUnshielded || opts.withdrawShielded)) {
+    throw new Error('invalid_scope: specify recipientKind when withdrawals accept different recipient types');
+  }
   const shielded = !!(opts.withdrawShielded || opts.withdrawShieldedToContract);
   const s: PlainScope = {
+    opWithdrawUnshieldedToContract: !!opts.withdrawUnshieldedToContract,
     opWithdrawUnshielded: !!opts.withdrawUnshielded,
     opWithdrawShielded: !!opts.withdrawShielded,
     opWithdrawShieldedToContract: !!opts.withdrawShieldedToContract,
     read: shielded || !!opts.readPkHash,
     color: opts.color,
-    recipientKind: opts.recipientKind ?? RECIPIENT_ANY,
+    recipientKind: opts.recipientKind ?? (opts.withdrawUnshieldedToContract ? RECIPIENT_CONTRACT_ADDRESS : RECIPIENT_ANY),
     recipient: opts.recipient ?? ZERO32,
-    maxCoinValue: opts.maxCoinValue ?? opts.cap,
+    maxCoinValue: opts.maxCoinValue ?? (opts.withdrawUnshieldedToContract && !shielded ? opts.perCallCap ?? opts.cap : opts.cap),
     perCallCap: opts.perCallCap ?? opts.cap,
     cap: opts.cap,
     expiresAt: opts.expiresAt,
@@ -656,7 +696,12 @@ export function spendScope(opts: {
 /** `scope_digest` v2 (section 4.5): the eighteen-element salted digest the
  *  issuing device signs over, through the contract's pure circuit. */
 export function scopeDigest(scopeSalt: Uint8Array, s: PlainScope): Uint8Array {
-  return pureCircuits.derive_grant_scope_digest(scopeSalt, ...scopeArgs(s));
+  const args = legacyScopeArgs(s);
+  if (s.opWithdrawUnshieldedToContract) {
+    const [user, shielded, shieldedContract, ...rest] = args;
+    return pureCircuits.derive_grant_scope_digest_v3(scopeSalt, user, shielded, shieldedContract, true, ...rest);
+  }
+  return pureCircuits.derive_grant_scope_digest(scopeSalt, ...args);
 }
 
 /**
@@ -843,6 +888,10 @@ export const k256GrantChallenges = {
     pureCircuits.challenge_withdraw_unshielded_with_grant_k256(
       gaddr(g), pk, g.grantId, g.issuedAt, color, amount, { bytes: recipient }, g.grantNonce,
     ),
+  withdrawUnshieldedToContract: (g: GrantContext, pk: Secp256k1Point, color: Uint8Array, amount: bigint, recipient: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_withdraw_unshielded_to_contract_with_grant_k256(
+      gaddr(g), pk, g.grantId, g.issuedAt, color, amount, { bytes: recipient }, g.grantNonce,
+    ),
 
   withdrawShielded: (
     g: GrantContext, pk: Secp256k1Point, recipient: Uint8Array, color: Uint8Array, amount: bigint,
@@ -866,6 +915,12 @@ export const jubjubGrantChallenges = {
     (g: GrantContext, pk: JubjubPoint, color: Uint8Array, amount: bigint, recipient: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_withdraw_unshielded_with_grant_jubjub(
+        gaddr(g), sigR, pk, g.grantId, g.issuedAt, color, amount, { bytes: recipient }, g.grantNonce, grind,
+      ),
+  withdrawUnshieldedToContract:
+    (g: GrantContext, pk: JubjubPoint, color: Uint8Array, amount: bigint, recipient: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_withdraw_unshielded_to_contract_with_grant_jubjub(
         gaddr(g), sigR, pk, g.grantId, g.issuedAt, color, amount, { bytes: recipient }, g.grantNonce, grind,
       ),
 
