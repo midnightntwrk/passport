@@ -1,6 +1,6 @@
 {
-  "recordedAt": "2026-12-03T14:29:09.436Z",
-  "gitCommit": "48ffb6aea42588dae410189b3ec98ae6d3077a14",
+  "recordedAt": "2026-12-03T20:15:33.879Z",
+  "gitCommit": "5723f90cc43aee2ede99f931b795c6f0390fcccc",
   "gitStatus": "",
   "compilerVersion": "0.35.0",
   "runtimeVersion": "0.20.0",
@@ -14,7 +14,7 @@
     "memoryBytes": 68719476736
   },
   "manifest": {
-    "sha256": "c8342389421d18d94cb17b51b720157cd57f78c247db1f89ae626d0cc4f44cc7",
+    "sha256": "4ebb3f5c8a8f565755a10b59ed3fd7b32666c316ec65a14352d932c9a47d8968",
     "verifiedFiles": 272,
     "expectedVkCount": 67
   },
@@ -23,10 +23,10 @@
     "contracts/account-p256.compact": "1bc44b1cdf61f6c1f0bf02b080b14c3fd98ccc11a88859d6eb9ec64db41f0472",
     "contracts/account-bootstrap.compact": "3dd649f3bdd8d18d856d1e9f31cdfe4f154375f4580d34a628b79d9dc9d8f3e7",
     "contracts/account-auth-grants.compact": "6584030ae7c12c0a8f3f2b6f79fdeeb06df39940c058a03fd102809f75965b52",
-    "contracts/account-auth-grant-use.compact": "b4f6425967efe721dd2ec2cab05468ab46db95135de817dac2a37e8f6e3186c6",
+    "contracts/account-auth-grant-use.compact": "64c63d08f9ecfa56ac35d9299dda8ab42bd335af88b2e12940b03e1f2a94991d",
     "contracts/webauthn.compact": "16eaf754400718abb2f39c3fdd68feceb8b33304316c525da550f1ce36674315"
   },
-  "packageLockSha256": "1f1189ba4a2af48044975a1cf087b6ff8a87d9586f8f47d5e45058a43e7f81b4",
+  "packageLockSha256": "78cb4a81c3763a4c272a1e8c983933ce9fe6fff0550bc360a09b6587a0779a54",
   "circuits": [
     {
       "name": "activate_initial_device_with_jubjub",
@@ -261,46 +261,46 @@
     {
       "name": "authenticate_with_grant_jubjub",
       "k": 17,
-      "rows": 104330,
+      "rows": 104339,
       "assets": {
         "zkir": {
-          "bytes": 153397,
-          "sha256": "aca5ad383b1c9fd1f68efbb0439e1134d6bb1d9be35a54905045e2375c8617cb"
+          "bytes": 153542,
+          "sha256": "91184740c686a9f4c5d4d996fa868a8e5afc70a8ca4ed5bdc3b5cb1f54011e82"
         },
         "bzkir": {
-          "bytes": 48158,
-          "sha256": "244e7001e489d6369a8f58124c677b74ec9e1f933b7158767aff3dd2bd37156b"
+          "bytes": 48207,
+          "sha256": "289c94056d1cc7fc2228e3a16e022310d73644954f062d89f1b7b3b4f6b590a5"
         },
         "prover": {
-          "bytes": 197185216,
-          "sha256": "5b26aef0801ffbfab680e3e7b12a039c6ee7a9c752afdd609af3d75707991f1d"
+          "bytes": 197185265,
+          "sha256": "7b4c9f65b359b8986f56a93392edb3df2fa4036fb6d7fe2e2c0b4d36e9d47309"
         },
         "verifier": {
           "bytes": 2313,
-          "sha256": "a598f6b7823b441dbd9a3f8f460eabc3e44f115aebf3a2ce8999ab2ff50d54f6"
+          "sha256": "e9b212766f4c2b5f5623bf953f45c18ddc6dfb93e9becc5b19a3269749c633ae"
         }
       }
     },
     {
       "name": "authenticate_with_grant_k256",
       "k": 17,
-      "rows": 118354,
+      "rows": 118363,
       "assets": {
         "zkir": {
-          "bytes": 130173,
-          "sha256": "1667b660c54835850b314fa598c314439d1fd54f075f3550b4fe0b631853cecc"
+          "bytes": 130318,
+          "sha256": "97fec03850b0a011acbf91e5ebda02988fed04844599f208ed5b576c9fbd8889"
         },
         "bzkir": {
-          "bytes": 40459,
-          "sha256": "aef8cf02e7e7f4a84f953cbc7e6634df7ccad60a98fb5dc2639647dd25406328"
+          "bytes": 40508,
+          "sha256": "f6f5a4a4c37d55f55a845cf4188c54c3756449c3531cdbdea08132861fdc6e81"
         },
         "prover": {
-          "bytes": 234927153,
-          "sha256": "20a343a85252dfd85bb103e914ad294e2e55b8475c91e00ee883f4b3ee4d9a79"
+          "bytes": 234927202,
+          "sha256": "debd2fb8c7be67a38b2f5987a7ba486cd4d45e289d936cb77e77b679a73b69a4"
         },
         "verifier": {
           "bytes": 2745,
-          "sha256": "d5a98f9fbb4c2af9cc42034756e0778aae476c449553d130ea7f599b49de02e5"
+          "sha256": "e575626ee231a324b833760d2e56f64e0063892892b89411545a02ca16255661"
         }
       }
     },

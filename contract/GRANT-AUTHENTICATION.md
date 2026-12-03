@@ -112,16 +112,18 @@ The registry test identifies the grant ID and arm, actual registry address, resu
 
 ### Recorded evidence
 
-At implementation revision `48ffb6a`, Compact 0.35.0 generated all 67 account prover and verifier key pairs. The deployment planner fitted the roster into 13 waves for each possible first credential arm. The capture verified all 272 files in the account compiler manifest. Run `npm run measure:grant-authentication` after a keyed build to reproduce the measurements. [Complete circuit inventory](evidence/grant-authentication/circuit-sizes.json)
+At revision `5723f90`, Compact 0.35.0 generated all 67 account prover and verifier key pairs. The deployment planner fitted the roster into 13 waves for each possible first credential arm. The capture verified all 272 files in the account compiler manifest. Run `npm run measure:grant-authentication` after a keyed build to reproduce the measurements. [Complete circuit inventory](evidence/grant-authentication/circuit-sizes.json)
+
+The explicit grant-nonce exhaustion check added nine rows to each grant-use circuit and changed both verifier fingerprints. The other 65 verifiers matched the earlier schema-6 build. A retired account deployed with the earlier grant-use verifiers requires a fresh deployment to use the revised profile.
 
 | Entry point | Circuit rows | Verifier bytes |
 | --- | ---: | ---: |
 | `issue_auth_grant_with_jubjub` | 57,770 | 2,313 |
 | `issue_auth_grant_with_k256` | 92,765 | 2,745 |
 | `issue_auth_grant_with_p256` | 194,335 | 2,745 |
-| `authenticate_with_grant_jubjub` | 104,330 | 2,313 |
-| `authenticate_with_grant_k256` | 118,354 | 2,745 |
+| `authenticate_with_grant_jubjub` | 104,339 | 2,313 |
+| `authenticate_with_grant_k256` | 118,363 | 2,745 |
 
-At fixture revision `5f4e78d`, the proof server proved 44 contract calls in 26 transactions. Ledger v9 verified and applied them in memory with fee balancing disabled. The fixture read the grant nonce, account round, and custody state before and after each arm's first resolver update. Both nonces moved from 0 to 1. The account round advanced once per update, and both custody snapshots matched their pre-update values. The receipt also records the account, caller, grant ID, operation, arguments hash, and resolver transition. The public key and signature were private proving inputs. [Resolver proof results](evidence/grant-authentication/resolver-proof.json)
+At revision `5723f90`, the proof server proved 44 contract calls in 26 transactions. Ledger v9 verified and applied them in memory with fee balancing disabled. Each arm's first resolver update advanced the grant nonce from 0 to 1 and the account round by one, with the same custody state before and after. The public wallet then prepared two uses of the same grant for one transaction on each arm. The Jubjub calls used identical arguments and the k256 calls used different resolver values. Both batches consumed two successive nonces. The public key and signature were private proving inputs. [Resolver proof results](evidence/grant-authentication/resolver-proof.json)
 
 To run the proof check against a local proof server, set `PASSPORT_GRANT_PROOF_SERVER` to its URL before running `npm run test:grant-authentication-registry`. The dedicated CI lane starts the pinned proof server and saves the public results.
