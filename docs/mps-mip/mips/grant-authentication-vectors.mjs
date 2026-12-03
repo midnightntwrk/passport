@@ -447,8 +447,9 @@ function jubjubRefusals(vector) {
   return cases;
 }
 
-// Verify the chain-state clause of base MIP-0033 §10 on independent ledger snapshots.
-// Message, origin, signature, time-of-message, and relying-party nonce checks precede this clause.
+// Model only the ordinary-map predicate of base MIP-0033 §10 on hand-built snapshots.
+// auth_grants provides scenario context; this model reads only grants[id].
+// Assume message, origin, signature, time-of-message, and relying-party nonce checks have passed.
 function legacySignInState(ledger, grantId, incarnation, now) {
   const g = ledger.grants[grantId];
   return !!g && g.active && g.epoch === ledger.device_epoch && g.gen === ledger.grant_generation &&

@@ -14,7 +14,7 @@ Backwards Compatibility Assessment, Security Considerations, and Testing section
 It builds on the
 [resolver experiment in #218](https://github.com/midnightntwrk/passport/tree/8656d23a22d372400c97649c096fc8b04bc36ce7/experiments/non-payment-grant)
 and the
-[schema-4 reference account at `86e4f675`](https://github.com/midnightntwrk/passport/tree/86e4f675599f5cb5b14c119f7ae54b946e16b0fb/contract).
+[merged schema-5 reference account at `579ac9c4`](https://github.com/midnightntwrk/passport/tree/579ac9c4b91f77772d5fdd67e3de4e67e2e615b6/contract).
 The capitalised requirements below describe the proposal.
 [#229](https://github.com/midnightntwrk/passport/issues/229) tracks implementation and conformance
 evidence. [#230](https://github.com/midnightntwrk/passport/issues/230) tracks preparation for upstream
@@ -90,6 +90,12 @@ padding, or hashing the separator first. The account address A is a separate fie
 | USE(jubjub) | `mip-0033:grant:use-auth:jj[v1]` | 30 |
 | USE(k256) | `mip-0033:grant:use-auth:k1[v1]` | 30 |
 
+These new tag names require agreement with upstream MIP-0033 during
+[#230](https://github.com/midnightntwrk/passport/issues/230) before their hash bytes are frozen
+for upstream adoption or production deployment. The namespace also covers MIP-0033's existing constructions
+as they move to MIP-0021 form. Review the complete tag family for collisions. If a name changes,
+regenerate the affected vectors and update the reference implementation.
+
 MIP-0033 §14 documents the existing `midnight:account:` compatibility forms. Continue to use
 the established grant-ID, origin, and device-entry recipes when deriving those values. For each new
 construction above, let `tag` be its exact ASCII bytes and `pad64(tag)` those bytes right-padded
@@ -125,7 +131,7 @@ Add `issue_auth_grant_with_<device_arm>(id, O, count, C0, C1, expires_at, S, …
 argument types follow the byte widths above. The grantee and authoriser MUST first derive id from the
 intended key under MIP-0033 §4.3 and verify the key under MIP-0033 §3.3. For a Jubjub key, apply the subgroup check in
 the first verification step of this amendment’s §3. The authoriser MUST refuse a grantee key it knows
-to be enrolled as a device of the same account (MIP-0033 §3.3). The issuer accepts the opaque id. Issuance alone
+to be enrolled as a device of the same account (MIP-0033 §3.2, GR-2). The issuer accepts the opaque id. Issuance alone
 establishes neither the scheme nor possession of a valid key. The use circuit enforces both.
 
 The issuing circuit MUST assert that O differs from 32 zero bytes before accepting the policy. It
@@ -381,10 +387,11 @@ For both grantee use tags and the k256 owner issue, policy, and scope tags, it s
 challenge and checks that canonical verification rejects the signature. For the Jubjub and P-256
 owner issue tags, it checks that each substitution changes the published challenge bytes.
 
-The runner checks the base MIP-0033 §10 ordinary-map predicate on hand-built ledger snapshots,
+The runner models the base MIP-0033 §10 ordinary-map predicate on hand-built ledger snapshots,
 assuming a valid sign-in message and signature. It checks the ordinary record’s active flag, epoch,
 generation, and `scope.expires_at`, then compares `grants[id].issued_at` with the signed incarnation.
-Issuance, revocation, and enforcement of same-id exclusivity across both maps are integration tests for
+The model reads only `grants[id]`. Tests of an unchanged §10 verifier, issuance, revocation,
+and enforcement of same-id exclusivity across both maps are integration tests for
 [#229](https://github.com/midnightntwrk/passport/issues/229).
 
 The Compact 0.35.0 pure circuits reproduce nine hashes from typed inputs. These cover policy, scope,
@@ -453,13 +460,16 @@ The compiled ACC and node admission checks belong to #229.
 ## 5. Compatibility and conformance for #229
 
 Deploy the separate authentication map, sealed context, and coordinated issuance and revocation
-verifiers together on a fresh reference account. Ordinary grant IDs, spending challenges, owner
-issue/revoke signing bytes, and stored spend scopes retain their encodings. The new layout requires
-updated verifiers behind the existing owner ABIs. Do not infer this capability from schema 4 or the
-[schema 5 proposed for unshielded transfers](https://github.com/midnightntwrk/passport/pull/226). Assign
-the combined deployment's schema identifier against the then-current layout in #229 and advertise the
-installed feature and profiles explicitly. Existing deployments and saved grants require no
-reinterpretation or implicit migration.
+verifiers together on a fresh reference account based on the merged schema-5 layout above.
+Schema 5 includes `op_withdraw_unshielded_to_contract` in the grant scope and v3 grant issuers
+for Jubjub, k256, and P-256. Every ordinary issuance path, including those v3 and legacy entry
+points, MUST enforce the cross-map occupancy rule in this amendment’s §2. Ordinary grant IDs,
+spending challenges, owner issue/revoke signing bytes, and stored spend scopes retain their
+encodings. The new layout requires
+updated verifiers behind the existing owner ABIs. Assign the combined deployment's schema identifier
+against the then-current layout in #229 and advertise the installed feature and profiles after those
+verifiers are deployed. Existing deployments and saved grants require no reinterpretation or
+implicit migration.
 
 Apply these changes to the base MIP's combined conformance profile.
 
@@ -480,6 +490,6 @@ Apply these changes to the base MIP's combined conformance profile.
 | Caller and payload | Exercise one- and two-member audiences, both immediate callers, and both relay directions. Refuse direct/user calls, an unlisted child of a listed parent, a signature for the other listed address, changed operation/name/resolver, and a substituted policy opening. Reject a zero operation in a request, in direct owner issuance, and at use. Reject empty, duplicate, or unsorted audiences and a nonzero padded caller. |
 | Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces, and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry. Reissue the same id after slot revocation, revoke-all, and recovery. In each case require a greater `issued_at`, a new grant nonce of zero, and rejection of the earlier nonce-zero signature for the same action and caller. Cover switches between grant kinds and both retained and cleared stale records. Require issuance at exhausted `auth_nonce` to abort atomically. Test differing N. |
 | Off-chain sign-in | Run an unchanged MIP-0033 §10 verifier against an otherwise valid sign-in message for a live authentication grant. Require refusal with the ordinary slot absent, revoked, and stale by epoch or generation. After revoke and ordinary reissue at the same id, a fresh ordinary sign-in must pass and a message naming the earlier issuance must fail. Retain the old authentication tombstone during the test. |
-| Cross-map exclusivity | Try both issuance orders at one id through every installed owner issuer, including legacy ordinary ABIs. Reject replacement of an occupying record, including after expiry. Race ordinary and authentication issuance from one pre-state and verify that at most one settles. Revoke the occupying record with a stale entry in the opposite map, then reissue the other kind with a fresh incarnation. Confirm failed issuance and revocation have no partial state effects. |
+| Cross-map exclusivity | Try both issuance orders at one id through every installed owner issuer, including all schema-5 v3 arms and legacy ordinary ABIs. Reject replacement of an occupying record, including after expiry. Race ordinary and authentication issuance from one pre-state and verify that at most one settles. Revoke the occupying record with a stale entry in the opposite map, then reissue the other kind with a fresh incarnation. Confirm failed issuance and revocation have no partial state effects. |
 | Atomicity and authority | Force the registry action to fail after a valid ACC check. Compare pre/post registry state, grant nonce, round, and custody state on failure. On success verify the one application update plus the two specified ACC increments. Refuse authentication on a spending or read-only grant, and refuse withdrawal with an authentication grant. Revoke the authentication grant and successfully issue an ordinary grant at the same id. Authentication must then fail with either an old or a fresh signature. |
 | Disclosure and deployment | Inspect call transcripts and issued records for the stated public fields. Report enforcing layers for each case, installed verifier roster, circuit sizes, and reproducible test commands. Record which paths settle on a node and which run only in the simulator, prover, or in-memory ledger. |
