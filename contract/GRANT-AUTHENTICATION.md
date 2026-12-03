@@ -101,3 +101,19 @@ npm run test:grants-offline
 | `test:grants-offline` | Existing ordinary grant lifecycle and spending regressions in the Compact runtime. |
 
 The registry test identifies the grant ID and arm, actual registry address, resulting resolver, and nonce transition for each update. It compares custody state before and after success, and compares serialised states after rejected transactions. The local amendment tracks upstream agreement on the new separators in #230. [Conformance matrix](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#5-compatibility-and-conformance-for-229)
+
+### Recorded evidence
+
+At implementation revision `48ffb6a`, Compact 0.35.0 generated all 67 account prover and verifier key pairs. The deployment planner fitted the roster into 13 waves for each possible first credential arm. The capture verified all 272 files in the account compiler manifest. Run `npm run measure:grant-authentication` after a keyed build to reproduce the measurements. [Complete circuit inventory](evidence/grant-authentication/circuit-sizes.json)
+
+| Entry point | Circuit rows | Verifier bytes |
+| --- | ---: | ---: |
+| `issue_auth_grant_with_jubjub` | 57,770 | 2,313 |
+| `issue_auth_grant_with_k256` | 92,765 | 2,745 |
+| `issue_auth_grant_with_p256` | 194,335 | 2,745 |
+| `authenticate_with_grant_jubjub` | 104,330 | 2,313 |
+| `authenticate_with_grant_k256` | 118,354 | 2,745 |
+
+The proof server proved 44 contract calls in 26 transactions for the resolver fixture. Ledger v9 verified and applied them in memory with fee balancing disabled. For each grantee arm, the first resolver update consumed nonce zero, incremented the account round once, and preserved custody. The receipt records the account, caller, grant ID, operation, arguments hash, and resolver transition. The public key and signature were private proving inputs. [Resolver proof results](evidence/grant-authentication/resolver-proof.json)
+
+To run the proof check against a local proof server, set `PASSPORT_GRANT_PROOF_SERVER` to its URL before running `npm run test:grant-authentication-registry`. The dedicated CI lane starts the pinned proof server and saves the public results.
