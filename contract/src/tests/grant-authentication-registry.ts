@@ -13,7 +13,7 @@ import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config
 import * as Account from '../../contracts/managed/account/contract/index.js';
 import * as Registry from '../../contracts/managed/probe-grant-authentication/contract/index.js';
 import { authenticationModuleProvider, type PreparedGrantAuthentication } from '../wallet/authentication-module.js';
-import { AUTHENTICATE, authenticationIdentity, authenticationPolicy, confirmAuthenticationGrant,
+import { AUTHENTICATE, authenticationCapabilities, authenticationIdentity, authenticationPolicy, confirmAuthenticationGrant,
   signAuthenticationIssue, signAuthenticationUse, type AuthenticationGrantee, type AuthenticationRequestElement } from '../wallet/authentication-grant.js';
 import { authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
@@ -25,7 +25,8 @@ const bytes = (value: number) => new Uint8Array(32).fill(value);
 const network = 'undeployed', blockHash = '11'.repeat(32);
 const managed = new URL('../../contracts/managed/', import.meta.url);
 const coin = { bytes: bytes(0) };
-const N = deriveBootstrapNetwork({ caip2Id: 'midnight:undeployed', genesisHash: bytes(7), anchorHeight: 0n, anchorHash: bytes(7) });
+const configuration = { caip2Id: 'midnight:undeployed', genesisHash: bytes(7), anchorHeight: 0n, anchorHash: bytes(7) };
+const N = deriveBootstrapNetwork(configuration);
 
 test('both grantee profiles authenticate a resolver update atomically across rotation and relay', async t => {
   let now = 1800000000;
@@ -33,6 +34,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   const states = new Map<string, rt.ContractState>();
   const modules = new Map<string, rt.Module>();
   let chain = ledger.LedgerState.blank(network);
+  let provedCalls = 0, provedTransactions = 0;
   const url = process.env.PASSPORT_GRANT_PROOF_SERVER;
   const prover = url ? httpClientProvingProvider(url, await nodeZkConfigRegistry(fileURLToPath(managed))) : undefined;
   function apply(tx: ledger.FinalizedTransaction | ReturnType<ledger.UnprovenTransaction['bind']>) {
@@ -66,8 +68,13 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     const birth = await account.initialState(rt.createConstructorContext(emptyCoinStore(), coin),
       owner.bootCommitment(salt), bytes(17), recovery.pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
     const address = await deploy('account', Account, birth.currentContractState, ['activate_initial_device_with_jubjub',
-      'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'authenticate_with_grant_jubjub',
+      'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'revoke_all_grants_with_jubjub', 'authenticate_with_grant_jubjub',
       'authenticate_with_grant_k256', 'recover_submit', 'recover_finalise']);
+    const capabilities = await authenticationCapabilities(states.get(address)!,
+      id => readFile(new URL('account/keys/' + id + '.verifier', managed)),
+      { network: configuration, observeNetwork: async () => configuration });
+    assert.deepEqual(capabilities.issuers, ['jubjub']);
+    assert.deepEqual(capabilities.profiles, ['jubjub', 'k256']);
     return { address, owner, counter: 0n };
   }
   const primary = await passport(new JubjubDevice(13n));
@@ -105,6 +112,8 @@ test('both grantee profiles authenticate a resolver update atomically across rot
       });
       const tx = ledger.Transaction.fromParts(network).addCalls({ tag: 'first' }, calls, chain.parameters, ttl());
       apply((await tx.prove(prover, chain.parameters.transactionCostModel.runtimeCostModel)).bind());
+      provedCalls += calls.length;
+      provedTransactions++;
     }
     for (const [addr, query] of Object.entries(result.context.queryContexts)) {
       if (prover) {
@@ -291,5 +300,6 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   assert.deepEqual(registered().delegate_binding.value, newPin);
   assert.deepEqual(registered().owner, accountRef);
   assert.deepEqual(custody(), initialCustody);
-  t.diagnostic(prover ? 'in-memory ledger verified all successful contract proofs' : 'compiled runtime execution; proof generation disabled');
+  t.diagnostic(prover ? `in-memory ledger verified all successful contract proofs (${provedCalls} calls, ${provedTransactions} transactions)`
+    : 'compiled runtime execution; proof generation disabled');
 });
