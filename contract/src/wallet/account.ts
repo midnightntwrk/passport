@@ -77,6 +77,8 @@ import {
 } from './authentication-grant.js';
 import {
   JubjubDevice,
+  K256_ENVELOPE_CONNECTOR,
+  K256_ENVELOPE_NONE,
   jubjubChallenges,
   k256Challenges,
   p256Challenges,
@@ -1817,9 +1819,7 @@ export class CustodyAccount {
     const grantee: AuthenticationCredential = key.arm === 'jubjub' ? { arm: key.arm, pk }
       : { arm: key.arm, pk: { ...pk, identity: key.pk.identity }, envelope: key.envelope };
     const { id } = authenticationIdentity(this.addressBytes, grantee, clientId, element.slot);
-    const prefix = `${grantee.arm}:${pk.x.toString(16)}:${pk.y.toString(16)}:`;
-    if ((device.arm === grantee.arm && device.pk.x === pk.x && device.pk.y === pk.y) ||
-        Array.from(this.counters.values()).some(hint => hint.credential.startsWith(prefix))) {
+    if (device.arm === grantee.arm && device.pk.x === pk.x && device.pk.y === pk.y) {
       throw new Error('invalid_request: grantee is a known device key of this account');
     }
     const context = { network: structuredClone(configuration.network), observeNetwork: () => configuration.observeNetwork() };
@@ -1828,6 +1828,9 @@ export class CustodyAccount {
       if (!available.profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
       if (!available.issuers.includes(device.arm)) throw new Error('account_not_capable: owner issuer unavailable');
       const state = available.snapshot;
+      if (this.isKnownAuthenticationDevice(grantee, state)) {
+        throw new Error('invalid_request: grantee is a known device key of this account');
+      }
       for (const records of [state.auth_grants, state.grants]) {
         if (!records.member(id)) continue;
         const g = records.lookup(id);
@@ -1857,6 +1860,35 @@ export class CustodyAccount {
     const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r), grant_id: bytesToHex(id), scope_salt: bytesToHex(salt), scope };
+  }
+
+  /** GR-2 applies to the key across all device envelopes. The ledger exposes
+   * rolling commitments, so discovery on a fresh connection is bounded. */
+  private isKnownAuthenticationDevice(grantee: AuthenticationCredential, state: Ledger): boolean {
+    const { pk } = grantee;
+    const epoch = state.device_epoch;
+    const prefix = `${grantee.arm}:${pk.x.toString(16)}:${pk.y.toString(16)}:`;
+    for (const hint of this.counters.values()) {
+      if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix)) return true;
+    }
+    // Read the commitments once. A generated member() call re-queries the
+    // ledger for each candidate counter and envelope.
+    const devices = new Set(Array.from(state.devices, bytesToHex));
+    const address = { bytes: this.addressBytes };
+    // Wallet enrolment starts at zero. Each use also increments auth_nonce.
+    const maxCounter = state.auth_nonce;
+    for (let counter = 0n; counter <= maxCounter && counter < COUNTER_PAGE_LIMIT; counter++) {
+      if (grantee.arm === 'jubjub') {
+        const entry = pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter);
+        if (devices.has(bytesToHex(entry))) return true;
+      } else {
+        for (const envelope of [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR]) {
+          const entry = pureCircuits.derive_device_entry_with_k256(address, grantee.pk, envelope, epoch, counter);
+          if (devices.has(bytesToHex(entry))) return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** Return private inputs for the ACC and public arguments for the consuming contract. */

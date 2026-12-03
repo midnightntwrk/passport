@@ -91,7 +91,7 @@ proving-key bytes or establish consensus conformance.
 The localnet helper refuses existing project volumes, containers, or the
 reference private-state database. It starts the indexer only after node block
 production, verifies a matching indexed block, and captures service identities.
-Every child has a timeout; the complete job has a 120-minute bound. Cleanup
+The workflow allows 90 minutes for fresh keyed compilation and 150 minutes for the complete job. Cleanup
 removes only this run's containers, network, volumes, and temporary private
 profiles. A fallback cleanup step also runs after failure or cancellation.
 

@@ -78,8 +78,9 @@ export function contractPaymentProvenance() {
   const root = path.resolve(__dirname, '../..');
   const sources = Object.fromEntries([
     'contracts/account.compact', 'contracts/account-p256.compact', 'contracts/account-bootstrap.compact',
+    'contracts/account-auth-grants.compact', 'contracts/account-auth-grant-use.compact',
     'contracts/webauthn.compact', 'contracts/faucet.compact', 'package-lock.json',
-    'src/wallet/account.ts', 'src/wallet/unshielded-contract-payment.ts', 'src/wallet/dust-retry.ts',
+    'src/wallet/account.ts', 'src/wallet/account-ledger.ts', 'src/wallet/unshielded-contract-payment.ts', 'src/wallet/dust-retry.ts',
     'src/tests/unshielded-contract-localnet.ts',
   ].map(file => [file, createHash('sha256').update(fs.readFileSync(path.join(root, file))).digest('hex')]));
   return { ...gitProvenance(root), sources };

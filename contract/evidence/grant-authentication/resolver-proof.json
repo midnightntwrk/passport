@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "48ffb6aea42588dae410189b3ec98ae6d3077a14",
+  "sourceRevision": "5f4e78d9779d13278e18710c79570e25af1cfef3",
   "execution": "Proof-verified in-memory ledger",
   "network": "undeployed",
   "compact": "0.35.0",
@@ -28,9 +28,9 @@
   "updates": [
     {
       "arm": "jubjub",
-      "account": "79900fa8466f7c2ee829b687e72a10697ed5d9201204995f76c6cc07d5ee560a",
-      "grantId": "1e5859cfefe4779d894833fccc2d07212167d672c7f8190e5c525267f8b040b7",
-      "caller": "9089d0b83803b4cca1395708e7ce21f2055914ff5a83aae34824a28bbdd0d946",
+      "account": "7f24654b101250707ce7dd5bac54b25d2f842eb213e2b07f5786ea2be1479fbb",
+      "grantId": "8d709f4603e3b023b2a88410b9bfb21baaa957fc7a17a7a62ed791581743dce6",
+      "caller": "7594f20aefc9d22edd22b08b11bb095cddfb0194460acb8d7342ccc95fbed74a",
       "action": "set_resolver",
       "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
       "argumentsHash": "02bf6ab242abda3d2c0de1e9bce1792e0a30ed67ee6bd083beda5fa0bf4b39a1",
@@ -44,9 +44,9 @@
     },
     {
       "arm": "k256",
-      "account": "79900fa8466f7c2ee829b687e72a10697ed5d9201204995f76c6cc07d5ee560a",
-      "grantId": "760acfae6296c7bfa9633c72991510f37bd4b1340309a345d2ad9a11efbc0849",
-      "caller": "9089d0b83803b4cca1395708e7ce21f2055914ff5a83aae34824a28bbdd0d946",
+      "account": "7f24654b101250707ce7dd5bac54b25d2f842eb213e2b07f5786ea2be1479fbb",
+      "grantId": "f0427c7c5625502c53839fb20ca205546e2fe7b9cbac60cdaa155334107ab7bd",
+      "caller": "7594f20aefc9d22edd22b08b11bb095cddfb0194460acb8d7342ccc95fbed74a",
       "action": "set_resolver",
       "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
       "argumentsHash": "faac56a68e26f2f913e43b146644200a1379b8da618044a66f288f5bc3c39edc",

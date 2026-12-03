@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { jubjub } from '@noble/curves/misc.js';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
-import { readAccountLedger } from '../wallet/account-ledger.js';
+import { ledger, viewingSnapshot } from '../index.js';
 import { ContractOperation, ContractState as LedgerContractState } from '@midnightntwrk/ledger-v9';
 import { CustodyAccount } from '../wallet/account.js';
 import { AccountSim } from './sim.js';
@@ -15,7 +15,7 @@ import {
 } from '../wallet/authentication-grant.js';
 import { pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { bytesToBigIntLE, JubjubGrantee, K256Device, K256Grantee } from '../wallet/signer.js';
+import { bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR } from '../wallet/signer.js';
 
 function vector(name: string) {
   return JSON.parse(readFileSync(new URL(`../../../docs/mps-mip/mips/${name}.json`, import.meta.url), 'utf8'));
@@ -151,15 +151,18 @@ test('response must open the live auth map; both use arms reproduce the publicat
 });
 
 test('schema 5 preserves the v3 contract-payment grant and recovery state and refuses authentication', () => {
-  // Serialized by the unmodified schema-5 account at ec5f0479, after activation
+  // Serialised by the unmodified schema-5 account at ec5f0479, after activation
   // and issue_grant_v3_with_jubjub for id 09..09, cap 45, never expiring.
   const state = RuntimeContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
-  const legacy = readAccountLedger(state.data);
+  const legacy = ledger(state.data);
   assert.equal(legacy.spec_version, 5n);
   assert.equal(legacy.booted, true);
   assert.equal(legacy.bootstrap_mode, 0n);
   assert.equal(legacy.veto_window, 123n);
   assert.equal(legacy.grant_generation, 0n);
+  const snapshot = viewingSnapshot(issuance.self, legacy);
+  assert.equal(snapshot.recoveryVersion, 1n);
+  assert.equal(snapshot.pendingRecovery, false);
   const record = legacy.grants.lookup(new Uint8Array(32).fill(9));
   assert.equal(record.active, true);
   assert.equal(record.scope.op_withdraw_unshielded_to_contract, true);
@@ -174,7 +177,11 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   const trusted = { network: config, observeNetwork: async () => config };
   const sim = await AccountSim.create({ initialRecoveryPk: pureCircuits.compute_public_point_with_jubjub(23n),
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
-  // The serialized verifier must be valid for the ledger codec. Use a committed
+  const current = ledger(sim.state);
+  assert.equal(current.spec_version, 6n);
+  assert.deepEqual(current.network_context, network);
+  assert.equal(current.auth_grants.size(), 0n);
+  // The serialised verifier must be valid for the ledger codec. Use a committed
   // fixture instead of generating proving keys; the simulator enforces the actual circuits.
   const fixtureVK = readFileSync(new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/deposit.verifier', import.meta.url));
   const roster = new Map<string, Uint8Array>([
@@ -247,4 +254,27 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   assert.ok(sim.ledger().auth_grants.lookup(prepared.args[0]).issued_at > previous.issued_at);
   await assert.rejects(wallet.prepareGrantAuthentication(grantee, fixture.client_id, requested, granted,
     hexToBytes(scope.caller1), argsHash, trusted), /grant_mismatch/);
+
+  // A key can become a device while consent is open. The second ledger read
+  // checks the device's connector envelope even when the grantee uses envelope 0.
+  const connector = new K256Device(37n, K256_ENVELOPE_CONNECTOR);
+  const connectorAsGrantee = new K256Grantee(37n);
+  await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
+    confirm: async consent => {
+      await wallet.addDeviceEntry(sim.device, connector.entryAt(sim.address, sim.ledger().device_epoch, 0n));
+      return consent.scope;
+    } }, trusted), /known device key/);
+
+  // The second device has already signed once. A fresh wallet knows neither
+  // the enrolment nor its counter and must check the rolling commitments.
+  roster.set('authenticate_with_grant_jubjub', fixtureVK);
+  const other = JubjubDevice.generate();
+  await wallet.addDevice(sim.device, other);
+  await wallet.rotateEncKey(other, new Uint8Array(32).fill(5));
+  assert.ok(sim.ledger().devices.member(other.entryAt(sim.address, sim.ledger().device_epoch, 1n)));
+  const fresh: CustodyAccount = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address, providers, 'auth-test', {}]);
+  for (const enrolled of [other, connectorAsGrantee]) {
+    await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: enrolled,
+      confirm: () => assert.fail('known device keys must be refused before consent') }, trusted), /known device key/);
+  }
 });

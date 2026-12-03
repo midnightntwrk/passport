@@ -18,7 +18,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Schema-4 and schema-5 accounts can commit to
+**Signed first-passkey bootstrap.** Accounts on schemas 4, 5, and 6 can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -128,6 +128,8 @@ from either payer version. To exercise all four version combinations, set
 `PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original schema-5 `contracts/managed/account`
 directory and run `npm run test:unshielded-contract-keyed` from `contract/`.
 
+The package exports `ledger(state.data, options)` (also named `readAccountLedger`).
+Use `viewingSnapshot(address, ledger(state.data))` to read recovery state.
 Balance and inbox reads use the deployed layout. Counter discovery
 requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
 To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as
@@ -614,15 +616,15 @@ claim that they are the latest upstream releases.
 **2.1.0-rc.4**, indexer **4.4.0-rc.6-b5e6c809**, and proof server
 **9.0.0-rc.8**. [TOOLCHAIN-0.35.md](TOOLCHAIN-0.35.md) records the 1 October
 image digests and pre-P-256 upgrade run. That report's 36-circuit roster
-predates this 52-circuit account.
+predates the 67-circuit schema-6 account.
 
 ### Wave deployment and maintenance authority
 
 The [planner](src/wallet/wave-deploy.ts) reads actual verifier-key sizes.
 Its default `VERIFIER_BYTE_BUDGET` is **15,000 bytes** per deploy or maintenance
-wave. The recorded full-account plan is **ten waves** for every initial arm;
-recompute it when keys or the roster change. Activation follows key
-installation. This working budget is not a measurement of an exact node
+wave. With the [schema-6 verifier sizes](evidence/grant-authentication/circuit-sizes.json),
+the planner produces **13 waves** for each initial arm. Recompute the plan when
+keys or the roster change. Activation follows key installation. This working budget is not a measurement of an exact node
 limit or of complete transaction size.
 
 ### The maintenance authority sits above the seam, so the last wave retires it
@@ -781,7 +783,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. Fresh schema-5 deployments also support mode 0.
+   envelope/policy fields where required. Fresh deployments on schemas 4, 5, and 6 support mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.

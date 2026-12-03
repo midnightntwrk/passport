@@ -19,7 +19,8 @@ test('measurement completes without Git and resolves evidence from contract rath
     mkdirSync(join(root, 'scripts'), { recursive: true });
     for (const file of ['measure-signed-bootstrap.mjs', 'git-provenance.mjs'])
       copyFileSync(join(scripts, file), join(root, 'scripts', file));
-    writeFileSync(join(root, 'package.json'), '{"type":"module"}');
+    const { scripts: packageScripts } = JSON.parse(readFileSync(join(scripts, '../package.json'), 'utf8'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: packageScripts }));
     writeFileSync(join(root, 'package-lock.json'), '{}');
     const manifest = { 'runtime-version': 'test-fixture' }, expectedVk = {};
     const add = (directory, name, value) => {
@@ -46,15 +47,24 @@ test('measurement completes without Git and resolves evidence from contract rath
     chmodSync(zkir, 0o755);
     const env = { ...process.env, ZKIR_BIN: zkir };
     for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
-    for (const override of [undefined, 'relative-output', join(temporary, 'absolute-output')]) {
+    const scenarios = [
+      { command: 'measure:signed-bootstrap', directory: 'evidence/signed-bootstrap' },
+      { command: 'measure:grant-authentication', directory: 'evidence/grant-authentication' },
+      { command: 'measure:grant-authentication', override: 'relative output', directory: 'relative output' },
+      { command: 'measure:grant-authentication', override: join(temporary, 'absolute'), directory: join(temporary, 'absolute') },
+      { override: 'direct-relative', directory: 'direct-relative' },
+    ];
+    for (const { command, directory, override } of scenarios) {
       if (override === undefined) delete env.EVIDENCE_DIR;
       else env.EVIDENCE_DIR = override;
-      const run = spawnSync(process.execPath, [join(root, 'scripts/measure-signed-bootstrap.mjs')],
-        { cwd: temporary, env, encoding: 'utf8', timeout: 30_000 });
+      const options = { cwd: temporary, env, encoding: 'utf8', timeout: 30_000 };
+      const run = command
+        ? spawnSync('npm', ['--prefix', root, 'run', command], options)
+        : spawnSync(process.execPath, [join(root, 'scripts/measure-signed-bootstrap.mjs')], options);
       assert.equal(run.error, undefined);
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /PASS keyed schema-6 inventory: 67 circuits, 269 manifest entries/);
-      const result = JSON.parse(readFileSync(join(resolve(root, override ?? 'evidence/grant-authentication'), 'circuit-sizes.json'), 'utf8'));
+      const result = JSON.parse(readFileSync(resolve(root, directory, 'circuit-sizes.json'), 'utf8'));
       assert.equal(result.gitCommit, null);
       assert.equal(result.gitStatus, null);
       assert.equal(result.circuits.length, 67);

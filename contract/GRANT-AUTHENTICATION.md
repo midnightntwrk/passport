@@ -51,6 +51,8 @@ const receipt = await account.issueAuthenticationGrant(device, {
 
 Here `configuration` supplies the pinned network and an `observeNetwork` function that independently reads the chain. For finite expiry, supply the trusted head-time reader and admission and proving budgets used by grant preflight. The consent callback displays the verified client, chain, ACC, grantee public key and arm, operation bytes, caller addresses, and expiry. It returns the owner's approved bounds or `false`. The owner can drop a caller or shorten the expiry. Each issuance draws a fresh scope salt. Save the returned `grant_id`, `scope_salt`, and approved `scope` as the receipt. [Timing options](README.md#grant-preflight-and-explicit-expiry)
 
+Generate a separate grantee key for each account and origin. Under GR-2 the wallet refuses the signing device and keys in its roster for the current epoch. Before consent and again before signing, it checks the ACC's rolling device commitments for the grantee key, including both k256 device envelopes. On a fresh connection or after recovery this check is best-effort. It searches from counter zero through the account's `auth_nonce`, up to 4,096 counters per envelope. A device at a higher counter can be recognised from a retained roster hint. Device removal leaves grants active, so revoke any existing grant issued to that key separately. Recovery invalidates grants from earlier epochs. [MIP-0033 §3.2](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#32-grantee-forms)
+
 For CAIP-25, call `authenticationGrantProperties(chain, elements)` to carry the request under
 `scopedProperties[chain]["midnight:account:grants"]`. The helper preserves ordinary sibling slots.
 After verifying the original transport proof, call `readAuthenticationGrantElement(scopedProperties, chain, slot)`.
@@ -77,7 +79,7 @@ Authentication grants reside exclusively in `auth_grants`. The base §10 sign-in
 
 ## Reproduction
 
-Run from `contract/` with Node 22 and Compact 0.35.0. The keyed build generates the account, registry, and other reference artifacts.
+Run from `contract/` with Node 22 and Compact 0.35.0. The keyed build generates the account, registry, and other reference artefacts.
 
 ```sh
 npm ci
@@ -114,6 +116,6 @@ At implementation revision `48ffb6a`, Compact 0.35.0 generated all 67 account pr
 | `authenticate_with_grant_jubjub` | 104,330 | 2,313 |
 | `authenticate_with_grant_k256` | 118,354 | 2,745 |
 
-The proof server proved 44 contract calls in 26 transactions for the resolver fixture. Ledger v9 verified and applied them in memory with fee balancing disabled. For each grantee arm, the first resolver update consumed nonce zero, incremented the account round once, and preserved custody. The receipt records the account, caller, grant ID, operation, arguments hash, and resolver transition. The public key and signature were private proving inputs. [Resolver proof results](evidence/grant-authentication/resolver-proof.json)
+At fixture revision `5f4e78d`, the proof server proved 44 contract calls in 26 transactions. Ledger v9 verified and applied them in memory with fee balancing disabled. The fixture read the grant nonce, account round, and custody state before and after each arm's first resolver update. Both nonces moved from 0 to 1. The account round advanced once per update, and both custody snapshots matched their pre-update values. The receipt also records the account, caller, grant ID, operation, arguments hash, and resolver transition. The public key and signature were private proving inputs. [Resolver proof results](evidence/grant-authentication/resolver-proof.json)
 
 To run the proof check against a local proof server, set `PASSPORT_GRANT_PROOF_SERVER` to its URL before running `npm run test:grant-authentication-registry`. The dedicated CI lane starts the pinned proof server and saves the public results.

@@ -8,7 +8,7 @@
 //      checks are in place and exercised at epoch 0.
 //   9. The proving pipeline's inputs for every gated call are enumerated
 //      and contain no device private key or key share (AUTH-4). The grant-use
-//      witnesses add the grantee signature, policy opening and cofactor points.
+//      witnesses add the grantee signature, policy opening, and cofactor points.
 
 import { runScenario, step, waitForLedger } from './runner.js';
 import { writeEvidence } from './evidence.js';

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { CompiledContract, ContractExecutable, type Contract as CompactContract } from '@midnight-ntwrk/compact-js';
 import { getPublicStates, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
@@ -75,12 +76,14 @@ export async function requirePaymentOperation(providers: Providers, address: str
 
 // The public helper defaults to the current reference bundle. CustodyAccount passes
 // the exact bundle supplied at connect/deploy, together with its witness implementations.
-const referenceAccount = CompiledContract.make('account', Contract).pipe(
-  CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets('contracts/managed/account'));
+const referenceAccount = () => CompiledContract.make('account', Contract).pipe(
+  CompiledContract.withWitnesses(makeWitnesses()),
+  CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))),
+);
 
 /** Resolve both accounts at one block before signing. Both accounts must have the expected payment verifiers. */
 export async function prepareContractPayment(providers: Providers, payer: string, recipient: Uint8Array,
-  color: Uint8Array, amount: bigint, withdrawal: Withdrawal, compiledContract: CompiledContract.CompiledContract<any, any> = referenceAccount) {
+  color: Uint8Array, amount: bigint, withdrawal: Withdrawal, compiledContract: CompiledContract.CompiledContract<any, any> = referenceAccount()) {
   if (recipient.length !== 32 || color.length !== 32 || amount <= 0n || amount >= 1n << 128n) {
     throw new Error('contract payment requires 32-byte recipient and color and a positive Uint<128> amount');
   }

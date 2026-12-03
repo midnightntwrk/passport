@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { ChargedState, CompactTypeBoolean, CompactTypeBytes, CompactTypeJubjubPoint, CompactTypeUnsignedInteger, StateMap, StateValue, type CompactType } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
-import type { HistoricalLedgerReaders } from '../wallet/account-ledger.js';
+import { readAccountLedger, type HistoricalLedgerReaders } from '../index.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
   type AnyGrantee } from '../wallet/signer.js';
@@ -332,8 +332,7 @@ test('K256 contract payment refuses envelope 1 before signing', async t => {
 
 const historicalDevice = new JubjubDevice(19n);
 
-function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders,
-  recovery: boolean | 'commitment' = version >= 3n): CustodyAccount {
+function historicalState(version: bigint, recovery: boolean | 'commitment' = version >= 3n): ChargedState {
   // Compact stored the early v1/v2 accounts in one flat array. Adding recovery split
   // the fields into two rows. Signed bootstrap later added two cells before grants.
   const array = (fields: StateValue[]) => fields.reduce((a, f) => a.arrayPush(f), StateValue.newArray());
@@ -355,7 +354,12 @@ function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders,
   }
   const split = version >= 4n ? 12 : 10;
   const root = recovery ? array([array(fields.slice(0, split)), array(fields.slice(split))]) : array(fields);
-  const data = new ChargedState(root);
+  return new ChargedState(root);
+}
+
+function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders,
+  recovery: boolean | 'commitment' = version >= 3n): CustodyAccount {
+  const data = historicalState(version, recovery);
   const providers = { publicDataProvider: { queryContractState: async () => ({ data }) },
     privateStateProvider: { get: async () => emptyCoinStore(), set: async () => {} } };
   const handle = { callTx: { withdraw_unshielded_with_jubjub: async () => ({ public: { txId: 'withdrawal' } }) } };
@@ -417,10 +421,11 @@ test('matching schema-3 and schema-4 readers preserve grant openings and expose 
       *[Symbol.iterator]() { yield [tag, record]; } } };
     const read = () => old as any;
     const unused = () => { throw new Error('reader from a different schema was selected'); };
-    const account = historicalAccount(version, { schema3Ledger: version === 3n ? read : unused,
-      schema4Ledger: version === 4n ? read : unused });
-    const current = await account.ledgerState();
+    const readers = { schema3Ledger: version === 3n ? read : unused, schema4Ledger: version === 4n ? read : unused };
+    const account = historicalAccount(version, readers);
+    const current = readAccountLedger(historicalState(version), readers);
     const lookup = (await account.grantRecord(tag))!;
+    assert.deepEqual(current.grants.lookup(tag), lookup);
     assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);
     assert.equal(lookup.scope.op_withdraw_unshielded, true);
     assert.deepEqual(lookup.scope.object_commit, b(3));
