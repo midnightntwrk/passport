@@ -9,6 +9,7 @@ import { CustodyAccount } from '../wallet/account.js';
 import { AccountSim } from './sim.js';
 import {
   AUTHENTICATE, authenticationIdentity, authenticationPolicy, checkAuthenticationApproval,
+  authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt, decodeAuthenticationReceipt,
   checkAuthenticationRequest, confirmAuthenticationGrant, signAuthenticationIssue, signAuthenticationUse,
   type AuthenticationRequestElement, type AuthenticationConsent,
 } from '../wallet/authentication-grant.js';
@@ -42,6 +43,33 @@ test('authentication consent accepts a subset and rejects widening, noncanonical
   ]) assert.throws(() => checkAuthenticationApproval(bounds, { ...bounds, ...change }), /invalid_scope/);
   assert.throws(() => checkAuthenticationRequest({ ...element, bounds: { ...bounds, other: 1 } } as any), /invalid_request/);
   assert.throws(() => checkAuthenticationRequest({ ...element, scope: [AUTHENTICATE, 'midnight:account:read'] } as any), /invalid_scope/);
+});
+
+test('CAIP-25 carriage preserves siblings and validates all slots under the selected chain', () => {
+  const read = { slot: 2, scope: ['midnight:account:read'] };
+  const { scopedProperties } = authenticationGrantProperties('undeployed', [read, element]);
+  assert.deepEqual(scopedProperties, { 'midnight:undeployed': { 'midnight:account:grants': [read, element] } });
+  assert.deepEqual(readAuthenticationGrantElement(scopedProperties, 'undeployed', 1), element);
+  assert.deepEqual(readAuthenticationGrantElement({ undeployed: scopedProperties['midnight:undeployed'] }, 'midnight:undeployed', 1), element);
+  assert.throws(() => readAuthenticationGrantElement(scopedProperties, 'undeployed', read.slot), /invalid_scope/);
+  assert.throws(() => authenticationGrantProperties('undeployed', [{ ...read, slot: element.slot }, element]), /duplicate grant slot/);
+  assert.throws(() => readAuthenticationGrantElement({ undeployed: { 'midnight:account:grants': [element, element] } }, 'undeployed', 1), /duplicate grant slot/);
+  assert.throws(() => readAuthenticationGrantElement({ ...scopedProperties, undeployed: {} }, 'undeployed', 1), /ambiguous/);
+  assert.throws(() => readAuthenticationGrantElement(scopedProperties, 'midnight:mainnet', 1), /invalid_request/);
+});
+
+test('an authentication wire receipt has three parameters, with a strict unpadded base64url scope', () => {
+  const approved = { grant_id: issuance.grantee.grant_id, scope_salt: scope.scope_salt, scope: bounds };
+  const wire = encodeAuthenticationReceipt(approved);
+  assert.deepEqual(decodeAuthenticationReceipt(wire), approved);
+  const encode = (text: string) => Buffer.from(text, 'utf8').toString('base64url');
+  const reordered = JSON.stringify({ callers: bounds.callers, expires_at: bounds.expires_at, operation: bounds.operation }, null, 1);
+  assert.deepEqual(decodeAuthenticationReceipt({ ...wire, scope: encode(reordered) }), approved);
+  const duplicate = JSON.stringify(bounds).replace('{', '{"\\u006fperation":0,');
+  for (const scope of [encode(duplicate), encode('[]'), wire.scope + '=', Buffer.from([0xff]).toString('base64url')]) {
+    assert.throws(() => decodeAuthenticationReceipt({ ...wire, scope }), /invalid_request/);
+  }
+  assert.throws(() => decodeAuthenticationReceipt({ ...wire, view: '' } as any), /invalid_request/);
 });
 
 test('authentication wallet checks grantee admissibility and reproduces both grant identities', () => {
@@ -186,6 +214,8 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   roster.set('revoke_grant_with_jubjub', fixtureVK);
   const capabilities = await wallet.authenticationGrantCapabilities(trusted);
   assert.deepEqual(capabilities.profiles, ['k256']);
+  assert.equal(capabilities.permission, AUTHENTICATE);
+  assert.deepEqual(capabilities.granteeSchemes, [{ scheme: 'ecdsa_secp256k1_sha256', envelope: 0 }]);
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, confirm: () => false }, trusted), /access_denied/);
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: sim.device }, trusted), /known device key/);
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: new JubjubGrantee(29n) }, trusted), /unsupported_scheme/);

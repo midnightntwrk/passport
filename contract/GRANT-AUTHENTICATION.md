@@ -10,7 +10,7 @@ Store **the network and owner ACC address** when the application verifies owners
 - **Grantee rotates its key.** The owner approves a new grant for the replacement key and retires the old grant. The next request presents the replacement ID. The name record keeps its owner address.
 - **Recovery finalises.** The ACC advances its device epoch, invalidating earlier grants. The owner issues a fresh grant and the grantee signs against the new issuance. An ID derived from the same inputs can recur. The account binds every use to the new `issued_at`.
 
-An application that intentionally pins one individual delegate also needs an owner-authorised way to replace that pin. A registry operation covering all names of one ACC authorises its delegate for every such name in that registry. A single-name delegation needs a distinct operation or a separate authenticated per-name restriction. [Resolver fixture](contracts/probe-grant-authentication.compact)
+An application that intentionally pins one individual delegate also needs an owner-authorised way to replace that pin. The resolver fixture can opt into this policy with `set_delegate_binding`. For each change, the owner approves a separate grant whose operation commits to the name, current binding revision, and exact replacement arm and grant ID. The resolver verifies that grant through the stored owner ACC and advances its binding revision. A subsequent resolver update must present the new arm and ID. A registry operation covering all names of one ACC authorises its delegate for every such name in that registry. A single-name delegation needs a distinct operation or a separate authenticated per-name restriction. [Resolver fixture](contracts/probe-grant-authentication.compact)
 
 ## Deploy and discover support
 
@@ -18,7 +18,7 @@ Deploy the new account with `CustodyAccount.deploy(providers, compiledContract, 
 
 The eighth constructor parameter is `initial_network_context: Bytes<32>`. Mode 0 retains a zero seventh parameter (`initial_bootstrap_network`). Mode 1 supplies the same nonzero context for both parameters. The new ledger contains sealed `network_context` and `auth_grants: Map<Bytes<32>, AuthGrant>`. A grant record publishes epoch, generation, issuance counter, nonce, active status, expiry, and a policy commitment. Each of the six ordinary issuers and three authentication issuers checks both maps before occupying an ID. [Account ledger and lifecycle](contracts/account.compact) · [Issuer circuits](contracts/account-auth-grants.compact)
 
-Use a fresh schema-6 deployment. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Check the returned `issuers` and `profiles` for the selected arms. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
+Use a fresh schema-6 deployment. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Check the returned `issuers` and `profiles` for the selected arms. Use `granteeSchemes` to advertise the installed wire schemes. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
 
 | Operation | Supported signing keys | Effect |
 | --- | --- | --- |
@@ -50,6 +50,15 @@ const receipt = await account.issueAuthenticationGrant(device, {
 ```
 
 Here `configuration` supplies the pinned network and an `observeNetwork` function that independently reads the chain. For finite expiry, supply the trusted head-time reader and admission and proving budgets used by grant preflight. The consent callback displays the verified client, chain, ACC, grantee public key and arm, operation bytes, caller addresses, and expiry. It returns the owner's approved bounds or `false`. The owner can drop a caller or shorten the expiry. Each issuance draws a fresh scope salt. Save the returned `grant_id`, `scope_salt`, and approved `scope` as the receipt. [Timing options](README.md#grant-preflight-and-explicit-expiry)
+
+For CAIP-25, call `authenticationGrantProperties(chain, elements)` to carry the request under
+`scopedProperties[chain]["midnight:account:grants"]`. The helper preserves ordinary sibling slots.
+After verifying the original transport proof, call `readAuthenticationGrantElement(scopedProperties, chain, slot)`.
+Use `encodeAuthenticationReceipt(receipt)` for the response's per-record parameters. It encodes
+`scope` as unpadded base64url UTF-8 JSON. The transport supplies the session, chain, and transaction
+fields separately. The receiving wallet calls `decodeAuthenticationReceipt` before checking the
+confirmed record. These helpers, `AUTHENTICATE`, consent types, and `authenticationModuleProvider`
+are exported from the package entry point. [Public wallet exports](src/index.ts)
 
 On the grantee side, prepare one signed invocation against the confirmed authentication record. Use the exact digest recipe published by the consuming contract. For this fixture it covers the registered name and replacement resolver. A new registry or operation needs its own argument encoding.
 

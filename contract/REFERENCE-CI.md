@@ -10,7 +10,7 @@ part of this CI baseline.
 | Lane | Trigger | Evidence and limits |
 |---|---|---|
 | **Reference regression** | Every pull request, pushes to `main`, merge groups, and manual dispatch | Fresh generated runtimes without keys, TypeScript, seven remediation suites, existing offline checks, and locked Rust tests. No proof or node-admission claim. |
-| **Reference proof and localnet** | Manual dispatch only | Complete fresh reference keys, the keyed SDK assembly test, deployment-artefact checks, native-prover controls, and a three-process JubJub recovery journey on a fresh localnet. This is a bounded integration tier, not the full conformance matrix. |
+| **Reference proof and localnet** | Manual dispatch only | Complete fresh reference keys, the keyed SDK assembly test, deployment-artefact checks, native-prover controls, a proof-verified grant-authenticated resolver on an in-memory ledger, and a three-process JubJub recovery journey on a fresh localnet. This is a bounded integration tier, not the full conformance matrix. |
 
 The fast workflow has no path or target-branch filter. This keeps its check
 available for stacked pull requests and the required-check policy configured

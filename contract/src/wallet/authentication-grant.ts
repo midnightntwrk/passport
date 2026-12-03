@@ -86,6 +86,90 @@ export function checkAuthenticationApproval(requested: AuthenticationScope, appr
   }
 }
 
+/** GrantRequest has one grantee and distinct slots across all its grant kinds. */
+function grantSlots(elements: unknown) {
+  if (!Array.isArray(elements) || elements.length === 0) throw new Error('invalid_request: expected a nonempty grant element list');
+  const slots = new Map<number, AuthenticationRequestElement>();
+  const used = new Set<number>();
+  for (const element of elements) {
+    const hasBounds = element != null && Object.hasOwn(element, 'bounds');
+    exactMembers(element, hasBounds ? ['slot', 'scope', 'bounds'] : ['slot', 'scope']);
+    if (!Number.isInteger(element.slot) || element.slot < 0 || element.slot > 255 || !Array.isArray(element.scope) ||
+        !element.scope.length || !Array.from(element.scope).every(s => typeof s === 'string')) throw new Error('invalid_request: malformed grant element');
+    if (used.has(element.slot)) throw new Error('invalid_scope: duplicate grant slot');
+    used.add(element.slot);
+    if (element.scope.includes(AUTHENTICATE)) {
+      checkAuthenticationRequest(element);
+      slots.set(element.slot, element);
+    }
+  }
+  return slots;
+}
+
+function canonicalGrantChain(chain: string) {
+  if (typeof chain !== 'string' || !/^(?:midnight:)?[a-z0-9_-]{1,32}$/.test(chain)) throw new Error('invalid_request: invalid Midnight chain');
+  return chain.startsWith('midnight:') ? chain : `midnight:${chain}`;
+}
+
+/** MIP-0033 §11.1 carrier for authentication elements and any ordinary
+ * sibling elements, which retain their own scope schema and authorisation. */
+export function authenticationGrantProperties(chain: string, elements: readonly { slot: number; scope: readonly string[]; bounds?: unknown }[]) {
+  if (!grantSlots(elements).size) throw new Error('invalid_scope: no authentication element');
+  return { scopedProperties: { [canonicalGrantChain(chain)]: { 'midnight:account:grants': structuredClone(elements) } } };
+}
+
+/** Call after checking the original transport proof. Other scope kinds remain
+ * with their own handlers and all siblings participate in slot uniqueness. */
+export function readAuthenticationGrantElement(properties: Record<string, Record<string, unknown>>, chain: string, slot: number) {
+  const canonical = canonicalGrantChain(chain);
+  const bare = canonical.slice('midnight:'.length);
+  if (!properties || typeof properties !== 'object' || (Object.hasOwn(properties, bare) && Object.hasOwn(properties, canonical))) {
+    throw new Error('invalid_request: ambiguous or missing scoped properties');
+  }
+  const network = properties[canonical] ?? properties[bare];
+  const element = grantSlots(network?.['midnight:account:grants']).get(slot);
+  if (!element) throw new Error('invalid_scope: requested slot has no authentication permission');
+  return structuredClone(element);
+}
+
+export interface AuthenticationWireReceipt { grant_id: string; scope_salt: string; scope: string }
+function checkReceiptFields(id: string, salt: string) {
+  if (typeof id !== 'string' || !hex32.test(id) || typeof salt !== 'string' || !hex32.test(salt)) {
+    throw new Error('invalid_request: authentication receipt requires a canonical ID and salt');
+  }
+}
+
+/** Per-record response parameters. The transport supplies §9.6 session, chain,
+ * and transaction fields separately. An authentication response omits view. */
+export function encodeAuthenticationReceipt(receipt: AuthenticationGrantReceipt): AuthenticationWireReceipt {
+  checkReceiptFields(receipt.grant_id, receipt.scope_salt);
+  checkAuthenticationScope(receipt.scope);
+  return { grant_id: receipt.grant_id, scope_salt: receipt.scope_salt,
+    scope: Buffer.from(JSON.stringify(receipt.scope), 'utf8').toString('base64url') };
+}
+
+export function decodeAuthenticationReceipt(record: AuthenticationWireReceipt): AuthenticationGrantReceipt {
+  exactMembers(record, ['grant_id', 'scope_salt', 'scope']);
+  checkReceiptFields(record.grant_id, record.scope_salt);
+  if (typeof record.scope !== 'string' || !/^[A-Za-z0-9_-]+$/.test(record.scope)) throw new Error('invalid_request: malformed scope encoding');
+  const raw = Buffer.from(record.scope, 'base64url');
+  if (raw.toString('base64url') !== record.scope) throw new Error('invalid_request: noncanonical base64url scope');
+  let text: string;
+  let scope: AuthenticationScope;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+    scope = JSON.parse(text);
+  } catch (cause) {
+    throw new Error('invalid_request: expected UTF-8 JSON scope', { cause });
+  }
+  checkAuthenticationScope(scope);
+  // This scope has exactly three members and no nested objects. Count the
+  // JSON member separators outside strings to catch keys lost by JSON.parse,
+  // including escaped spellings. Serialisation order and whitespace are free.
+  if (text.replace(/"(?:\\.|[^"\\])*"/g, '').split(':').length !== 4) throw new Error('invalid_request: duplicate scope member');
+  return { grant_id: record.grant_id, scope_salt: record.scope_salt, scope };
+}
+
 function authenticationOrigin(clientId: string): Uint8Array {
   if (typeof clientId === 'string') {
     if (/^self:[a-z0-9_-]{1,64}$/.test(clientId) || /^mais:[a-z0-9._~-]{1,128}$/.test(clientId)) return originHash(clientId);
@@ -160,7 +244,12 @@ export async function authenticationCapabilities(state: RuntimeState | null,
     ['issue_auth_grant', 'revoke_grant', 'revoke_all_grants'].every(base => installed.has(`${base}_with_${arm}`)));
   const profiles = (['jubjub', 'k256'] as const).filter(a => installed.has(`authenticate_with_grant_${a}`));
   if (!issuers.length || !profiles.length) throw new Error('account_not_capable: incomplete authentication deployment');
-  return { permission: AUTHENTICATE, snapshot, network, chain: expected.caip2Id, issuers, profiles };
+  // Use the transport's scheme and envelope spellings when advertising the
+  // supported credentials. Each entry here grants the same action permission.
+  const granteeSchemes = profiles.map(arm => arm === 'jubjub'
+    ? { scheme: 'schnorr_jubjub' as const }
+    : { scheme: 'ecdsa_secp256k1_sha256' as const, envelope: 0 as const });
+  return { permission: AUTHENTICATE, snapshot, network, chain: expected.caip2Id, issuers, profiles, granteeSchemes };
 }
 
 export function signAuthenticationIssue(device: AnyDevice, account: Uint8Array, id: Uint8Array, digest: Uint8Array, nonce: bigint, counter: bigint) {

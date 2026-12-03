@@ -76,6 +76,11 @@ maintenance signing key and private viewing state stay in the protected
 `privateStateProvider`, which must be durable for recovery across processes.
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
+Resume derives the schema and bootstrap mode from the exact saved deployment intent. Supply the
+original compiled bundle and trusted key provider for a schema-4 or schema-5 checkpoint. Resume
+completes that account’s original 53- or 62-circuit roster respectively. Fresh schema-6 deployments
+have 67 circuits and seal a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
+
 If wave 1 is still settling or the indexer is behind, resume waits for the
 address before retrying submission. A rejected submission is followed by
 another bounded observation; only a matching verified deployment can satisfy

@@ -18,22 +18,21 @@ export interface PreparedGrantAuthentication {
 export function authenticationModuleProvider(address: string, prepared: readonly PreparedGrantAuthentication[],
   otherContracts?: ContractModuleProvider): ContractModuleProvider {
   const calls = structuredClone(prepared);
-  const cursors = new WeakMap<object, number>();
   class PreparedAccount {
     readonly provableCircuits = Object.fromEntries(
       (['authenticate_with_grant_jubjub', 'authenticate_with_grant_k256'] as const).map(circuit =>
         [circuit, async (context: CircuitContext, ...args: Uint8Array[]) => {
-          const tree = context.queryContexts;
-          const index = cursors.get(tree) ?? 0;
+          // The runtime copies its context on entry and retains the completed
+          // callee frames on return. This also starts at zero on a fresh retry.
+          const index = context.callProofDataTrace.filter(frame => frame.contractAddress === address &&
+            (frame.circuitId === 'authenticate_with_grant_jubjub' || frame.circuitId === 'authenticate_with_grant_k256')).length;
           const call = calls[index];
           if (!call || call.circuit !== circuit || args.length !== 3 ||
               !call.args.every((value, i) => equalBytes(value, args[i]))) {
             throw new Error('grant authentication differs from the prepared call');
           }
           const contract = new account.Contract(makeWitnesses(call.witness));
-          const result = await contract.provableCircuits[circuit](context, ...call.args);
-          cursors.set(tree, index + 1);
-          return result;
+          return contract.provableCircuits[circuit](context, ...call.args);
         }]));
   }
   return { resolve: target => target === address

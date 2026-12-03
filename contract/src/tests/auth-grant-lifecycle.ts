@@ -222,6 +222,11 @@ async function lifecycle(owner: AnyDevice) {
     assert.equal(sim.ledger().auth_nonce, nonce);
   }
 
+  // Lexicographic ordering starts at byte zero. Numeric little-endian
+  // comparison of this pair would produce the opposite result.
+  const ordered = ['01' + 'ff'.repeat(31), '02' + '00'.repeat(31)];
+  await submitAuth(await authArgsFor(random(), 0, ordered));
+  await revoke();
   await submitAuth(await authArgsFor(random(), 0, [callers[0]]));
   assert.equal(sim.ledger().auth_grants.lookup(id).active, true);
   await revoke();

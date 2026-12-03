@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { pureCircuits as c } from '../wallet/contract.js';
 import { JUBJUB_R } from '../wallet/signer.js';
 import {
-  TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork,
+  TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork, fixedAccountNetwork,
   createSignedBootstrapRecord, retainBootstrapCredential, assertBootstrapRegistrationAllowed,
   discardUnapprovedBootstrapCredential, prepareSignedBootstrapActivation, signedBootstrapActivationArgs,
   serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, validateRetainedApproval,
@@ -23,6 +24,33 @@ function fixture() {
   return { key, passkey, record };
 }
 const retain = (f: ReturnType<typeof fixture>) => retainBootstrapCredential(f.record, { credentialId: bytes(41), pk: f.passkey.pk });
+
+test('fixed-key deployment verifies indexed genesis and the configured checkpoint', async () => {
+  setNetworkId('undeployed');
+  const heights: number[] = [];
+  const observed = {
+    async queryBlock(query: { type: 'blockHeight'; blockHeight: number }) {
+      assert.equal(query.type, 'blockHeight');
+      const height = query.blockHeight;
+      heights.push(height);
+      const hash = height === 0 ? config.genesisHash : config.anchorHash;
+      return { height, hash: '0x' + Buffer.from(hash).toString('hex') };
+    },
+  };
+  const genesis = { ...config, anchorHeight: 0n, anchorHash: config.genesisHash };
+  assert.deepEqual(await fixedAccountNetwork(observed), deriveBootstrapNetwork(genesis));
+  assert.deepEqual(heights.splice(0), [0]);
+  assert.deepEqual(await fixedAccountNetwork(observed, genesis), deriveBootstrapNetwork(genesis));
+  assert.deepEqual(heights.splice(0), [0]);
+  assert.deepEqual(await fixedAccountNetwork(observed, config), deriveBootstrapNetwork(config));
+  assert.deepEqual(heights.splice(0), [0, 17]);
+  for (const change of [{ caip2Id: 'midnight:preview' }, { genesisHash: bytes() }, { anchorHash: bytes() }]) {
+    await assert.rejects(() => fixedAccountNetwork(observed, { ...config, ...change }), /mismatch/);
+  }
+  for (const block of [null, { height: 10, hash: '11'.repeat(32) }, { height: 0, hash: '11' }]) {
+    await assert.rejects(() => fixedAccountNetwork({ queryBlock: async () => block }, genesis), /cannot resolve block 0/);
+  }
+});
 
 test('B05: client validates canonical network and independently observed genesis/checkpoint before approval', () => {
   assert.deepEqual(assertBootstrapNetwork(config, structuredClone(config)), deriveBootstrapNetwork(config));

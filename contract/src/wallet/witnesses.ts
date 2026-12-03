@@ -161,7 +161,7 @@ export function makeWitnesses(authentication?: GrantAuthenticationWitness): Witn
         const { x, y } = point.toAffine();
         return [x, y];
       }
-      return [ctx.privateState, [coordinates(root), coordinates(doubled), coordinates(doubled.double())]];
+      return [ctx.privateState, [root.toAffine(), coordinates(doubled), coordinates(doubled.double())]];
     },
     held_coin(ctx, color) {
       const pin = ctx.privateState.selectedCoin;

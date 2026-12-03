@@ -21,8 +21,9 @@ struct K256GrantProof {
 witness auth_grant_jubjub_proof(): JubjubGrantProof;
 witness auth_grant_k256_proof(): K256GrantProof;
 // On-curve coordinates for Q, 2Q and 4Q. The circuit checks every doubling
-// and equates both coordinates of 8Q to the original wire coordinates.
-witness auth_grant_cofactor_chain(x: Field, y: Field): Vector<3, [Field, Field]>;
+// and equates both coordinates of 8Q to the original wire coordinates. A
+// native Q selects the Jubjub chip in the pinned ZKIR-v3 backend.
+witness auth_grant_cofactor_chain(x: Field, y: Field): [JubjubPoint, [Field, Field], [Field, Field]];
 
 pure circuit auth_grant_below(value: Bytes<32>, high: Uint<128>, low: Uint<128>): Boolean {
   const hi = slice<16>(value, 16) as Uint<128>;
@@ -52,11 +53,12 @@ circuit auth_grant_jubjub_point(raw: AuthGrantRawPoint): JubjubPoint {
   const y = raw.y as Field;
   assert(x != (0 as Field) || y != (1 as Field), "identity Jubjub point");
   const chain = auth_grant_cofactor_chain(x, y);
-  const [qx, qy] = chain[0];
+  const qx = jubjubPointX(chain[0]);
+  const qy = jubjubPointY(chain[0]);
   const xx = qx*qx;
   const yy = qy*qy;
   assert(10241 * (yy - xx - 1) + 10240 * xx * yy == (0 as Field), "Jubjub cofactor root off curve");
-  require_auth_grant_double(chain[0], chain[1]);
+  require_auth_grant_double([qx, qy], chain[1]);
   require_auth_grant_double(chain[1], chain[2]);
   require_auth_grant_double(chain[2], [x, y]);
   return constructJubjubPoint(x, y);

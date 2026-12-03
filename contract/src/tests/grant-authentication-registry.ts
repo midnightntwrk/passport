@@ -1,6 +1,7 @@
 // Keyed cross-contract conformance. With PASSPORT_GRANT_PROOF_SERVER the same
 // transactions are also proved and applied by ledger-v9 with proof checks on.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -17,26 +18,28 @@ import { AUTHENTICATE, authenticationIdentity, authenticationPolicy, confirmAuth
 import { authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
+import { recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit } from '../wallet/recovery-gate.js';
 import { deriveBootstrapNetwork } from '../wallet/signed-bootstrap.js';
 
 const bytes = (value: number) => new Uint8Array(32).fill(value);
-const network = 'undeployed', blockHash = '11'.repeat(32), now = 1800000000;
-const at = new Date(now * 1000), ttl = new Date((now + 300) * 1000);
+const network = 'undeployed', blockHash = '11'.repeat(32);
 const managed = new URL('../../contracts/managed/', import.meta.url);
 const coin = { bytes: bytes(0) };
 const N = deriveBootstrapNetwork({ caip2Id: 'midnight:undeployed', genesisHash: bytes(7), anchorHeight: 0n, anchorHash: bytes(7) });
 
 test('both grantee profiles authenticate a resolver update atomically across rotation and relay', async t => {
+  let now = 1800000000;
+  const ttl = () => new Date((now + 300) * 1000);
   const states = new Map<string, rt.ContractState>();
   const modules = new Map<string, rt.Module>();
   let chain = ledger.LedgerState.blank(network);
   const url = process.env.PASSPORT_GRANT_PROOF_SERVER;
   const prover = url ? httpClientProvingProvider(url, await nodeZkConfigRegistry(fileURLToPath(managed))) : undefined;
-  function apply(tx: ledger.FinalizedTransaction) {
+  function apply(tx: ledger.FinalizedTransaction | ReturnType<ledger.UnprovenTransaction['bind']>) {
     const strict = new ledger.WellFormedStrictness();
     strict.enforceBalancing = false; // isolated ledger, no wallet/DUST
     strict.verifyContractProofs = true;
-    const verified = tx.wellFormed(chain, strict, at);
+    const verified = tx.wellFormed(chain, strict, new Date(now * 1000));
     const [next, result] = chain.apply(verified, new ledger.TransactionContext(chain, {
       secondsSinceEpoch: BigInt(now), secondsSinceEpochErr: 0, parentBlockHash: blockHash, lastBlockTime: BigInt(now - 1),
     }));
@@ -52,18 +55,23 @@ test('both grantee profiles authenticate a resolver update atomically across rot
       operation.verifierKey = vk; full.setOperation(id, operation);
     }
     const deploy = new ledger.ContractDeploy(full);
-    apply(ledger.Transaction.fromParts(network, undefined, undefined, ledger.Intent.new(ttl).addDeploy(deploy)).mockProve().bind());
+    apply(ledger.Transaction.fromParts(network, undefined, undefined, ledger.Intent.new(ttl()).addDeploy(deploy)).bind());
     states.set(deploy.address, rt.ContractState.deserialize(full.serialize()));
     modules.set(deploy.address, module);
     return deploy.address;
   }
-  const owner = new JubjubDevice(13n), salt = bytes(3);
+  const salt = bytes(3), recovery = new JubjubDevice(19n);
   const account = new Account.Contract(makeWitnesses());
-  const birth = await account.initialState(rt.createConstructorContext(emptyCoinStore(), coin),
-    owner.bootCommitment(salt), bytes(17), new JubjubDevice(19n).pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
-  const acc = await deploy('account', Account, birth.currentContractState, ['activate_initial_device_with_jubjub',
-    'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256']);
-  const A = hexToBytes(acc), accountRef = { bytes: A };
+  async function passport(owner: JubjubDevice) {
+    const birth = await account.initialState(rt.createConstructorContext(emptyCoinStore(), coin),
+      owner.bootCommitment(salt), bytes(17), recovery.pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
+    const address = await deploy('account', Account, birth.currentContractState, ['activate_initial_device_with_jubjub',
+      'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'authenticate_with_grant_jubjub',
+      'authenticate_with_grant_k256', 'recover_submit', 'recover_finalise']);
+    return { address, owner, counter: 0n };
+  }
+  const primary = await passport(new JubjubDevice(13n));
+  const acc = primary.address, A = hexToBytes(acc), accountRef = { bytes: A };
   const registry = new Registry.Contract({});
   async function register(name: Uint8Array) {
     const birth = await registry.initialState(rt.createConstructorContext(undefined, coin), accountRef, name);
@@ -71,13 +79,15 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   }
   const name = bytes(21), otherName = bytes(22);
   const target = await register(name), other = await register(otherName);
+  const unlistedName = bytes(24), unlisted = await register(unlistedName);
   const baseModules: rt.ContractModuleProvider = { resolve: address => modules.has(address) ? async () => modules.get(address)! : undefined };
   const stateProvider = { getContractState: async (_block: string, address: string) => states.get(address) };
   async function execute(address: string, circuitId: string, args: unknown[], prepared: PreparedGrantAuthentication[] = []) {
+    const isAccount = modules.get(address) === Account;
     const context = rt.createCircuitContext({ circuitId, contractAddress: address, contractState: states.get(address)!,
-      coinPublicKeyOrZswapState: coin, privateState: address === acc ? emptyCoinStore() : undefined, parentBlockHash: blockHash, time: now,
+      coinPublicKeyOrZswapState: coin, privateState: isAccount ? emptyCoinStore() : undefined, parentBlockHash: blockHash, time: now,
       crossContract: { stateProvider, moduleProvider: authenticationModuleProvider(acc, prepared, baseModules) } });
-    const impl: rt.ContractInstance = address === acc ? account : registry;
+    const impl: rt.ContractInstance = isAccount ? account : registry;
     const result = await impl.provableCircuits[circuitId](context, ...args);
     const trace = result.context.callProofDataTrace;
     if (prover) {
@@ -93,7 +103,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
           new ledger.PreTranscript(query, frame.publicTranscript, frame.commCommData?.commComm),
           frame.privateTranscriptOutputs, frame.input, frame.output, frame.commCommData?.commCommRand ?? ledger.communicationCommitmentRandomness(), location);
       });
-      const tx = ledger.Transaction.fromParts(network).addCalls({ tag: 'first' }, calls, chain.parameters, ttl);
+      const tx = ledger.Transaction.fromParts(network).addCalls({ tag: 'first' }, calls, chain.parameters, ttl());
       apply((await tx.prove(prover, chain.parameters.transactionCostModel.runtimeCostModel)).bind());
     }
     for (const [addr, query] of Object.entries(result.context.queryContexts)) {
@@ -110,42 +120,52 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     return trace;
   }
 
-  await execute(acc, 'activate_initial_device_with_jubjub', [owner.pk, salt]);
-  const current = () => Account.ledger(states.get(acc)!.data);
+  await execute(acc, 'activate_initial_device_with_jubjub', [primary.owner.pk, salt]);
+  const current = (address = acc) => Account.ledger(states.get(address)!.data);
   const registered = (address = target) => Registry.ledger(states.get(address)!.data);
   const client = 'https://registry.example';
-  const op = Registry.pureCircuits.operation(), policySalt = bytes(29);
-  const bounds = { operation: bytesToHex(op), callers: [target, other].sort(), expires_at: 0 };
-  const element: AuthenticationRequestElement = { slot: 1, scope: [AUTHENTICATE], bounds };
-  const { count, c0, c1, policy } = authenticationPolicy(A, bounds, policySalt);
-  const digest = Account.pureCircuits.derive_auth_grant_scope_digest(accountRef, N, policy, 0n);
-  let counter = 0n;
-  async function issue(grantee: AuthenticationGrantee) {
+  const op = Registry.pureCircuits.operation();
+  async function issue(grantee: AuthenticationGrantee, issuer = primary, scopeOperation = op, slot = 1) {
+    const bounds = { operation: bytesToHex(scopeOperation), callers: [target, other].sort(), expires_at: 0 };
+    const element: AuthenticationRequestElement = { slot, scope: [AUTHENTICATE], bounds };
+    const A = hexToBytes(issuer.address);
     const { id } = authenticationIdentity(A, grantee, client, element.slot);
-    const auth = await signAuthenticationIssue(owner, A, id, digest, current().auth_nonce, counter);
-    await execute(acc, 'issue_auth_grant_with_jubjub', [id, op, count, c0, c1, 0n, policySalt, ...authArgs(auth)]);
-    counter++;
-    assert.equal(current().grants.member(id), false);
+    const policySalt = new Uint8Array(randomBytes(32));
+    const { count, c0, c1, policy } = authenticationPolicy(A, bounds, policySalt);
+    const digest = Account.pureCircuits.derive_auth_grant_scope_digest({ bytes: A }, N, policy, 0n);
+    const auth = await signAuthenticationIssue(issuer.owner, A, id, digest, current(issuer.address).auth_nonce, issuer.counter);
+    await execute(issuer.address, 'issue_auth_grant_with_jubjub', [id, scopeOperation, count, c0, c1, 0n, policySalt, ...authArgs(auth)]);
+    issuer.counter++;
+    assert.equal(current(issuer.address).grants.member(id), false);
     const receipt = { grant_id: bytesToHex(id), scope_salt: bytesToHex(policySalt), scope: bounds };
-    const prepare = async (caller: string, registeredName: Uint8Array, next: Uint8Array, offset = 0n) => {
-      const checked = await confirmAuthenticationGrant(A, current(), grantee, client, element, receipt);
+    const prepareDigest = async (caller: string, argsHash: Uint8Array, offset = 0n) => {
+      const checked = await confirmAuthenticationGrant(A, current(issuer.address), grantee, client, element, receipt);
       const record = { ...checked.record, nonce: checked.record.nonce + offset };
-      return signAuthenticationUse(A, N, grantee, { ...checked, record }, hexToBytes(caller),
-        Registry.pureCircuits.arguments_hash(registeredName, next));
+      return signAuthenticationUse(A, N, grantee, { ...checked, record }, hexToBytes(caller), argsHash);
     };
-    return { id, prepare };
+    const prepare = (caller: string, registeredName: Uint8Array, next: Uint8Array, offset = 0n) =>
+      prepareDigest(caller, Registry.pureCircuits.arguments_hash(registeredName, next), offset);
+    return { id, prepare, prepareDigest };
   }
   const statesBefore = () => [...states.values()].map(s => Buffer.from(s.serialize()));
   const custody = () => {
     const l = current();
-    return { balances: [...l.unshielded_balances], inbox: [...l.inbox], encryptionKey: l.enc_key, inboxCount: l.inbox_count };
+    return { assets: [...ledger.ContractState.deserialize(states.get(acc)!.serialize()).balance],
+      balances: [...l.unshielded_balances], inbox: [...l.inbox], encryptionKey: l.enc_key, inboxCount: l.inbox_count };
   };
   const initialCustody = custody();
-  for (const grantee of [new JubjubGrantee(31n), new K256Grantee(37n)]) {
-    const k256 = grantee.arm === 'k256', { id, prepare } = await issue(grantee);
+  const first = new JubjubGrantee(31n), replacement = new K256Grantee(37n);
+  const delegates = [{ grantee: first, grant: await issue(first) }, { grantee: replacement, grant: await issue(replacement) }];
+  for (const { grantee, grant: { id, prepare } } of delegates) {
+    const k256 = grantee.arm === 'k256';
+    const otherId = delegates.find(d => d.grantee !== grantee)!.grant.id;
+    const otherRecord = current().auth_grants.lookup(otherId);
     const next = bytes(k256 ? 46 : 45), signed = await prepare(target, name, next);
     const args = [k256, id, name, next];
-    const before = current().round;
+    // A second signature for this nonce authorises different resolver bytes.
+    const competingNext = bytes(92);
+    const competing = await prepare(target, name, competingNext);
+    const before = current().round, previousResolver = registered().resolver;
     const trace = await execute(target, 'set_resolver', args, [signed]);
     assert.deepEqual(trace.map(f => [f.contractAddress, f.circuitId]), [[acc, signed.circuit], [target, 'set_resolver']]);
     const encoded = new rt.CompactTypeBytes(32);
@@ -156,10 +176,21 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     assert.deepEqual(registered().owner, accountRef);
     assert.deepEqual(registered().resolver, next);
     assert.deepEqual(custody(), initialCustody);
-    t.diagnostic(`${grantee.arm} grant ${bytesToHex(id)}; registry ${target}; resolver ${bytesToHex(next)}; nonce 0 -> 1`);
+    t.diagnostic('grant-action ' + JSON.stringify({
+      arm: grantee.arm, account: acc, grantId: bytesToHex(id), caller: target,
+      action: 'set_resolver', operation: bytesToHex(op), argumentsHash: bytesToHex(signed.args[2]),
+      previousResolver: bytesToHex(previousResolver), resolver: bytesToHex(registered().resolver),
+      nonceBefore: 0, nonceAfter: 1, roundBefore: before.toString(), roundAfter: current().round.toString(),
+      custodyUnchanged: true,
+    }));
 
     const unchanged = statesBefore();
     await assert.rejects(execute(target, 'set_resolver', args, [signed]));
+    await assert.rejects(execute(target, 'set_resolver', [k256, id, name, competingNext], [competing]));
+    await assert.rejects(execute(target, 'set_resolver', [k256, id, otherName, next], [signed]), /unknown name/);
+    // The top-level relay is listed, its child is not. The child calls the ACC.
+    await assert.rejects(execute(target, 'relay', [{ bytes: hexToBytes(unlisted) }, k256, id, unlistedName, next],
+      [await prepare(target, unlistedName, next)]), /outside authentication audience/);
     const zero = bytes(0);
     await assert.rejects(execute(target, 'set_resolver', [k256, id, name, zero], [await prepare(target, name, zero)]), /empty resolver/);
     await assert.rejects(execute(other, 'set_resolver', [k256, id, otherName, next], [await prepare(target, otherName, next)]));
@@ -177,10 +208,88 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     assert.deepEqual(custody(), initialCustody);
     const old = await prepare(target, name, next);
     const ctx = { contractAddress: A, authNonce: current().auth_nonce };
-    const auth = owner.sign(jubjubChallenges.revokeGrant(ctx, owner.pk, id), counter);
+    assert.deepEqual(current().auth_grants.lookup(otherId), otherRecord);
+    const auth = primary.owner.sign(jubjubChallenges.revokeGrant(ctx, primary.owner.pk, id), primary.counter);
     await execute(acc, 'revoke_grant_with_jubjub', [id, ...authArgs(auth)]);
-    counter++;
+    primary.counter++;
     await assert.rejects(execute(target, 'set_resolver', args, [old]));
   }
+  // This grantee has a valid grant from a different ACC for the same registry.
+  // The resolver always selects the ACC recorded at registration.
+  const foreign = await passport(new JubjubDevice(23n));
+  await execute(foreign.address, 'activate_initial_device_with_jubjub', [foreign.owner.pk, salt]);
+  const foreignGrant = await issue(first, foreign), next = bytes(83);
+  const foreignSig = await foreignGrant.prepare(target, name, next);
+  const unchanged = statesBefore();
+  await assert.rejects(execute(target, 'set_resolver', [false, foreignGrant.id, name, next], [foreignSig]),
+    /identity|grant id|unknown authentication grant/i);
+  assert.deepEqual(statesBefore(), unchanged);
+
+  // Recovery retires delegations but preserves the owner ACC in the name record.
+  const before = await issue(replacement), old = await before.prepare(target, name, next);
+  const successor = new JubjubDevice(41n), successorRecovery = new JubjubDevice(43n);
+  const state = current(), nowUpper = BigInt(now + 1);
+  const challenge = recoverSubmitChallenge({ contractAddress: A, authNonce: state.auth_nonce }, recovery.pk,
+    successor.pk, successorRecovery.pk, state.device_epoch + 1n, nowUpper);
+  const signatures = signRecoverSubmit(recovery, successor, challenge, { successorRecoveryPk: successorRecovery.pk,
+    expectedEpoch: state.device_epoch, expectedNonce: state.auth_nonce, nowUpper });
+  await execute(acc, 'recover_submit', recoverSubmitArgs(signatures));
+  now += 65;
+  await execute(acc, 'recover_finalise', []);
+  const update = [true, before.id, name, next];
+  await assert.rejects(execute(target, 'set_resolver', update, [old]));
+  primary.owner = successor;
+  primary.counter = 0n;
+  const recovered = await issue(replacement);
+  assert.deepEqual(recovered.id, before.id);
+  await assert.rejects(execute(target, 'set_resolver', update, [old]));
+  await execute(target, 'set_resolver', update, [await recovered.prepare(target, name, next)]);
+  assert.deepEqual(registered().owner, accountRef);
+  assert.deepEqual(registered().resolver, next);
+  assert.equal(current().auth_grants.lookup(recovered.id).nonce, 1n);
+  assert.deepEqual(custody(), initialCustody);
+  // This name now opts into a particular delegate. Each change of binding
+  // requires owner consent for its exact revision, name, target arm, and id.
+  const nextDelegate = await issue(first);
+  const originalPin = { use_k256: true, id: recovered.id };
+  const newPin = { use_k256: false, id: nextDelegate.id };
+  const controller = new JubjubGrantee(47n);
+  async function approveBinding(pin: typeof newPin, slot: number) {
+    const op = Registry.pureCircuits.binding_operation(name, registered().binding_revision, pin);
+    return issue(controller, primary, op, slot);
+  }
+  const bind = async (authorization: Awaited<ReturnType<typeof issue>>, pin: typeof newPin) => {
+    const hash = Registry.pureCircuits.binding_arguments(name, registered().delegate_binding, pin);
+    const prepared = await authorization.prepareDigest(target, hash);
+    await execute(target, 'set_delegate_binding', [authorization.id, pin], [prepared]);
+  };
+  const initialBinding = await approveBinding(originalPin, 2);
+  await bind(initialBinding, originalPin);
+  assert.deepEqual(registered().delegate_binding.value, originalPin);
+  const afterBinding = statesBefore();
+  const nextAction = await nextDelegate.prepare(target, name, bytes(91));
+  await assert.rejects(execute(target, 'set_resolver', [false, nextDelegate.id, name, bytes(91)], [nextAction]), /differs from binding/);
+  await assert.rejects(execute(target, 'set_resolver', [false, recovered.id, name, next], []), /differs from binding/);
+  await assert.rejects(() => bind(initialBinding, newPin), /prepared call|policy mismatch/);
+  assert.deepEqual(statesBefore(), afterBinding);
+  // Bypass the adapter's argument comparison to exercise the ACC policy gate:
+  // an authentic grantee cannot recast its original one-target grant as another.
+  const wrongHash = Registry.pureCircuits.binding_arguments(name, registered().delegate_binding, newPin);
+  const wrong = await initialBinding.prepareDigest(target, wrongHash);
+  const wrongOperation = Registry.pureCircuits.binding_operation(name, registered().binding_revision, newPin);
+  await assert.rejects(execute(target, 'set_delegate_binding', [initialBinding.id, newPin],
+    [{ ...wrong, args: [initialBinding.id, wrongOperation, wrongHash] }]), /policy mismatch/);
+  assert.deepEqual(statesBefore(), afterBinding);
+  const rebinding = await approveBinding(newPin, 3);
+  await bind(rebinding, newPin);
+  assert.equal(registered().binding_revision, 2n);
+  await assert.rejects(() => bind(initialBinding, originalPin), /prepared call|policy mismatch/);
+  await assert.rejects(execute(target, 'set_resolver', [true, recovered.id, name, next],
+    [await recovered.prepare(target, name, next)]), /differs from binding/);
+  await execute(target, 'set_resolver', [false, nextDelegate.id, name, bytes(91)], [nextAction]);
+  assert.deepEqual(registered().resolver, bytes(91));
+  assert.deepEqual(registered().delegate_binding.value, newPin);
+  assert.deepEqual(registered().owner, accountRef);
+  assert.deepEqual(custody(), initialCustody);
   t.diagnostic(prover ? 'in-memory ledger verified all successful contract proofs' : 'compiled runtime execution; proof generation disabled');
 });

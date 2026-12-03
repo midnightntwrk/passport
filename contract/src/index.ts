@@ -41,10 +41,13 @@ export {
 export type { EncKeyPair, PlainCoin } from './wallet/inbox.js';
 
 export { CustodyAccount } from './wallet/account.js';
-export { AUTHENTICATE, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant } from './wallet/authentication-grant.js';
+export {
+  AUTHENTICATE, authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt,
+  decodeAuthenticationReceipt, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant,
+} from './wallet/authentication-grant.js';
 export type {
   AuthenticationConsent, AuthenticationCredential, AuthenticationGrantee, AuthenticationGrantReceipt,
-  AuthenticationGrantRequest, AuthenticationNetwork, AuthenticationRequestElement, AuthenticationScope,
+  AuthenticationGrantRequest, AuthenticationNetwork, AuthenticationRequestElement, AuthenticationScope, AuthenticationWireReceipt,
 } from './wallet/authentication-grant.js';
 export { authenticationModuleProvider } from './wallet/authentication-module.js';
 export type { PreparedGrantAuthentication } from './wallet/authentication-module.js';

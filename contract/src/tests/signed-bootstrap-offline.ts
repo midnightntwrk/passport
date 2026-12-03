@@ -24,7 +24,7 @@ const evidenceDirectory = process.env.WRITE_EVIDENCE === '1'
 // Validate the complete capture before either test publishes any artefacts.
 // Runtime-only compilation emits the IR too; prover/verifier keys are not needed.
 const captureInputs = ['contracts/account.compact', 'contracts/account-p256.compact',
-  'contracts/account-bootstrap.compact', 'contracts/webauthn.compact',
+  'contracts/account-bootstrap.compact', 'contracts/account-auth-grants.compact', 'contracts/account-auth-grant-use.compact', 'contracts/webauthn.compact',
   'contracts/managed/account/contract/index.js', 'contracts/managed/account/zkir/activate_initial_passkey.zkir'];
 const captureFingerprints = evidenceDirectory && Object.fromEntries(captureInputs.map(file => {
   let input: Buffer;
@@ -123,7 +123,7 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
   const s = (7n + challenge * 5n) % JUBJUB_R;
   if (!evidenceDirectory) return;
   mkdirSync(evidenceDirectory, { recursive: true });
-  const sourceHashes = Object.fromEntries(['account.compact', 'account-bootstrap.compact', 'account-p256.compact', 'webauthn.compact'].map(file =>
+  const sourceHashes = Object.fromEntries(['account.compact', 'account-bootstrap.compact', 'account-p256.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'].map(file =>
     [file, captureFingerprints![`contracts/${file}`]]));
   writeFileSync(resolve(evidenceDirectory, 'independent-vectors.json'), JSON.stringify({
     description: 'Public deterministic test scalars only; generated helpers checked against independent SHA-256 byte encodings',
