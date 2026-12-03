@@ -95,7 +95,7 @@ export function writeContractPaymentEvidence(staleOnly: boolean, verdict: Verdic
   const name = staleOnly ? 'localnet-stale' : 'localnet';
   const partial = `${name}-${process.pid}-partial.json`;
   writeEvidence({ testId: '224', name: 'unshielded-contract-localnet', verdict,
-    description: 'Schema-5 device and grant contract payments with two root calls in one intent',
+    description: 'Unshielded contract payments authorised by a device or grant, with two root calls in one intent',
     note, details: { provenance, observations, detail } }, evidenceDir, partial);
   if (verdict === 'PASS') {
     const final = path.resolve(evidenceDir, `${name}.json`);
