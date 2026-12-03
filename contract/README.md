@@ -122,7 +122,13 @@ settlement under concurrent payers still need separate evidence. Run
 regressions alongside the new offline cases.
 
 Deploy a fresh schema-6 account to issue authentication grants. Connect to an existing account with its original
-compiled contract. Balance and inbox reads use the deployed layout. Counter discovery
+compiled contract. For unshielded contract payments, connect the payer with its matching executable and
+verifier keys. Schema-5 and schema-6 payees share the same deposit verifier, so either can receive
+from either payer version. To exercise all four version combinations, set
+`PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original schema-5 `contracts/managed/account`
+directory and run `npm run test:unshielded-contract-keyed` from `contract/`.
+
+Balance and inbox reads use the deployed layout. Counter discovery
 requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
 To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as
 `options.schema3Ledger` or `options.schema4Ledger`, respectively. A wallet can supply

@@ -380,7 +380,7 @@ export class CustodyAccount {
     readonly providers: any,
     readonly privateStateId: string,
     private readonly handle: any,
-    compiledContract?: any,
+    private readonly compiledContract?: any,
     durableChanges?: DurableChangesOptions,
     private readonly ledgerReaders?: HistoricalLedgerReaders,
   ) {
@@ -1362,7 +1362,7 @@ export class CustodyAccount {
       throw new Error('unsupported_scheme: K256 contract payment requires envelope 0');
     }
     const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
-      `withdraw_unshielded_to_contract_with_${device.arm}`);
+      `withdraw_unshielded_to_contract_with_${device.arm}`, this.compiledContract);
     const ctx = { contractAddress: this.addressBytes, authNonce: pay.payerLedger.auth_nonce };
     const { counter, epoch, entry } = await this.requireUseCounter(device, {}, pay.payerLedger);
     const auth = device.arm === 'jubjub'
@@ -1971,7 +1971,7 @@ export class CustodyAccount {
     amount: bigint, recipient: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
     opening = structuredClone(opening);
     const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
-      `withdraw_unshielded_to_contract_with_grant_${grantee.arm}`);
+      `withdraw_unshielded_to_contract_with_grant_${grantee.arm}`, this.compiledContract);
     const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), options, pay.payerLedger);
     checkContractGrantPayment(checked.record, opening, grantee, pay.color, amount, pay.recipient);
     const g = checked.context;

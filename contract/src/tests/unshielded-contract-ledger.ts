@@ -1,10 +1,12 @@
 // Exercise both generated circuits and actual ledger-v9 transaction assembly. The fixture
 // supplies account snapshots, verifier keys, and simulated proving, balancing, and submission.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { copyFile, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CompiledContract } from '@midnight-ntwrk/compact-js';
 import { join } from 'node:path';
-import test, { type TestContext } from 'node:test';
+import test, { after, before, type TestContext } from 'node:test';
 import { ContractState as RuntimeState, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
 import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { ContractState, ContractOperation, LedgerParameters, ZswapChainState, ContractCall, ContractCallPrototype,
@@ -21,13 +23,32 @@ import { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentSt
 
 const receive = 'deposit_unshielded';
 const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url));
-const getVerifierKey = (id: string) => readFile(join(managed, 'keys', id + '.verifier'));
+const historical = process.env.PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS;
+let historicalPackage: string | undefined;
+let schema5Contract: typeof Contract;
+before(async () => {
+  if (!historical) return;
+  // An archived worktree can have a second installed WASM runtime. Load the
+  // original generated code in the test client's runtime, as in a single app.
+  historicalPackage = await mkdtemp(join(tmpdir(), 'passport-schema5-payment-'));
+  const module = join(historicalPackage, 'account.mjs');
+  await copyFile(join(historical, 'contract/index.js'), module);
+  await symlink(fileURLToPath(new URL('../../node_modules', import.meta.url)), join(historicalPackage, 'node_modules'), 'dir');
+  schema5Contract = (await import(pathToFileURL(module).href)).Contract;
+});
+after(async () => {
+  if (historicalPackage) await rm(historicalPackage, { recursive: true, force: true });
+});
 
-async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') {
+async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', payerVersion = 6, payeeVersion = 6) {
+  const payerAssets = payerVersion === 5 ? historical! : managed;
+  const payeeAssets = payeeVersion === 5 ? historical! : managed;
+  const getVerifierKey = (id: string) => readFile(join(payerAssets, 'keys', id + '.verifier'));
   const send = route === 'device' ? 'withdraw_unshielded_to_contract_with_jubjub' : 'withdraw_unshielded_to_contract_with_grant_jubjub';
   setNetworkId('undeployed');
   const birth = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n };
-  const payer = await AccountSim.create(birth), payee = await AccountSim.createDormant(birth);
+  const payer = await AccountSim.create({ ...birth, schema5Contract: payerVersion === 5 ? schema5Contract : undefined });
+  const payee = await AccountSim.createDormant({ ...birth, schema5Contract: payeeVersion === 5 ? schema5Contract : undefined });
   // An asymmetric color and a value spanning 64 bits catch byte reversal and
   // narrowing even if the same mistake affects both roots.
   const amount = route === 'device' ? 20n : (1n << 65n) + 258n;
@@ -52,7 +73,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     const state = ContractState.deserialize(data.serialize());
     if (sim === payer) state.balance = new Map([[{ tag: 'unshielded', raw }, funding]]);
     const operation = new ContractOperation();
-    operation.verifierKey = await getVerifierKey(circuitId);
+    operation.verifierKey = await readFile(join(sim === payer ? payerAssets : payeeAssets, 'keys', circuitId + '.verifier'));
     state.setOperation(circuitId, operation);
     states.set(sim.addressHex, RuntimeState.deserialize(state.serialize()));
   }
@@ -186,11 +207,21 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
     ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
     : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
+  if (payerVersion === 5) {
+    const signer = t.mock.method(grantee, 'sign');
+    await assert.rejects(payFromWallet, /matching compiled payment bundle/);
+    assert.equal(signer.mock.callCount(), 0);
+    stateReads.length = 0;
+    indexedBlock = 0;
+    Object.assign(account, { compiledContract: CompiledContract.make('account', schema5Contract).pipe(
+      CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets(payerAssets)) });
+  }
   assert.deepEqual(await payFromWallet(), { txId: ack });
   // Both routes sign the pinned snapshot and recheck their authority before proving.
   assert.deepEqual(stateReads, [1, 2].flatMap(block =>
     [payer, payee].map(sim => [sim.addressHex, block.toString().padStart(64, '0')])));
   assert.deepEqual(order, ['prove', 'balance', 'submit']);
+  if (payerVersion === 5 || payeeVersion === 5) return;  // Shared assembly checks above cover each historical combination.
 
   await t.test('self payments and unfunded amounts are refused before approval', async t => {
     const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
@@ -421,3 +452,10 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
 
 test('a device NIGHT payment builds matching roots in one fallible intent', t => exerciseWalletPayment(t, 'device'));
 test('a pinned grant pays the full non-native amount in one fallible intent', t => exerciseWalletPayment(t, 'grant'));
+
+if (historical) {
+  for (const [payerVersion, payeeVersion] of [[5, 5], [5, 6], [6, 5]]) {
+    test(`a schema-${payerVersion} grant pays a schema-${payeeVersion} account with the original payer executable`,
+      t => exerciseWalletPayment(t, 'grant', payerVersion, payeeVersion));
+  }
+}

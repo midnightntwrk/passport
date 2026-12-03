@@ -19,7 +19,7 @@ import {
   proofDataIntoSerializedPreimage,
 } from '@midnight-ntwrk/compact-runtime';
 
-import { Contract, ledger, type Ledger, type JubjubPoint } from '../wallet/contract.js';
+import { Contract, type Ledger, type JubjubPoint } from '../wallet/contract.js';
 import {
   recoveryKey,
   signRecoverSubmit,
@@ -33,8 +33,11 @@ import {
 } from '../wallet/witnesses.js';
 import { JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder } from '../wallet/signer.js';
 import { hexToBytes } from '../wallet/hex.js';
+import { readAccountLedger } from '../wallet/account-ledger.js';
 
 export interface SimOptions {
+  /** Original schema-5 bundle for historical payment compatibility tests. */
+  schema5Contract?: typeof Contract;
   vetoWindowSeconds: bigint;
   initialRecoveryPk: JubjubPoint;
   initialWrap: Uint8Array;
@@ -60,7 +63,7 @@ export class AccountSim {
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
-    this.contract = new (Contract as any)(makeWitnesses());
+    this.contract = new (opts.schema5Contract ?? Contract)(makeWitnesses());
     this.impure = this.contract.impureCircuits;
     this.device = JubjubDevice.generate();
     this.address = hexToBytes(this.addressHex.replace(/^0x/, ''));
@@ -90,7 +93,7 @@ export class AccountSim {
       opts.vetoWindowSeconds,
       opts.bootstrapMode ?? 0n,
       opts.bootstrapNetwork ?? new Uint8Array(32),
-      opts.networkContext ?? (opts.bootstrapMode === 1n ? opts.bootstrapNetwork : new Uint8Array(32).fill(1)),
+      ...(opts.schema5Contract ? [] : [opts.networkContext ?? (opts.bootstrapMode === 1n ? opts.bootstrapNetwork : new Uint8Array(32).fill(1))]),
     );
     sim.state = init.currentContractState.data;
     return sim;
@@ -123,7 +126,7 @@ export class AccountSim {
   }
 
   ledger(): Ledger {
-    return ledger(this.state);
+    return readAccountLedger(this.state);
   }
 
   callContext(): CallContext {
