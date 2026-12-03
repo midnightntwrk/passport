@@ -10,7 +10,7 @@ const runner = resolve(contract, 'scripts/ci-run.mjs');
 const tasks = [];
 const npm = (script, kind = 'tap', pattern = '-') => tasks.push([script.replaceAll(':', '-'), kind, pattern, '--', 'npm', 'run', script]);
 for (const name of ['authentication-grant-wallet', 'device-reconnection', 'grant-preflight', 'recovery-bootstrap', 'multi-coin',
-  'durable-change', 'chain-recovery', 'viewing-recovery', 'input-validation', 'unshielded-contract-offline', 'signed-bootstrap-offline', 'signed-bootstrap-evidence', 'signed-bootstrap-measure']) npm(`test:${name}`);
+  'durable-change', 'chain-recovery', 'viewing-recovery', 'input-validation', 'unshielded-contract-offline', 'signed-bootstrap-offline', 'signed-bootstrap-evidence', 'grant-authentication-measure']) npm(`test:${name}`);
 npm('test:signed-bootstrap-runner', 'command');
 for (const name of ['unit', 'recovery-offline', 'recovery-sim', 'grants-capability-offline']) {
   npm(`test:${name}`, 'scenario', name === 'unit' ? 'unit-offline' : name);
@@ -19,7 +19,7 @@ npm('test:p256-offline', 'pattern', '^PASS P-256/WebAuthn:');
 npm('test:ledger-flex-offline', 'pattern', '^PASS 9 Ledger/Chrome native-account test groups;');
 npm('verify:ledger-flex', 'pattern', '^PASS Ledger evidence:');
 npm('test:grants-offline', 'pattern', '^\\s*[1-9]\\d* passed, 0 failed\\s*$');
-npm('test:auth-grant-lifecycle', 'pattern', '^PASS');
+npm('test:auth-grant-lifecycle', 'pattern', '^PASS MIP-0033 authentication issuance vectors, all owner signatures, cross-map occupancy, §10 sign-in eligibility, revocation, and recovery\\.$');
 npm('test:grant-authentication-use', 'pattern', '^Grant authentication use passed both production challenges');
 npm('test:grants-caller-offline', 'pattern', '^PASS caller scope:');
 npm('test:view-envelope-offline', 'pattern', '^PASS: 192-byte envelope,');

@@ -211,9 +211,11 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
     : { ...original, sig_s: (original.sig_s + 1n) % 0x0e7db4ea6533afa906673b0101343b00a6682093ccc81082d0970e5ed6f72cb7n };
   await assert.rejects(() => check(damaged), /signature/);
   const before = sim.state, max = (1n << 64n) - 1n;
-  sim.state = withNonce(before, id, max);
+  sim.state = withNonce(before, id, max - 1n);
+  const lastUse = await check(sign());
+  sim.state = lastUse.context.callContext.currentQueryContext.state;
   assert.deepEqual(sim.ledger().auth_grants.lookup(id), { ...record, nonce: max });
-  await assert.rejects(() => check(sign()), /range|overflow|Uint|bound/i);
+  await assert.rejects(() => check(sign()), /authentication grant nonce exhausted/);
   sim.state = before;
   await revoke();
   const ordinarySalt = new Uint8Array(randomBytes(32));

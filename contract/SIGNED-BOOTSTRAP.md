@@ -188,9 +188,10 @@ Set `EVIDENCE_DIR=/tmp/passport-bootstrap-evidence`
 to keep this run separate from committed evidence. Relative evidence paths
 resolve from `contract/`, regardless of the working directory. Raw captures
 remain local or in CI; the repository retains a compact evidence set.
-`npm run measure:signed-bootstrap` writes `circuit-sizes.json` in the same
-directory after checking every compiler-manifest artefact and runtime verifier-key
-hash in the current keyed build. The [committed schema 5 inventory](evidence/signed-bootstrap/circuit-sizes.json)
+`npm run measure:grant-authentication` checks every compiler-manifest artefact and
+runtime verifier-key hash in the current schema-6 keyed build. It defaults to
+`evidence/grant-authentication/circuit-sizes.json`. Set `EVIDENCE_DIR` to a
+scratch directory to keep a separate run. The [committed schema 5 inventory](evidence/signed-bootstrap/circuit-sizes.json)
 records the contract payment build. The
 [53-circuit schema 4 inventory](evidence/signed-bootstrap/circuit-sizes-schema4.json) describes the original bootstrap run. `ZKIR_BIN` selects the pinned
 native binary. Shape measurement uses `mock-compile`; it is distinct from

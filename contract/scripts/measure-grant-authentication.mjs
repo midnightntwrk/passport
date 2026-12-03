@@ -2,7 +2,7 @@
 // Requires real compiler-generated keys. mock-compile measures circuit shape;
 // it is not reported as proof generation or proof verification.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { arch, cpus, platform, totalmem } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -11,7 +11,11 @@ import { gitProvenance } from './git-provenance.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const managed = resolve(root, 'contracts/managed/account');
-const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/signed-bootstrap');
+const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/grant-authentication');
+const bootstrapArchive = resolve(root, 'evidence/signed-bootstrap');
+if (out === bootstrapArchive || (existsSync(out) && existsSync(bootstrapArchive) && realpathSync(out) === realpathSync(bootstrapArchive))) {
+  throw new Error('The signed-bootstrap inventories are historical. Choose a different EVIDENCE_DIR.');
+}
 const zkir = process.env.ZKIR_BIN ?? 'zkir-v3';
 const hashes = new Map();
 async function sha(file) {

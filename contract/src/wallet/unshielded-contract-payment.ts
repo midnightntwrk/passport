@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { CompiledContract, ContractExecutable, type Contract as CompactContract } from '@midnight-ntwrk/compact-js';
@@ -74,16 +75,27 @@ export async function requirePaymentOperation(providers: Providers, address: str
   return operation;
 }
 
-// The public helper defaults to the current reference bundle. CustodyAccount passes
-// the exact bundle supplied at connect/deploy, together with its witness implementations.
-const referenceAccount = () => CompiledContract.make('account', Contract).pipe(
-  CompiledContract.withWitnesses(makeWitnesses()),
-  CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))),
-);
+async function referenceAccount(version: bigint, withdrawal: Withdrawal, sendKey: Uint8Array, receiveKey: Uint8Array) {
+  if (version === 5n) {
+    const historical = await import('passport-reference-account-schema5');
+    const matches = (id: string, key: Uint8Array) => historical.expectedVk[id] === createHash('sha256').update(key).digest('hex');
+    if (!matches(withdrawal, sendKey) || !matches('deposit_unshielded', receiveKey)) {
+      throw new Error('account_not_capable: payment verifier differs from the schema-5 reference bundle');
+    }
+    return CompiledContract.make<CompactContract.Any, any>('account', historical.Contract).pipe(
+      CompiledContract.withWitnesses(makeWitnesses()),
+      CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../', import.meta.resolve('passport-reference-account-schema5')))),
+    );
+  }
+  return CompiledContract.make<CompactContract.Any, any>('account', Contract).pipe(
+    CompiledContract.withWitnesses(makeWitnesses()),
+    CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))),
+  );
+}
 
 /** Resolve both accounts at one block before signing. Both accounts must have the expected payment verifiers. */
 export async function prepareContractPayment(providers: Providers, payer: string, recipient: Uint8Array,
-  color: Uint8Array, amount: bigint, withdrawal: Withdrawal, compiledContract: CompiledContract.CompiledContract<any, any> = referenceAccount()) {
+  color: Uint8Array, amount: bigint, withdrawal: Withdrawal, compiledContract?: CompiledContract.CompiledContract<any, any>) {
   if (recipient.length !== 32 || color.length !== 32 || amount <= 0n || amount >= 1n << 128n) {
     throw new Error('contract payment requires 32-byte recipient and color and a positive Uint<128> amount');
   }
@@ -104,7 +116,8 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const payerRound = payerLedger.round, payeeRound = readAccountLedger(receiver!.data).round;
   if (payerBalance < amount) throw new Error('insufficient balance');
   const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
-  const executable = ContractExecutable.make<CompactContract.Any, any>(compiledContract);
+  const bundle = compiledContract ?? await referenceAccount(payerLedger.spec_version, withdrawal, sendOp.verifierKey!, receiveOp.verifierKey!);
+  const executable = ContractExecutable.make<CompactContract.Any, any>(bundle);
   const circuits = new Set<string>(executable.getProvableCircuitIds());
   const version = circuits.has('authenticate_with_grant_jubjub') ? 6n : 5n;
   if (payerLedger.spec_version !== version || !circuits.has(withdrawal) || !circuits.has('deposit_unshielded') ||

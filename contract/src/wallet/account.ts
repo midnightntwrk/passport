@@ -45,7 +45,8 @@ import {
   type AssertionProvider, type BrowserCredentialMetadata, type CreateCredentialOptions,
 } from './webauthn.js';
 import {
-  fixedAccountNetwork, assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
+  verifiedFixedAccountNetwork, assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
+  readStoredBootstrapNetwork, storeBootstrapNetwork, type StoredBootstrapNetwork,
   prepareSignedBootstrapActivation, retainBootstrapCredential, signedBootstrapActivationArgs,
   signedBootstrapPolicy, validateRetainedApproval, type BootstrapCredential, type BootstrapNetworkConfig,
   type RetainedSignedBootstrapApproval, type SignedBootstrapRecord, type TemporaryBootstrapKey,
@@ -385,6 +386,7 @@ export class CustodyAccount {
     private readonly compiledContract?: any,
     durableChanges?: DurableChangesOptions,
     private readonly ledgerReaders?: HistoricalLedgerReaders,
+    private readonly storedDeploymentNetwork?: StoredBootstrapNetwork,
   ) {
     if (durableChanges) {
       if (!durableChanges.networkId?.trim() || !durableChanges.journalStore || !durableChanges.adapter) {
@@ -432,6 +434,11 @@ export class CustodyAccount {
     }
   }
 
+  /** Public preimage retained at deployment and restored with the account's private-state ID. */
+  get deploymentNetwork(): BootstrapNetworkConfig | undefined {
+    return this.storedDeploymentNetwork && readStoredBootstrapNetwork(this.storedDeploymentNetwork);
+  }
+
   static async deploy(
     providers: any,
     compiledContract: any,
@@ -470,7 +477,8 @@ export class CustodyAccount {
   }> {
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
-      const initialPrivateState = emptyCoinStore(encKeys.secretKey);
+      const network = await verifiedFixedAccountNetwork(providers.publicDataProvider, opts?.network);
+      const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(network.configuration) };
       // kernel.self() is not available in the constructor, so the initial
       // entry cannot be inserted at deploy time; the constructor stores a
       // salted boot commitment and the arm's activate_initial_device inserts
@@ -496,7 +504,7 @@ export class CustodyAccount {
       const address = await deployAccountInWaves(providers, compiledContract, {
         firstArm: initialDevice.arm,
         args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
-          await fixedAccountNetwork(providers.publicDataProvider, opts?.network)],
+          network.domain],
         privateStateId,
         initialPrivateState,
         retireAuthority: opts?.retireAuthority,
@@ -507,7 +515,8 @@ export class CustodyAccount {
         privateStateId,
         initialPrivateState,
       });
-      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, opts?.durableChanges);
+      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        opts?.durableChanges, undefined, initialPrivateState.deploymentNetwork);
       account.registerDevice(initialDevice, 0n);
       return { address, salt,
         activate: (device, s) => account.activateInitialDevice(device, s),
@@ -530,11 +539,12 @@ export class CustodyAccount {
     options: SignedBootstrapClientOptions & DeployOptions,
   ) {
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
-    const network = assertBootstrapNetwork(options.network, await options.observeNetwork());
+    const configuration = structuredClone(options.network);
+    const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
     const boot = pureCircuits.derive_signed_boot_commitment(network, temporaryKey.Q, policy);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
-      const initialPrivateState = emptyCoinStore(encKeys.secretKey);
+      const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(configuration) };
       // As in legacy deployment, the default discards a random recovery
       // secret and does NOT establish usable recovery. Supply retained birth
       // recovery explicitly when recovery is required.
@@ -550,7 +560,8 @@ export class CustodyAccount {
         },
       });
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
-      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges);
+      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        options.durableChanges, undefined, initialPrivateState.deploymentNetwork);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -565,7 +576,8 @@ export class CustodyAccount {
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
     if (!equalBytes(policy.origin, record.policy.origin) || !equalBytes(policy.rp_id_hash, record.policy.rp_id_hash)) throw new Error('bootstrap RP policy mismatch');
     if (!equalBytes(addressToBytes(record.deployment.address), record.address)) throw new Error('bootstrap checkpoint belongs to another account');
-    const network = assertBootstrapNetwork(options.network, await options.observeNetwork());
+    const configuration = structuredClone(options.network);
+    const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
     if (!equalBytes(network, record.network)) throw new Error('bootstrap record network mismatch');
     createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
     const birth = readAccountLedger(ContractState.deserialize(record.deployment.initialState).data);
@@ -576,10 +588,12 @@ export class CustodyAccount {
     return withProviderLock(providers.privateStateProvider, async () => {
       const address = await resumeAccountInWaves(providers, record.deployment!);
       const privateStateId = record.deployment!.privateStateId;
-      const initialPrivateState = await providers.privateStateProvider.get(privateStateId);
-      if (!initialPrivateState) throw new Error('missing retained account private state');
+      const stored = await providers.privateStateProvider.get(privateStateId);
+      if (!stored) throw new Error('missing retained account private state');
+      const initialPrivateState = { ...stored, deploymentNetwork: storeBootstrapNetwork(configuration) };
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
-      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges);
+      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        options.durableChanges, undefined, initialPrivateState.deploymentNetwork);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -792,15 +806,16 @@ export class CustodyAccount {
     const privateStateId = options.privateStateId ?? freshPrivateStateId();
     return withProviderGuard(providers.privateStateProvider, address, async () => {
       const stored = options.privateStateId ? await providers.privateStateProvider.get(privateStateId) : null;
+      const initialPrivateState = migrateCoinStore(stored ?? initialState);
       const found = await (findDeployedContract as any)(providers, {
         contractAddress: address,
         compiledContract,
         privateStateId,
-        initialPrivateState: migrateCoinStore(stored ?? initialState),
+        initialPrivateState,
       });
       const { schema3Ledger, schema4Ledger } = options;
       return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges,
-        { schema3Ledger, schema4Ledger });
+        { schema3Ledger, schema4Ledger }, initialPrivateState.deploymentNetwork);
     });
   }
 
@@ -1804,7 +1819,7 @@ export class CustodyAccount {
   /** Verified profiles and issuing arms at the selected account and chain. */
   async authenticationGrantCapabilities(configuration: AuthenticationNetwork) {
     const state = await this.providers.publicDataProvider.queryContractState(this.address);
-    return authenticationCapabilities(state, id => this.providers.zkConfigProvider.getVerifierKey(id), configuration);
+    return authenticationCapabilities(state, id => this.providers.zkConfigProvider.getVerifierKey(id), configuration, this.deploymentNetwork);
   }
 
   /** Direct issuance and transported requests share the approval and attenuation checks. */
@@ -1822,7 +1837,8 @@ export class CustodyAccount {
     if (device.arm === grantee.arm && device.pk.x === pk.x && device.pk.y === pk.y) {
       throw new Error('invalid_request: grantee is a known device key of this account');
     }
-    const context = { network: structuredClone(configuration.network), observeNetwork: () => configuration.observeNetwork() };
+    const context: AuthenticationNetwork = { network: structuredClone(configuration.network),
+      observeNetwork: height => configuration.observeNetwork(height) };
     const read = async () => {
       const available = await this.authenticationGrantCapabilities(context);
       if (!available.profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
@@ -1871,13 +1887,16 @@ export class CustodyAccount {
     for (const hint of this.counters.values()) {
       if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix)) return true;
     }
+    if (state.auth_nonce >= BigInt(COUNTER_PAGE_LIMIT)) {
+      throw new Error('account_not_capable: grantee device check exceeds the wallet counter search limit');
+    }
     // Read the commitments once. A generated member() call re-queries the
     // ledger for each candidate counter and envelope.
     const devices = new Set(Array.from(state.devices, bytesToHex));
     const address = { bytes: this.addressBytes };
     // Wallet enrolment starts at zero. Each use also increments auth_nonce.
     const maxCounter = state.auth_nonce;
-    for (let counter = 0n; counter <= maxCounter && counter < COUNTER_PAGE_LIMIT; counter++) {
+    for (let counter = 0n; counter <= maxCounter; counter++) {
       if (grantee.arm === 'jubjub') {
         const entry = pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter);
         if (devices.has(bytesToHex(entry))) return true;
@@ -1891,10 +1910,11 @@ export class CustodyAccount {
     return false;
   }
 
-  /** Return private inputs for the ACC and public arguments for the consuming contract. */
+  /** Prepare a signed invocation. batchPosition counts earlier uses of this
+   * same grant in the transaction, starting at zero for each grant. */
   async prepareGrantAuthentication(grantee: AuthenticationGrantee, clientId: string,
     request: AuthenticationRequestElement, receipt: AuthenticationGrantReceipt,
-    caller: Uint8Array, argsHash: Uint8Array, configuration: AuthenticationNetwork, timing?: GrantPreflightOptions) {
+    caller: Uint8Array, argsHash: Uint8Array, configuration: AuthenticationNetwork, timing?: GrantPreflightOptions, batchPosition = 0n) {
     request = structuredClone(request);
     receipt = structuredClone(receipt);
     caller = new Uint8Array(caller);
@@ -1902,7 +1922,7 @@ export class CustodyAccount {
     const { snapshot, network, profiles } = await this.authenticationGrantCapabilities(configuration);
     if (!profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
     const checked = await confirmAuthenticationGrant(this.addressBytes, snapshot, grantee, clientId, request, receipt, timing);
-    return signAuthenticationUse(this.addressBytes, network, grantee, checked, caller, argsHash);
+    return signAuthenticationUse(this.addressBytes, network, grantee, checked, caller, argsHash, batchPosition);
   }
 
   /** Revoke one grant: the record becomes a tombstone (`active == false`)

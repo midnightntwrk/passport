@@ -105,3 +105,4 @@ export {
   makeWitnesses,
 } from './wallet/witnesses.js';
 export type { CoinStorePrivateState, MultiCoinStore, StoredCoin, CoinIdentity } from './wallet/witnesses.js';
+export type { BootstrapNetworkConfig } from './wallet/signed-bootstrap.js';

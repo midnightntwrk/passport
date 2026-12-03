@@ -37,7 +37,7 @@ import { readAccountLedger } from '../wallet/account-ledger.js';
 
 export interface SimOptions {
   /** Original schema-5 bundle for historical payment compatibility tests. */
-  schema5Contract?: typeof Contract;
+  schema5Contract?: typeof import('passport-reference-account-schema5').Contract;
   vetoWindowSeconds: bigint;
   initialRecoveryPk: JubjubPoint;
   initialWrap: Uint8Array;
@@ -63,7 +63,8 @@ export class AccountSim {
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
-    this.contract = new (opts.schema5Contract ?? Contract)(makeWitnesses());
+    const witnesses = makeWitnesses();
+    this.contract = opts.schema5Contract ? new opts.schema5Contract(witnesses) : new Contract(witnesses);
     this.impure = this.contract.impureCircuits;
     this.device = JubjubDevice.generate();
     this.address = hexToBytes(this.addressHex.replace(/^0x/, ''));

@@ -13,10 +13,9 @@
     "test:signed-bootstrap": "tsx src/tests/signed-bootstrap-conformance.ts",
     "test:signed-bootstrap-keyed": "node --import tsx --test src/tests/signed-bootstrap-wave.ts",
     "test:signed-bootstrap-evidence": "node --test scripts/signed-bootstrap-evidence.test.mjs",
-    "test:signed-bootstrap-measure": "node --test scripts/measure-signed-bootstrap.test.mjs",
+    "test:grant-authentication-measure": "node --test scripts/measure-grant-authentication.test.mjs",
     "test:signed-bootstrap-runner": "python3 -B -O scripts/test-signed-bootstrap-constraints-runner.py",
-    "measure:grant-authentication": "EVIDENCE_DIR=\"${EVIDENCE_DIR:-evidence/grant-authentication}\" node scripts/measure-signed-bootstrap.mjs",
-    "measure:signed-bootstrap": "node scripts/measure-signed-bootstrap.mjs",
+    "measure:grant-authentication": "node scripts/measure-grant-authentication.mjs",
     "test:input-validation": "tsx --test src/tests/input-validation.ts src/tests/signer-input-validation.ts",
     "test:device-reconnection": "node --import tsx --test src/tests/device-reconnection.ts",
     "test:grant-preflight": "node --import tsx --test src/tests/grant-preflight.ts",
@@ -119,6 +118,7 @@
     "@noble/curves": "2.2.0",
     "@noble/hashes": "2.2.0",
     "effect": "3.22.2",
+    "passport-reference-account-schema5": "file:vendor/passport-reference-account-schema5.tgz",
     "rxjs": "^7.8.2",
     "ws": "^8.19.0"
   }

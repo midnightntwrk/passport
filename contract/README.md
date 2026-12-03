@@ -122,11 +122,20 @@ settlement under concurrent payers still need separate evidence. Run
 regressions alongside the new offline cases.
 
 Deploy a fresh schema-6 account to issue authentication grants. Connect to an existing account with its original
-compiled contract. For unshielded contract payments, connect the payer with its matching executable and
-verifier keys. Schema-5 and schema-6 payees share the same deposit verifier, so either can receive
-from either payer version. To exercise all four version combinations, set
-`PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original schema-5 `contracts/managed/account`
-directory and run `npm run test:unshielded-contract-keyed` from `contract/`.
+compiled contract. For unshielded contract payments, `CustodyAccount` uses the payer's connected executable.
+When called without an executable, `prepareContractPayment` reads the payer's `spec_version` and selects the
+matching reference runtime. Its proving provider still needs the payer's proving keys. Schema-5 and schema-6
+payees share the same deposit verifier, so either can receive from either payer version.
+
+The [local schema-5 package](vendor/passport-reference-account-schema5.tgz) contains the compiler-generated
+runtime, declarations, source map, and seven payment verifier keys. Its `contract/index.js` has SHA-256
+`1870d55a7a8a8570718174ca83286e84f808b6b73ced28853a7c7afc093a9f81`.
+To reproduce it, run the keyed Compact 0.35.0 build at the [archived account revision](https://github.com/midnightntwrk/passport/tree/1c9d7e47c5ad6dd73ddb39f9dbbde0e1188da4f1/contract/contracts).
+From `contract/`, run `python3 scripts/package-schema5-payment-runtime.py /path/to/that/contracts/managed/account --check`.
+The packer verifies each file against the recorded [schema-5 compiler manifest hash](evidence/unshielded-contract-payments/keys.json)
+and compares the rebuilt archive with the committed bytes. Omit `--check` to write the archive.
+Run `npm run test:unshielded-contract-keyed` after a keyed build to exercise all four version combinations.
+Set `PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original managed account directory to exercise the same tests with its verifier files.
 
 The package exports `ledger(state.data, options)` (also named `readAccountLedger`).
 Use `viewingSnapshot(address, ledger(state.data))` to read recovery state.

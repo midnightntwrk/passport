@@ -13,9 +13,10 @@ import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-clie
 import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import * as Account from '../../contracts/managed/account/contract/index.js';
 import * as Registry from '../../contracts/managed/probe-grant-authentication/contract/index.js';
+import { CustodyAccount } from '../wallet/account.js';
 import { authenticationModuleProvider, type PreparedGrantAuthentication } from '../wallet/authentication-module.js';
-import { AUTHENTICATE, authenticationCapabilities, authenticationIdentity, authenticationPolicy, confirmAuthenticationGrant,
-  signAuthenticationIssue, signAuthenticationUse, type AuthenticationGrantee, type AuthenticationRequestElement } from '../wallet/authentication-grant.js';
+import { AUTHENTICATE, authenticationIdentity, authenticationPolicy, signAuthenticationIssue,
+  type AuthenticationGrantee, type AuthenticationRequestElement } from '../wallet/authentication-grant.js';
 import { authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
@@ -65,18 +66,22 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   }
   const salt = bytes(3), recovery = new JubjubDevice(19n);
   const account = new Account.Contract(makeWitnesses());
+  const trustedNetwork = { network: configuration, observeNetwork: async () => configuration };
+  const providers = {
+    publicDataProvider: { queryContractState: async (address: string) => states.get(address) },
+    zkConfigProvider: { getVerifierKey: (id: string) => readFile(new URL('account/keys/' + id + '.verifier', managed)) },
+  };
   async function passport(owner: JubjubDevice) {
     const birth = await account.initialState(rt.createConstructorContext(emptyCoinStore(), coin),
       owner.bootCommitment(salt), bytes(17), recovery.pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
     const address = await deploy('account', Account, birth.currentContractState, ['activate_initial_device_with_jubjub',
       'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'revoke_all_grants_with_jubjub', 'authenticate_with_grant_jubjub',
       'authenticate_with_grant_k256', 'recover_submit', 'recover_finalise']);
-    const capabilities = await authenticationCapabilities(states.get(address)!,
-      id => readFile(new URL('account/keys/' + id + '.verifier', managed)),
-      { network: configuration, observeNetwork: async () => configuration });
+    const wallet: CustodyAccount = Reflect.construct(CustodyAccount, [address, hexToBytes(address), providers, 'registry-test', {}]);
+    const capabilities = await wallet.authenticationGrantCapabilities(trustedNetwork);
     assert.deepEqual(capabilities.issuers, ['jubjub']);
     assert.deepEqual(capabilities.profiles, ['jubjub', 'k256']);
-    return { address, owner, counter: 0n };
+    return { address, owner, wallet, counter: 0n };
   }
   const primary = await passport(new JubjubDevice(13n));
   const acc = primary.address, A = hexToBytes(acc), accountRef = { bytes: A };
@@ -148,13 +153,11 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     issuer.counter++;
     assert.equal(current(issuer.address).grants.member(id), false);
     const receipt = { grant_id: bytesToHex(id), scope_salt: bytesToHex(policySalt), scope: bounds };
-    const prepareDigest = async (caller: string, argsHash: Uint8Array, offset = 0n) => {
-      const checked = await confirmAuthenticationGrant(A, current(issuer.address), grantee, client, element, receipt);
-      const record = { ...checked.record, nonce: checked.record.nonce + offset };
-      return signAuthenticationUse(A, N, grantee, { ...checked, record }, hexToBytes(caller), argsHash);
-    };
-    const prepare = (caller: string, registeredName: Uint8Array, next: Uint8Array, offset = 0n) =>
-      prepareDigest(caller, Registry.pureCircuits.arguments_hash(registeredName, next), offset);
+    const prepareDigest = (caller: string, argsHash: Uint8Array, batchPosition = 0n) =>
+      issuer.wallet.prepareGrantAuthentication(grantee, client, element, receipt, hexToBytes(caller), argsHash,
+        trustedNetwork, undefined, batchPosition);
+    const prepare = (caller: string, registeredName: Uint8Array, next: Uint8Array, batchPosition = 0n) =>
+      prepareDigest(caller, Registry.pureCircuits.arguments_hash(registeredName, next), batchPosition);
     return { id, prepare, prepareDigest };
   }
   const statesBefore = () => [...states.values()].map(s => Buffer.from(s.serialize()));
@@ -219,8 +222,10 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     await execute(target, 'relay', [{ bytes: hexToBytes(other) }, k256, id, otherName, next], [relayed]);
     await execute(other, 'relay', [{ bytes: hexToBytes(target) }, k256, id, name, next], [await prepare(target, name, next)]);
     const last = bytes(71);
-    await execute(target, 'set_resolver_twice', [k256, id, name, next, last],
-      [await prepare(target, name, next), await prepare(target, name, last, 1n)]);
+    // Jubjub repeats identical arguments, while k256 signs two different resolver values.
+    const firstResolver = k256 ? next : last;
+    await execute(target, 'set_resolver_twice', [k256, id, name, firstResolver, last],
+      [await prepare(target, name, firstResolver), await prepare(target, name, last, 1n)]);
     assert.equal(current().auth_grants.lookup(id).nonce, 5n);
     assert.deepEqual(registered().resolver, last);
     assert.deepEqual(custody(), initialCustody);

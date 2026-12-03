@@ -17,7 +17,7 @@ test('measurement completes without Git and resolves evidence from contract rath
   const root = join(temporary, 'contract'), managed = join(root, 'contracts/managed/account');
   try {
     mkdirSync(join(root, 'scripts'), { recursive: true });
-    for (const file of ['measure-signed-bootstrap.mjs', 'git-provenance.mjs'])
+    for (const file of ['measure-grant-authentication.mjs', 'git-provenance.mjs'])
       copyFileSync(join(scripts, file), join(root, 'scripts', file));
     const { scripts: packageScripts } = JSON.parse(readFileSync(join(scripts, '../package.json'), 'utf8'));
     writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', scripts: packageScripts }));
@@ -48,7 +48,6 @@ test('measurement completes without Git and resolves evidence from contract rath
     const env = { ...process.env, ZKIR_BIN: zkir };
     for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
     const scenarios = [
-      { command: 'measure:signed-bootstrap', directory: 'evidence/signed-bootstrap' },
       { command: 'measure:grant-authentication', directory: 'evidence/grant-authentication' },
       { command: 'measure:grant-authentication', override: 'relative output', directory: 'relative output' },
       { command: 'measure:grant-authentication', override: join(temporary, 'absolute'), directory: join(temporary, 'absolute') },
@@ -60,7 +59,7 @@ test('measurement completes without Git and resolves evidence from contract rath
       const options = { cwd: temporary, env, encoding: 'utf8', timeout: 30_000 };
       const run = command
         ? spawnSync('npm', ['--prefix', root, 'run', command], options)
-        : spawnSync(process.execPath, [join(root, 'scripts/measure-signed-bootstrap.mjs')], options);
+        : spawnSync(process.execPath, [join(root, 'scripts/measure-grant-authentication.mjs')], options);
       assert.equal(run.error, undefined);
       assert.equal(run.status, 0, run.stdout + run.stderr);
       assert.match(run.stdout, /PASS keyed schema-6 inventory: 67 circuits, 269 manifest entries/);
@@ -71,5 +70,14 @@ test('measurement completes without Git and resolves evidence from contract rath
       assert.equal(result.manifest.verifiedFiles, 269);
       assert.equal(result.sources['contracts/webauthn.compact'], sha(readFileSync(join(root, 'contracts/webauthn.compact'))));
     }
+    const archive = join(root, 'evidence/signed-bootstrap');
+    mkdirSync(archive);
+    writeFileSync(join(archive, 'circuit-sizes.json'), 'historical inventory');
+    const refused = spawnSync('npm', ['--prefix', root, 'run', 'measure:grant-authentication'], {
+      cwd: temporary, env: { ...env, EVIDENCE_DIR: archive }, encoding: 'utf8',
+    });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /signed-bootstrap inventories are historical/);
+    assert.equal(readFileSync(join(archive, 'circuit-sizes.json'), 'utf8'), 'historical inventory');
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 });

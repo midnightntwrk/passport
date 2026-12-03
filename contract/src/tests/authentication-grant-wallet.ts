@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { jubjub } from '@noble/curves/misc.js';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
 import { ledger, viewingSnapshot } from '../index.js';
-import { ContractOperation, ContractState as LedgerContractState } from '@midnightntwrk/ledger-v9';
+import { ContractMaintenanceAuthority, ContractOperation, ContractState as LedgerContractState,
+  sampleSigningKey, signatureVerifyingKey } from '@midnightntwrk/ledger-v9';
 import { CustodyAccount } from '../wallet/account.js';
 import { AccountSim } from './sim.js';
 import {
@@ -139,6 +140,9 @@ test('response must open the live auth map; both use arms reproduce the publicat
       assert.equal(bytesToHex(result), v.challenge);
     }
     assert.throws(() => signAuthenticationUse(account, network, grantee, checked, new Uint8Array(32), argsHash), /outside approved audience/);
+    assert.throws(() => signAuthenticationUse(account, network, grantee, checked, caller, argsHash, -1n), /batch position/);
+    const lastNonce = (1n << 64n) - 1n;
+    assert.throws(() => signAuthenticationUse(account, network, grantee, checked, caller, argsHash, lastNonce - record.nonce), /grant_exhausted/);
     await assert.rejects(confirmAuthenticationGrant(account, snapshot, grantee, fixture.client_id, element, { ...receipt, scope_salt: '00'.repeat(32) }, timing), /grant_mismatch/);
     await assert.rejects(confirmAuthenticationGrant(account, snapshot, grantee, fixture.client_id, element, { ...receipt, scope: { ...bounds, expires_at: 9 } }, timing), /grant_mismatch/);
     for (const change of [{ active: false }, { epoch: 0n }, { gen: 0n }]) {
@@ -188,12 +192,14 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     ['issue_auth_grant_with_jubjub', fixtureVK], ['authenticate_with_grant_k256', fixtureVK],
     ['issue_grant_v3_with_jubjub', fixtureVK], ['revoke_grant_with_jubjub', fixtureVK], ['revoke_all_grants_with_jubjub', fixtureVK],
   ]);
+  let authority = new ContractMaintenanceAuthority([signatureVerifyingKey(sampleSigningKey())], 1, 0n);
   const providers = {
     zkConfigProvider: { getVerifierKey: async (id: string) => roster.get(id) },
     publicDataProvider: { queryContractState: async () => {
       const state = new RuntimeContractState();
       state.data = sim.state;
       const deployed = LedgerContractState.deserialize(state.serialize());
+      deployed.maintenanceAuthority = authority;
       for (const id of roster.keys()) {
         const op = new ContractOperation(); op.verifierKey = fixtureVK;
         deployed.setOperation(id, op);
@@ -216,6 +222,10 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
       assert.equal('sk' in consent.grantee, false);
       return { ...consent.scope, callers: [scope.caller1] };
     } };
+  await assert.rejects(wallet.authenticationGrantCapabilities(trusted), /retired maintenance authority/);
+  await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request,
+    confirm: () => assert.fail('a live maintenance authority must be refused before consent') }, trusted), /retired maintenance authority/);
+  authority = new ContractMaintenanceAuthority([], 1, 1n);
   roster.delete('revoke_grant_with_jubjub');
   await assert.rejects(wallet.authenticationGrantCapabilities(trusted), /account_not_capable/);
   roster.set('revoke_grant_with_jubjub', fixtureVK);
@@ -277,4 +287,21 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: enrolled,
       confirm: () => assert.fail('known device keys must be refused before consent') }, trusted), /known device key/);
   }
+
+  // Exercise both reads at the bounded wallet-discovery threshold. Only auth_nonce
+  // is substituted. The device set, issuer roster, and verifier checks remain real.
+  const read = fresh.authenticationGrantCapabilities.bind(fresh);
+  let nonce = 4096n;
+  fresh.authenticationGrantCapabilities = async configuration => {
+    const capabilities = await read(configuration);
+    const snapshot = Object.create(capabilities.snapshot, { auth_nonce: { value: nonce } });
+    return { ...capabilities, snapshot };
+  };
+  const novel = new JubjubGrantee(43n);
+  await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel,
+    confirm: () => assert.fail('incomplete device checks must be refused before consent') }, trusted), /counter search limit/);
+  nonce = 4095n;
+  await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel,
+    confirm: consent => { nonce++; return consent.scope; } }, trusted), /counter search limit/);
+  assert.equal(nonce, 4096n);
 });

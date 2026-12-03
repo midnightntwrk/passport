@@ -7,6 +7,7 @@ import { numberToBytesLE } from '@noble/curves/utils.js';
 import type { Witnesses, QualifiedCoin } from './contract.js';
 import { hexToBytes, bytesToHex } from './hex.js';
 import type { ViewingWrapVerification } from './viewing-recovery.js';
+import type { StoredBootstrapNetwork } from './signed-bootstrap.js';
 
 export interface StoredCoin {
   nonceHex: string;
@@ -17,6 +18,8 @@ export interface StoredCoin {
 export interface CoinIdentity { nonce: Uint8Array; color: Uint8Array; value: bigint }
 export interface CoinStorePrivateState {
   encSecretKeyHex: string | null;
+  /** Public network configuration sealed by a schema-6 deployment. */
+  deploymentNetwork?: StoredBootstrapNetwork;
   /** Trusted local verification history, bound to an exact recovery artefact set. */
   viewingWrapVerification?: ViewingWrapVerification;
   /** Absent in the legacy colour-keyed store. */

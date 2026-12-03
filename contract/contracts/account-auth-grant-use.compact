@@ -106,6 +106,7 @@ circuit open_auth_grant(grant_id: Bytes<32>, operation: Bytes<32>, opening: Auth
 }
 
 circuit consume_auth_grant(id: Bytes<32>, g: AuthGrant): [] {
+  assert(g.nonce < 0xffffffffffffffff, "authentication grant nonce exhausted");
   auth_grants.insert(disclose(id), AuthGrant {
     epoch: g.epoch, gen: g.gen, issued_at: g.issued_at, nonce: (g.nonce + 1) as Uint<64>,
     active: g.active, expires_at: g.expires_at, policy: g.policy

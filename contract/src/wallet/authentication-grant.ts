@@ -8,7 +8,7 @@ import { readAccountLedger } from './account-ledger.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { equalBytes } from './webauthn.js';
 import { originHash, type AnyDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
-import { assertBootstrapNetwork, type BootstrapNetworkConfig } from './signed-bootstrap.js';
+import { assertBootstrapNetwork, deriveBootstrapNetwork, type BootstrapNetworkConfig } from './signed-bootstrap.js';
 import { checkGrantExpiry, type GrantPreflightOptions } from './grant-preflight.js';
 import { allCircuits } from './wave-deploy.js';
 import type { GrantAuthenticationWitness } from './witnesses.js';
@@ -21,8 +21,9 @@ export interface AuthenticationRequestElement { scope: [typeof AUTHENTICATE]; sl
 export interface AuthenticationGrantReceipt { grant_id: string; scope_salt: string; scope: AuthenticationScope }
 export interface AuthenticationNetwork {
   network: BootstrapNetworkConfig;
-  /** Read chain identity, genesis hash and checkpoint from a trusted chain adapter. */
-  observeNetwork(): Promise<BootstrapNetworkConfig>;
+  /** Read the selected chain, genesis, and requested checkpoint from one trusted adapter.
+   * Without a height, the adapter may return its configured checkpoint. */
+  observeNetwork(anchorHeight?: bigint): Promise<BootstrapNetworkConfig>;
 }
 export interface AuthenticationConsent {
   permission: typeof AUTHENTICATE;
@@ -220,14 +221,30 @@ export function authenticationPolicy(account: Uint8Array, scope: AuthenticationS
 }
 
 export async function authenticationCapabilities(state: RuntimeState | null,
-  getVerifierKey: (name: string) => Promise<Uint8Array>, configuration: AuthenticationNetwork) {
+  getVerifierKey: (name: string) => Promise<Uint8Array>, configuration: AuthenticationNetwork,
+  deploymentNetwork?: BootstrapNetworkConfig) {
   if (!state) throw new Error('account_not_capable: missing Passport account');
   const snapshot = readAccountLedger(state.data);
   if (snapshot.spec_version !== 6n) throw new Error('account_not_capable: authentication requires schema 6');
   const expected = structuredClone(configuration.network);
-  const network = assertBootstrapNetwork(expected, await configuration.observeNetwork());
+  deploymentNetwork = structuredClone(deploymentNetwork);
+  let network = assertBootstrapNetwork(expected, await configuration.observeNetwork(expected.anchorHeight));
+  if (!equalBytes(network, snapshot.network_context)) {
+    // Legacy clients may have no record of the genesis anchor used by default.
+    // The caller has independently verified the chain, its genesis, and its own checkpoint.
+    const deployment = deploymentNetwork ?? { ...expected, anchorHeight: 0n, anchorHash: expected.genesisHash };
+    if (deployment.caip2Id !== expected.caip2Id || !equalBytes(deployment.genesisHash, expected.genesisHash)) {
+      throw new Error('account_not_capable: deployment network identity mismatch');
+    }
+    network = deployment.anchorHeight === 0n ? deriveBootstrapNetwork(deployment)
+      : assertBootstrapNetwork(deployment, await configuration.observeNetwork(deployment.anchorHeight));
+  }
   if (!equalBytes(network, snapshot.network_context)) throw new Error('account_not_capable: deployment network context mismatch');
   const deployed = ContractState.deserialize(state.serialize());
+  const authority = deployed.maintenanceAuthority;
+  if (authority.committee.length !== 0 || authority.threshold !== 1) {
+    throw new Error('account_not_capable: grant authentication requires a retired maintenance authority');
+  }
   const installed = new Set(deployed.operations());
   const allowed = new Set(allCircuits());
   // An unexpected operation could write either grant map. Each installed key
@@ -283,12 +300,15 @@ export async function confirmAuthenticationGrant(account: Uint8Array, snapshot: 
 /** Prepare the ACC's three public arguments and its private invocation witness
  * separately for the caller's atomic transaction. */
 export function signAuthenticationUse(account: Uint8Array, network: Uint8Array, grantee: AuthenticationGrantee,
-  checked: Awaited<ReturnType<typeof confirmAuthenticationGrant>>, caller: Uint8Array, argsHash: Uint8Array) {
+  checked: Awaited<ReturnType<typeof confirmAuthenticationGrant>>, caller: Uint8Array, argsHash: Uint8Array, batchPosition = 0n) {
   const { id, record, operation, opening } = checked;
   if (!equalBytes(caller, opening.c0.bytes) && (opening.count !== 2n || !equalBytes(caller, opening.c1.bytes))) throw new Error('invalid_scope: caller outside approved audience');
   if (argsHash.length !== 32) throw new Error('invalid_request: argument hash must be 32 bytes');
   const address = { bytes: account };
-  const fields = [id, record.issued_at, network, { bytes: caller }, operation, argsHash, record.nonce] as const;
+  if (typeof batchPosition !== 'bigint' || batchPosition < 0n) throw new RangeError('invalid_request: expected a nonnegative grant batch position');
+  const nonce = record.nonce + batchPosition;
+  if (nonce >= (1n << 64n) - 1n) throw new RangeError('grant_exhausted: authentication nonce cannot advance');
+  const fields = [id, record.issued_at, network, { bytes: caller }, operation, argsHash, nonce] as const;
   let witness: GrantAuthenticationWitness;
   if (grantee.arm === 'jubjub') {
     const sig = grantee.sign((r, g) => pureCircuits.challenge_auth_grant_use_with_jubjub(address, r, grantee.pk, ...fields, g));
