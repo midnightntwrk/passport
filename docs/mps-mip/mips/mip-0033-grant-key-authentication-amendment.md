@@ -2,10 +2,11 @@
 
 **Proposed for local review in [Passport #228](https://github.com/midnightntwrk/passport/issues/228).**
 
-A contract can require the holder of a particular grantee key to approve one application action under a
-live Passport grant. For example, a name registry can ask the name owner's account custody contract
-(ACC) to authenticate the key that signed a resolver update. The signature covers the name and new
-resolver, and the update and grant nonce advance together.
+A contract can ask a Passport account custody contract (ACC) to authenticate the holder of a live
+grant key for one application action. For example, a name registry can record the owner's ACC,
+then ask that account to verify a delegate's signature on a resolver update. The signature covers
+the name and new resolver, and the update and grant nonce advance together. The account address
+identifies the owner across device and grantee key rotations.
 
 This text amends §§3–7 and 9–14 (including §10 on off-chain sign-in), together with the
 Backwards Compatibility Assessment, Security Considerations, and Testing sections of
@@ -21,20 +22,32 @@ review.
 
 ## 1. What a successful call establishes
 
-For account A, expected grant ID I, immediate calling contract C, application operation O, and argument
-digest D, a successful call proves that the private key corresponding to I signed this invocation, and
-that A currently permits it for C and O. The application MUST obtain A and the expected identity from
-its own authenticated state or policy. It MUST derive I using MIP-0033 §4.3 from A, the **expected**
-public key, arm, envelope where applicable, normalised origin hash, and slot. It MAY retain I from a
-registration that verified that same derivation. An id supplied solely by the party requesting the
-action proves possession of whichever credential that party chose.
+For account A, grant ID I, immediate calling contract C, application operation O, and argument
+digest D, a successful call proves that the private key corresponding to I signed this invocation,
+and that A currently permits it for C and O. An application MUST obtain A from its own authenticated
+resource ownership or registration state. It MUST identify the Passport account by its network and
+ACC address across owner device rotation, grantee key rotation, revocation, and account recovery.
+A grantee public key and its grant ID identify an authorisation credential under A. A new grantee
+key generally produces a new I under MIP-0033 §4.3.
+
+For account-level delegation, the application MAY accept I and the supported grantee arm from the
+submitter. The ACC MUST derive I from A, the presented key, arm, envelope where applicable,
+normalised origin hash, and slot under MIP-0033 §4.3. It MUST check that I names a live
+authentication grant with the required caller and operation policy, and verify the signature for
+the application's action. The application chooses O and D from its own action and authenticated
+resource state. For an application policy that requires one particular key, the application MUST
+establish an expected arm and I from authenticated state or policy. It MAY derive I from the
+expected key and MIP-0033 §4.3 fields or retain I from a registration that verified that
+derivation. It MUST compare the presented arm and I with the expected values before the
+account call. The submitter cannot change which policy applies.
 
 The consumer relies on the verification policy installed at A. A registry that accepts arbitrary ACC
 implementations must verify that policy or explicitly trust the owner account to attest the action. A
-matching circuit name alone gives no signature guarantee. The consumer MUST select the entry point for
-the expected arm, construct O and D from the action it will perform, and require that exact call to A in
-the same atomic execution as its state change. Success returns unit. The result concerns this action and
-this key, with no assertion about the human operator or the origin of the current request.
+matching circuit name alone gives no signature guarantee. The consumer MUST select an entry point
+for an arm allowed by its policy, construct O and D from the action it will perform, and require
+that exact call to A in the same atomic execution as its state change. Success returns unit. The
+result concerns this action and this grantee key, with no assertion about the human operator or
+the origin of the current request.
 
 **Eligibility for MIP-0033 §10 sign-in.** An action-authentication grant exists only in
 `auth_grants[id]`. MIP-0033 §10 requires a live ordinary record in `grants[id]` and checks the
@@ -239,8 +252,8 @@ refusal. Direct owner issuance must apply the same consent and policy rules.
 The public cross-contract ABI for each supported grantee arm is
 
 ```text
-authenticate_with_grant_jubjub(expected_id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): []
-authenticate_with_grant_k256  (expected_id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): []
+authenticate_with_grant_jubjub(grant_id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): []
+authenticate_with_grant_k256  (grant_id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): []
 ```
 
 The called ACC obtains the grantee key, origin hash, slot, policy openings, and signature as private
@@ -255,7 +268,7 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
    public key `pk` and the signature announcement `R`. The k256 verifier MUST require a finite,
    on-curve public key with canonical coordinates and derive id with envelope fixed to 0. The Jubjub verifier
    uses the arm-specific identity tag and no envelope byte. Derive id with MIP-0033 §4.3 and
-   require exact equality with `expected_id`. Assert `auth_grants.member(id)` for that derived id.
+   require exact equality with `grant_id`. Assert `auth_grants.member(id)` for that derived id.
    If absent, abort. Only after membership succeeds, read `g = auth_grants.lookup(id)`.
 2. Require `g.active`, `g.epoch == device_epoch`, and `g.gen == grant_generation`. At nonzero
    `g.expires_at`, require `kernel.blockTimeLessThan(g.expires_at)`. Zero skips the time query.
@@ -392,16 +405,32 @@ node ../docs/mps-mip/mips/grant-authentication-hashcheck/verify.mjs
 
 ## 4. Worked resolver call
 
-A registry stores the owner ACC for a name and the expected I established under this amendment’s §1. It verifies the
-actual name against the stored record and constructs the following values from its own circuit inputs.
-Here `pad32` right-pads the fixture’s application strings with zero bytes to 32 bytes.
+A registry verifies registration authority and stores the owner ACC address for each name on its
+network. For a resolver update it reads that ACC from the name record. The submitter supplies a
+grant ID and an arm that the registry supports. The registry constructs O and D from its own
+circuits and requires the account call and resolver write in one atomic execution. Here `pad32`
+right-pads the fixture’s application strings with zero bytes to 32 bytes.
 
 ```text
+owner = registered_owner[registered_name_32]
 O = pad32("registry:set_resolver:v1")
 D = H(pad32("registry:set_resolver:args:v1") || registered_name_32 || new_resolver_32)
-owner.authenticate_with_grant_<arm>(stored_expected_id, O, D)
+owner.authenticate_with_grant_<arm>(presented_grant_id, O, D)
 resolver[registered_name_32] = new_resolver_32
 ```
+
+The registry MUST require a registered owner, select only a supported authentication arm, and
+call that recorded owner ACC. The ACC derives the grant ID from the signing key and checks the
+live grant, operation, caller, and signature under §3. After grantee key rotation, the owner
+issues a grant for the new key and revokes the old grant. The name retains its recorded owner ACC.
+In-place account recovery also retains that address. Recovery invalidates old grants, so the
+owner issues a fresh grant before a delegate acts again.
+
+This generic resolver operation permits a valid delegate to sign updates for any name registered
+to that owner ACC in the registry. Including the name in D binds each signed update to that name.
+To grant authority over one name, an application needs an owner-approved, name-specific operation
+or an authenticated name-specific policy. A registry that requires a particular grantee key can
+retain an expected arm and grant ID, then update that binding through its owner-authorised flow.
 
 Changing either the name or resolver changes the digest checked by the ACC. Allowing the invoker to pass
 a precomputed digest that the registry never checks would let it apply a signature to a different
@@ -446,7 +475,8 @@ Apply these changes to the base MIP's combined conformance profile.
 | Case | Required observation |
 |---|---|
 | Independent signing | Recompute the owner scope digest and signed issuance, and both grantee preimages and signatures from the vectors. Verify them against the compiled entry points and with an independent signer. Flip the owner-approved operation, caller, expiry, or deployment and require rejection. Reject padded and prehashed variants of the new separators. Verify every installed issuer against its specified tag. |
-| Consumer and credential | For each supported grantee profile, issue a grant, execute a resolver change, and trace the nonce and round. With a second *live* grant to a different key, swap expected id, key, arm, origin, slot, or target ACC. Try a valid signature from the other key. Each substitution fails. Exercise malformed keys/announcements including small- and mixed-order Jubjub, invalid signature scalars, and both valid k1 S forms. Request k1 envelope 1 and verify the authoriser refuses. Issue an opaque envelope-1 id directly and confirm the k256 authentication verifier rejects it. |
+| Consumer and credential | For each supported grantee profile, issue a grant, execute a resolver change, and trace the nonce and round. With two live, correctly scoped grants to distinct keys under the same owner ACC, an account-level consumer accepts either valid signature and advances only the used grant's nonce. A consumer bound to the first key rejects the second grant until its authenticated binding changes. Mutate a key, arm, origin, or slot while keeping the presented ID and signature fixed, and require refusal. A valid grant from another ACC must fail against this resource's recorded owner. Exercise malformed keys and announcements, including small- and mixed-order Jubjub, invalid signature scalars, and both valid k1 S forms. Request k1 envelope 1 and verify the authoriser refuses. Issue an opaque envelope-1 id directly and confirm the k256 authentication verifier rejects it. |
+| Account identity and rotation | Record the network and owner ACC for a resource. After grantee key rotation, retire the old grant, issue a new grant to a different key, and verify that the account-level consumer accepts the new grant without changing the resource's owner record. After in-place recovery, require fresh issuance and a fresh signature while retaining the same owner record. A key-bound consumer requires an authenticated update of its expected arm and ID before accepting a different key. |
 | Caller and payload | Exercise one- and two-member audiences, both immediate callers, and both relay directions. Refuse direct/user calls, an unlisted child of a listed parent, a signature for the other listed address, changed operation/name/resolver, and a substituted policy opening. Reject a zero operation in a request, in direct owner issuance, and at use. Reject empty, duplicate, or unsorted audiences and a nonzero padded caller. |
 | Replay and lifecycle | Replay the consumed signature, compose two calls at successive nonces, and contend for the same nonce. At most one call using the same nonce can settle. Refuse at the expiry second and admit immediately before it under controlled ledger time. Exercise zero expiry. Reissue the same id after slot revocation, revoke-all, and recovery. In each case require a greater `issued_at`, a new grant nonce of zero, and rejection of the earlier nonce-zero signature for the same action and caller. Cover switches between grant kinds and both retained and cleared stale records. Require issuance at exhausted `auth_nonce` to abort atomically. Test differing N. |
 | Off-chain sign-in | Run an unchanged MIP-0033 §10 verifier against an otherwise valid sign-in message for a live authentication grant. Require refusal with the ordinary slot absent, revoked, and stale by epoch or generation. After revoke and ordinary reissue at the same id, a fresh ordinary sign-in must pass and a message naming the earlier issuance must fail. Retain the old authentication tombstone during the test. |
