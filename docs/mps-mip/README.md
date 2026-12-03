@@ -20,6 +20,7 @@ historical copies; it does not maintain a second lifecycle register.
 | [Signature schemes](mips/mip-xxxx-signature-schemes.md) | Canonical pointer; upstream MIP-0030 supersedes the former general registry draft. |
 | [Prover-key regeneration](mips/mip-xxxx-prover-key-regeneration.md) | Canonical pointer; upstream MIP-0020 under MPS-0039. |
 | [Scoped grants](mips/mip-xxxx-scoped-grants.md) | Local draft; spend scope, lifecycle, connection ceremony and CAIP-25/OWS mapping. |
+| [Grant key authentication amendment](mips/mip-0033-grant-key-authentication-amendment.md) | Proposed MIP-0033 API for authorising an application action with a grantee public key. [Passport #228](https://github.com/midnightntwrk/passport/issues/228) tracks local review. |
 
 The broader [circuit-artefact reproducibility draft (PR #172)](https://github.com/midnightntwrk/passport/pull/172)
 is reviewed separately and is not included here. It extends beyond published

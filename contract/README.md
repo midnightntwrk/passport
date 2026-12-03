@@ -210,6 +210,39 @@ are separate open PRs. They are not in this 52-circuit baseline. Neither are
 the isolated BIP-340 and asset-policy experiments. Adding these arms requires validation of the combined revision and its
 complete circuit roster.
 
+## Account identity for dApps
+
+Store a Passport account as **(network, ACC address)**. For example, when a
+registry registers a name, it verifies who may register that name and records
+the owner’s ACC on the selected Midnight network. A resolver update reads the owner from that record. An
+address or key supplied with the update cannot establish who owns the name.
+
+Device keys and grantee keys are authorisation credentials. A grant ID selects
+a delegation from the account. Keep credential changes on the same account
+record throughout its lifetime.
+
+For an action delegated by the account, read the owner ACC from authenticated
+application state. Under the proposed authentication API, a request may
+present a grant ID and supported key arm. The ACC would check that the signing
+key derives that ID and has a live grant for the application’s caller and
+operation. An application that requires one particular delegate must also
+compare the presented arm and ID with its own authenticated expected key or
+grant binding. It must provide a way for the owner to update that binding
+when the delegate rotates keys.
+
+| Event | What the dApp should do |
+|---|---|
+| The owner replaces an enrolled device | Keep the account and its delegations. Removing one device leaves previously issued grants in force unless the owner also revokes them. |
+| The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
+| Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
+
+The proposed MIP-0033 action-authentication API would let the registry verify
+a delegate’s signature for a specific update through the recorded owner ACC.
+For a generic resolver operation, a correctly scoped grant can approve updates
+to every name owned by that ACC in the registry. A dApp that offers delegation
+for one name needs a name-specific operation or an authenticated per-name policy.
+The reference implementation is planned. [Local amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md) · [Implementation issue](https://github.com/midnightntwrk/passport/issues/229)
+
 ## Standards and grant submission
 
 | Standard | Relationship to this implementation |

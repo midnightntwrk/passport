@@ -1,0 +1,223 @@
+{
+  "fixture": {
+    "network": {
+      "id": "midnight:undeployed",
+      "genesis": "1111111111111111111111111111111111111111111111111111111111111111",
+      "anchor_height": 123,
+      "anchor_hash": "1313131313131313131313131313131313131313131313131313131313131313"
+    },
+    "self": "1111111111111111111111111111111111111111111111111111111111111111",
+    "deployment_tag": "f0668d5250b745d6010c083dd69fbc1bcf33febbf144ca960074454b6eef8f9c",
+    "immediate_caller": "6666666666666666666666666666666666666666666666666666666666666666",
+    "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
+    "name": "616c696365000000000000000000000000000000000000000000000000000000",
+    "next": "7777777777777777777777777777777777777777777777777777777777777777",
+    "args_hash": "893056e96b94ae5122476c5bdcd78632203b3a6305d90f5336a498cda0740e76",
+    "client_id": "https://names.example",
+    "origin_hash": "1fcb4808bd4f81c2fc63b0a166897ea2ac4c6211f47ff19407b80fff09ec246b",
+    "slot": 1,
+    "issued_at": 257,
+    "nonce": 2,
+    "test_secret_scalar": 1
+  },
+  "vectors": [
+    {
+      "arm": "v1",
+      "tag": "mip-0033:grant:use-auth:jj[v1]",
+      "tag_hex": "6d69702d303033333a6772616e743a7573652d617574683a6a6a5b76315d",
+      "pk_xy_le": "e56fd518a3fe2d515f37be7f655c3104eef572b1e37ed35ea31c123a67c4a53ecb550cd538ea0cc1138480408e6eaab9b36c613f0dd3f7784fdb6eea837b1357",
+      "grant_id": "95db418bb007d45c045df29bd33de81ac3d7d91564fa5b6938c039aaf268cdbb",
+      "preimage": "6d69702d303033333a6772616e743a7573652d617574683a6a6a5b76315d1111111111111111111111111111111111111111111111111111111111111111dd1c0d6935aecc606473e78a773750b2c4adfdcab649fbc3042cee7d61dbf13e719af0e6e0c6d0aa680f3b7e97dee9c3cbc3a7815979f08e33a640fab8ca9a31e56fd518a3fe2d515f37be7f655c3104eef572b1e37ed35ea31c123a67c4a53ecb550cd538ea0cc1138480408e6eaab9b36c613f0dd3f7784fdb6eea837b135795db418bb007d45c045df29bd33de81ac3d7d91564fa5b6938c039aaf268cdbb0101000000000000f0668d5250b745d6010c083dd69fbc1bcf33febbf144ca960074454b6eef8f9c666666666666666666666666666666666666666666666666666666666666666672656769737472793a7365745f7265736f6c7665723a76310000000000000000893056e96b94ae5122476c5bdcd78632203b3a6305d90f5336a498cda0740e7602000000000000000000000000000000",
+      "challenge": "f6037d2fe28a3301563fbf72431a52d60fd0dec3126b16d9036f041c4c2bac07",
+      "substituted_caller": "6767676767676767676767676767676767676767676767676767676767676767",
+      "substituted_caller_challenge": "c0582e7ac2c88fba99044ece2855daaacb1b60e1657009d6f4fd23ff60dab21f",
+      "test_nonce_scalar": 2,
+      "R_xy_le": "dd1c0d6935aecc606473e78a773750b2c4adfdcab649fbc3042cee7d61dbf13e719af0e6e0c6d0aa680f3b7e97dee9c3cbc3a7815979f08e33a640fab8ca9a31",
+      "grind_nonce": 0,
+      "s_le": "f8037d2fe28a3301563fbf72431a52d60fd0dec3126b16d9036f041c4c2bac07"
+    },
+    {
+      "arm": "k1",
+      "tag": "mip-0033:grant:use-auth:k1[v1]",
+      "tag_hex": "6d69702d303033333a6772616e743a7573652d617574683a6b315b76315d",
+      "pk_xy_le": "9817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be79b8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48",
+      "grant_id": "529c6cd0d3049fa1ad67f8d7acbead89a5045592a5da44fbaa60fb184de3f6fc",
+      "preimage": "6d69702d303033333a6772616e743a7573652d617574683a6b315b76315d11111111111111111111111111111111111111111111111111111111111111119817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be79b8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48529c6cd0d3049fa1ad67f8d7acbead89a5045592a5da44fbaa60fb184de3f6fc0101000000000000f0668d5250b745d6010c083dd69fbc1bcf33febbf144ca960074454b6eef8f9c666666666666666666666666666666666666666666666666666666666666666672656769737472793a7365745f7265736f6c7665723a76310000000000000000893056e96b94ae5122476c5bdcd78632203b3a6305d90f5336a498cda0740e760200000000000000",
+      "challenge": "e397f754bdf9fd6963a770a2163d4044abba92ce153662f0f7c9cdf919d760ed",
+      "substituted_caller": "6767676767676767676767676767676767676767676767676767676767676767",
+      "substituted_caller_challenge": "e33c9a11ab02264335dbe98ae50fbe2488633549069fa89cd920272194a8dbc9",
+      "scenario": "Independent k1 issuance at device nonce 256 and use at grant nonce 2",
+      "envelope": 0,
+      "signed_digest": "06c0753cec4e77582a6ef4822c596332683fba35496e251dcadf920a0c8bb650",
+      "r_le": "96af5e24711ff0de54dbc8474432639fd8384454a952d62c316f9a02a9c97192",
+      "s_le": "be3af4765a24f00fa7c2173e7b9cec285688b09408c92c646e7bffb88a3fb729",
+      "high_s_signature": {
+        "r_le": "96af5e24711ff0de54dbc8474432639fd8384454a952d62c316f9a02a9c97192",
+        "s_le": "83064259323ae2af94dd30716b40c291a8774f6bf736d39b9184004775c048d6"
+      }
+    }
+  ],
+  "jubjub_refusals": [
+    {
+      "name": "s equals the subgroup order",
+      "field": "s",
+      "replacement_le": "b72cf7d65e0e97d08210c8cc932068a6003b3401013b6706a9af3365eab47d0e",
+      "expected_error": "s outside scalar range"
+    },
+    {
+      "name": "s aliases the valid response modulo the subgroup order",
+      "field": "s",
+      "replacement_le": "af3074064199cad1d84f873fd73aba7c100b13c513a67ddfac1e388136e02916",
+      "expected_error": "s outside scalar range"
+    },
+    {
+      "name": "grind nonce yields an out-of-range challenge",
+      "field": "grind_nonce",
+      "replacement_le": "0100000000000000",
+      "expected_error": "derived challenge outside scalar range"
+    },
+    {
+      "name": "pk noncanonical x",
+      "field": "pk",
+      "replacement_le": "e66fd518a2fe2d515e93bc7f6800ef57f3cd14bbeb560d92eb99af63ba6b93b2cb550cd538ea0cc1138480408e6eaab9b36c613f0dd3f7784fdb6eea837b1357",
+      "expected_error": "pk: noncanonical coordinate"
+    },
+    {
+      "name": "pk noncanonical y",
+      "field": "pk",
+      "replacement_le": "e56fd518a3fe2d515f37be7f655c3104eef572b1e37ed35ea31c123a67c4a53ecc550cd537ea0cc112e07e409112680db944034915ab31ac97580c14d72201cb",
+      "expected_error": "pk: noncanonical coordinate"
+    },
+    {
+      "name": "pk off curve",
+      "field": "pk",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "pk: off curve"
+    },
+    {
+      "name": "pk identity",
+      "field": "pk",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "pk: identity"
+    },
+    {
+      "name": "pk order two",
+      "field": "pk",
+      "replacement_le": "000000000000000000000000000000000000000000000000000000000000000000000000fffffffffe5bfeff02a4bd5305d8a10908d83933487d9d2953a7ed73",
+      "expected_error": "pk: outside prime-order subgroup"
+    },
+    {
+      "name": "pk mixed order",
+      "field": "pk",
+      "replacement_le": "1c902ae75b01d2ae9f2440809d478c4f17e22e58245966d4a4608befebe2473536aaf32ac615f33eebd77dbf7435139a516b40cafa0442baf8a12e3fcf2bda1c",
+      "expected_error": "pk: outside prime-order subgroup"
+    },
+    {
+      "name": "R noncanonical x",
+      "field": "R",
+      "replacement_le": "de1c0d6934aecc6063cfe58a7adb0d06ca859fd4be2135f74ca98ba7b482dfb2719af0e6e0c6d0aa680f3b7e97dee9c3cbc3a7815979f08e33a640fab8ca9a31",
+      "expected_error": "R: noncanonical coordinate"
+    },
+    {
+      "name": "R noncanonical y",
+      "field": "R",
+      "replacement_le": "dd1c0d6935aecc606473e78a773750b2c4adfdcab649fbc3042cee7d61dbf13e729af0e6dfc6d0aa676b397e9a82a717d19b498b61512ac27b23de230c7288a5",
+      "expected_error": "R: noncanonical coordinate"
+    },
+    {
+      "name": "R off curve",
+      "field": "R",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "R: off curve"
+    },
+    {
+      "name": "R identity",
+      "field": "R",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "R: identity"
+    },
+    {
+      "name": "R order two",
+      "field": "R",
+      "replacement_le": "000000000000000000000000000000000000000000000000000000000000000000000000fffffffffe5bfeff02a4bd5305d8a10908d83933487d9d2953a7ed73",
+      "expected_error": "R: outside prime-order subgroup"
+    },
+    {
+      "name": "R mixed order",
+      "field": "R",
+      "replacement_le": "24e3f296c951339f9ae816758b6c6da1402aa43e518e3e6f4351afabf1cbfb3490650f191e392f55964cc3816bc5d38f3914fa87ae5e49a414d75c2f9adc5242",
+      "expected_error": "R: outside prime-order subgroup"
+    }
+  ],
+  "k1_refusals": [
+    {
+      "name": "noncanonical x",
+      "field": "pk",
+      "replacement_le": "2ffcfffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffb8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48",
+      "identity": false,
+      "expected_error": "noncanonical coordinate"
+    },
+    {
+      "name": "noncanonical y",
+      "field": "pk",
+      "replacement_le": "9817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be792ffcfffffeffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "identity": false,
+      "expected_error": "noncanonical coordinate"
+    },
+    {
+      "name": "identity flag on a finite key",
+      "field": "pk",
+      "replacement_le": "9817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be79b8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48",
+      "identity": true,
+      "expected_error": "identity"
+    },
+    {
+      "name": "affine identity with clear flag",
+      "field": "pk",
+      "replacement_le": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "identity": false,
+      "expected_error": "identity"
+    },
+    {
+      "name": "off-curve affine pair",
+      "field": "pk",
+      "replacement_le": "01000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000",
+      "identity": false,
+      "expected_error": "off curve"
+    },
+    {
+      "name": "zero r",
+      "field": "r",
+      "replacement_le": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "r outside scalar range"
+    },
+    {
+      "name": "r equals the group order",
+      "field": "r",
+      "replacement_le": "414136d08c5ed2bf3ba048afe6dcaebafeffffffffffffffffffffffffffffff",
+      "expected_error": "r outside scalar range"
+    },
+    {
+      "name": "zero s",
+      "field": "s",
+      "replacement_le": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "s outside scalar range"
+    },
+    {
+      "name": "s equals the group order",
+      "field": "s",
+      "replacement_le": "414136d08c5ed2bf3ba048afe6dcaebafeffffffffffffffffffffffffffffff",
+      "expected_error": "s outside scalar range"
+    }
+  ],
+  "operation_refusals": [
+    {
+      "operation": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected_error": "operation must be 32 bytes and nonzero"
+    },
+    {
+      "operation": "01010101010101010101010101010101010101010101010101010101010101",
+      "expected_error": "operation must be 32 bytes and nonzero"
+    }
+  ]
+}
