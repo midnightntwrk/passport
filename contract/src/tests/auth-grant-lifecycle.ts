@@ -132,10 +132,10 @@ async function lifecycle(owner: AnyDevice) {
     counter++;
   };
   const issueAuth = async (expiresAt = 0) => submitAuth(await authArgsFor(random(), expiresAt));
-  async function ordinaryArgs(v3: boolean) {
+  async function ordinaryArgs(v3: boolean, expiresAt = 0n) {
     const salt = random();
     const scope = spendScope({ withdrawUnshielded: !v3, withdrawUnshieldedToContract: v3,
-      recipientKind: 0n, color: random(), cap: 10n, expiresAt: 0n });
+      recipientKind: 0n, color: random(), cap: 10n, expiresAt });
     const hash = scopeDigest(salt, scope), ctx = sim.callContext();
     const builder = v3 ? 'issueGrantV3' : 'issueGrant';
     const auth = owner.arm === 'jubjub'
@@ -147,7 +147,7 @@ async function lifecycle(owner: AnyDevice) {
     await sim.call(`issue_grant${v3 ? '_v3' : ''}_with_${owner.arm}`, ...args);
     counter++;
   };
-  const issueOrdinary = async (v3: boolean) => submitOrdinary(v3, await ordinaryArgs(v3));
+  const issueOrdinary = async (v3: boolean, expiresAt = 0n) => submitOrdinary(v3, await ordinaryArgs(v3, expiresAt));
   async function revoke() {
     const ctx = sim.callContext();
     const auth = owner.arm === 'jubjub'
@@ -222,6 +222,11 @@ async function lifecycle(owner: AnyDevice) {
     assert.equal(sim.ledger().auth_nonce, nonce);
   }
 
+  await issueOrdinary(true, BigInt(sim.now - 1));
+  await assert.rejects(() => issueAuth(), /grant already active/);
+  await assert.rejects(() => issueOrdinary(false), /grant already active/);
+  await revoke();
+
   // Lexicographic ordering starts at byte zero. Numeric little-endian
   // comparison of this pair would produce the opposite result.
   const ordered = ['01' + 'ff'.repeat(31), '02' + '00'.repeat(31)];
@@ -256,10 +261,13 @@ async function lifecycle(owner: AnyDevice) {
   const old = sim.ledger().grants.lookup(id);
   // The reference revoke-all clears both maps. Retain the bytes in this fixture
   // to exercise the §10 predicate on the alternative MIP-permitted stale state.
-  const ordinaryState = sim.state;
+  const ordinaryState = sim.state, ordinaryCounter = counter;
   setCounter(sim, 15, 4, old.gen + 1n);
+  await issueAuth();
   assert.equal(ordinarySignIn(sim, id, old.issued_at), false);
+  assert.equal(ordinarySignIn(sim, id, sim.ledger().auth_grants.lookup(id).issued_at), false);
   sim.state = ordinaryState;
+  counter = ordinaryCounter;
   const successor = JubjubDevice.generate();
   await sim.recoverSubmit(birth, successor, JubjubDevice.generate().pk, BigInt(sim.now + 1));
   sim.advanceTime(10);

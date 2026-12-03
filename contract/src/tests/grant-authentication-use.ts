@@ -3,6 +3,7 @@
 // for comparison against the same signature or the next real issuance.
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import {
   ChargedState, CompactTypeBytes, CompactTypeUnsignedInteger, createCallContext, createCircuitContext,
   StateValue, type PublicAddress,
@@ -25,10 +26,10 @@ const addr = (hex: string) => ({ bytes: hexToBytes(hex) });
 const point = (hex: string) => ({ x: bytesToNumberLE(hexToBytes(hex.slice(0, 64))),
   y: bytesToNumberLE(hexToBytes(hex.slice(64))) });
 const network = hexToBytes(f.deployment_tag), op = hexToBytes(f.operation), digest = hexToBytes(f.args_hash);
-const opening = { origin_hash: hexToBytes(f.origin_hash), slot: BigInt(f.slot), salt: new Uint8Array(32).fill(37),
+const initialOpening = { origin_hash: hexToBytes(f.origin_hash), slot: BigInt(f.slot), salt: new Uint8Array(32).fill(37),
   c0: addr(f.immediate_caller), c1: { bytes: new Uint8Array(32) }, count: 1n };
 for (const v of vectors.vectors) {
-  const rest = [hexToBytes(v.grant_id), BigInt(f.issued_at), network, opening.c0, op, digest, BigInt(f.nonce)] as const;
+  const rest = [hexToBytes(v.grant_id), BigInt(f.issued_at), network, initialOpening.c0, op, digest, BigInt(f.nonce)] as const;
   const h = v.arm === 'v1' ? c.challenge_auth_grant_use_with_jubjub(addr(f.self), point(v.R_xy_le),
     point(v.pk_xy_le), ...rest, BigInt(v.grind_nonce)) : c.challenge_auth_grant_use_with_k256(addr(f.self),
     { ...point(v.pk_xy_le), identity: false }, ...rest);
@@ -70,12 +71,17 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   const self = { bytes: sim.address };
   let owner = sim.device;
   const expiry = BigInt(sim.now + 500);
-  const policy = c.derive_auth_grant_policy(self, opening.salt, op, opening.count, opening.c0, opening.c1);
-  const scope = c.derive_auth_grant_scope_digest(self, network, policy, expiry);
+  let opening = initialOpening;
+  const issueDigest = (salt: Uint8Array) => c.derive_auth_grant_scope_digest(self, network,
+    c.derive_auth_grant_policy(self, salt, op, opening.count, opening.c0, opening.c1), expiry);
   const id = grantee.grantId(sim.address, opening.origin_hash, opening.slot);
-  const issue = () => sim.authorised('issue_auth_grant', (ctx, device) => (r, grind) =>
-    c.challenge_issue_auth_grant_with_jubjub(self, r, device.pk, id, scope, ctx.authNonce, grind),
-    [id, op, opening.count, opening.c0, opening.c1, expiry, opening.salt], owner);
+  const issue = () => {
+    opening = { ...opening, salt: new Uint8Array(randomBytes(32)) };
+    const scope = issueDigest(opening.salt);
+    return sim.authorised('issue_auth_grant', (ctx, device) => (r, grind) =>
+      c.challenge_issue_auth_grant_with_jubjub(self, r, device.pk, id, scope, ctx.authNonce, grind),
+      [id, op, opening.count, opening.c0, opening.c1, expiry, opening.salt], owner);
+  };
   const revoke = () => sim.authorised('revoke_grant', (ctx, device) => jubjubChallenges.revokeGrant(ctx, device.pk, id),
     [id], owner);
   await issue();
@@ -166,13 +172,15 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
     await assert.rejects(() => check({ ...original, pk: new K256Grantee(2n).pk }), /id mismatch/);
     const envelope1 = new K256Grantee(grantee.sk, 1n);
     const opaqueId = envelope1.grantId(sim.address, opening.origin_hash, opening.slot);
+    const opaqueSalt = new Uint8Array(randomBytes(32));
+    const opaqueScope = issueDigest(opaqueSalt);
     await sim.authorised('issue_auth_grant', (ctx, device) => (r, grind) =>
-      c.challenge_issue_auth_grant_with_jubjub(self, r, device.pk, opaqueId, scope, ctx.authNonce, grind),
-      [opaqueId, op, opening.count, opening.c0, opening.c1, expiry, opening.salt], owner);
+      c.challenge_issue_auth_grant_with_jubjub(self, r, device.pk, opaqueId, opaqueScope, ctx.authNonce, grind),
+      [opaqueId, op, opening.count, opening.c0, opening.c1, expiry, opaqueSalt], owner);
     const opaque = sim.ledger().auth_grants.lookup(opaqueId);
     const h = c.challenge_auth_grant_use_with_k256(self, envelope1.pk, opaqueId, opaque.issued_at, network,
       opening.c0, op, digest, opaque.nonce);
-    const opaqueProof = { ...envelope1.sign(h), opening };
+    const opaqueProof = { ...envelope1.sign(h), opening: { ...opening, salt: opaqueSalt } };
     await assert.rejects(() => check(opaqueProof, { grantId: opaqueId }), /id mismatch/);
   }
   // Even an independently valid withdrawal signature needs an ordinary grant.
@@ -207,6 +215,21 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   assert.deepEqual(sim.ledger().auth_grants.lookup(id), { ...record, nonce: max });
   await assert.rejects(() => check(sign()), /range|overflow|Uint|bound/i);
   sim.state = before;
+  await revoke();
+  const ordinarySalt = new Uint8Array(randomBytes(32));
+  await sim.authorised('issue_grant', (ctx, device) => jubjubChallenges.issueGrant(ctx, device.pk, id, scopeDigest(ordinarySalt, spend)),
+    [id, ...scopeArgs(spend), ordinarySalt], owner);
+  assert.ok(sim.ledger().grants.lookup(id).active);
+  assert.equal(sim.ledger().auth_grants.lookup(id).active, false);
+  await assert.rejects(() => check(original), /authentication grant revoked/);
+  await assert.rejects(() => check(sign()), /authentication grant revoked/);
+  await revoke();
+  await issue();
+  assert.ok(sim.ledger().auth_grants.lookup(id).issued_at > record.issued_at);
+  assert.equal(sim.ledger().auth_grants.lookup(id).nonce, 0n);
+  // Supply the valid new policy opening to isolate the old issuance signature.
+  await assert.rejects(() => check({ ...original, opening }), /signature|challenge scalar/);
+  const beforeRevokeAll = sign();
   await sim.authorised('revoke_all_grants', (ctx, device) => jubjubChallenges.revokeAllGrants(ctx, device.pk), [], owner);
   await assert.rejects(() => check(original), /unknown authentication grant/);
   // Ordinary read and spend grants can occupy the same id. Neither is eligible for use here.
@@ -220,7 +243,7 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
     await revoke();
   }
   await issue();
-  await assert.rejects(() => check(original), /signature|challenge scalar/);
+  await assert.rejects(() => check({ ...beforeRevokeAll, opening }), /signature|challenge scalar/);
   const beforeRecovery = sign();
   await check(beforeRecovery);
   const successor = JubjubDevice.generate();
@@ -232,7 +255,7 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   owner = successor;
   await issue();
   assert.equal(sim.ledger().auth_grants.lookup(id).nonce, 0n);
-  await assert.rejects(() => check(beforeRecovery), /signature|challenge scalar/);
+  await assert.rejects(() => check({ ...beforeRecovery, opening }), /signature|challenge scalar/);
   await check(sign());
 }
 
