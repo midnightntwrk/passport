@@ -1,0 +1,52 @@
+pragma language_version 0.27;
+import CompactStandardLibrary;
+
+contract Account {
+  circuit authenticate_with_grant_jubjub(id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): [];
+  circuit authenticate_with_grant_k256(id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): [];
+}
+
+// Registration is fixed at deployment in this single-name conformance fixture.
+export sealed ledger owner: Account;
+export sealed ledger registered_name: Bytes<32>;
+export ledger resolver: Bytes<32>;
+export ledger forwarded: Counter;
+
+constructor(account: Account, name: Bytes<32>) {
+  owner = disclose(account);
+  registered_name = disclose(name);
+}
+
+export pure circuit operation(): Bytes<32> { return pad(32, "registry:set_resolver:v1"); }
+
+export pure circuit arguments_hash(name: Bytes<32>, next: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "registry:set_resolver:args:v1"), name, next]);
+}
+
+export circuit set_resolver(use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, next: Bytes<32>): [] {
+  assert(registered_name == disclose(name), "unknown name");
+  const digest = disclose(arguments_hash(name, next));
+  if (disclose(use_k256)) {
+    owner.authenticate_with_grant_k256(disclose(id), operation(), digest);
+  } else {
+    owner.authenticate_with_grant_jubjub(disclose(id), operation(), digest);
+  }
+  // An application refusal after authentication exercises atomic rollback.
+  assert(disclose(next) != pad(32, ""), "empty resolver");
+  resolver = disclose(next);
+}
+
+contract Registry {
+  circuit set_resolver(use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, next: Bytes<32>): [];
+}
+
+export circuit relay(target: Registry, use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, next: Bytes<32>): [] {
+  const destination = disclose(target);
+  destination.set_resolver(disclose(use_k256), disclose(id), disclose(name), disclose(next));
+  forwarded.increment(1);
+}
+
+export circuit set_resolver_twice(use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, first: Bytes<32>, next: Bytes<32>): [] {
+  set_resolver(use_k256, id, name, first);
+  set_resolver(use_k256, id, name, next);
+}

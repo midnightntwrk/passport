@@ -50,6 +50,7 @@ import {
 import { Contract, ledger, pureCircuits } from '../wallet/contract.js';
 import type { JubjubPoint, Ledger, QualifiedCoin, Secp256k1Point } from '../wallet/contract.js';
 import { hexToBytes } from '../wallet/hex.js';
+import { makeWitnesses, emptyCoinStore, type CoinStorePrivateState } from '../wallet/witnesses.js';
 import {
   assertIssueRules,
   authArgs,
@@ -179,13 +180,14 @@ function endSection(m: Mark): void {
 // The simulated account
 // ─────────────────────────────────────────────────────────────────────────────
 
-type PrivateState = Record<string, never>;
+type PrivateState = CoinStorePrivateState;
 
 /** The circuits this suite executes never consume a coin, so `held_coin`
  *  is a stub. The twins that would consume its result cannot run off-node
  *  at all: see the module-shape section. */
 function stubWitnesses() {
   return {
+    ...makeWitnesses(),
     held_coin: (ctx: { privateState: PrivateState }, _color: Uint8Array): [PrivateState, QualifiedCoin] => [
       ctx.privateState,
       { nonce: ZERO32, color: ZERO32, value: 0n, mt_index: 0n },
@@ -230,13 +232,13 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
   const owner: AnyDevice = deviceArm === 'jubjub' ? JubjubDevice.generate() : K256Device.generate();
   const salt = rnd(32);
   const init = await contract.initialState(
-    createConstructorContext<PrivateState>({} as PrivateState, coinPk),
+    createConstructorContext<PrivateState>(emptyCoinStore(), coinPk),
     owner.bootCommitment(salt),
     rnd(32),
     JubjubDevice.generate().pk, // birth recovery key (opaque here)
     new Uint8Array(64),  // birth wrap
     259_200n,            // veto window, seconds
-    0n, new Uint8Array(32), // legacy bootstrap mode and zero network
+    0n, new Uint8Array(32), new Uint8Array(32).fill(1), // fixed bootstrap, simulated D_NET
   );
 
   let state: any = init.currentContractState.data;
@@ -251,7 +253,7 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
       contractAddress: addressHex,
       coinPublicKeyOrZswapState: coinPk,
       contractState: state,
-      privateState: {} as PrivateState,
+      privateState: emptyCoinStore(),
       time,
     });
     const res = await impure[name](ctx, ...args);
@@ -397,7 +399,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 5n, `${tag} spec_version is 5`);
+  ok(L().spec_version === 6n, `${tag} spec_version is 6`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();

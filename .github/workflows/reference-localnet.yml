@@ -71,6 +71,8 @@ jobs:
           node scripts/ci-run.mjs toolchain-offline scenario toolchain-offline -- node --import tsx src/tests/toolchain-offline.ts
       - name: Verify keyed SDK assembly
         run: node scripts/ci-run.mjs test-durable-change-sdk-keyed tap - -- npm run test:durable-change-sdk-keyed
+      - name: Exercise the grant-authenticated resolver through the compiled ACC
+        run: node scripts/ci-run.mjs test-grant-authentication-registry tap - -- npm run test:grant-authentication-registry
       - name: Verify keyed contract payment assembly
         run: node scripts/ci-run.mjs test-unshielded-contract-keyed tap - -- npm run test:unshielded-contract-keyed
       - name: Verify interrupted bootstrap deployment inspection

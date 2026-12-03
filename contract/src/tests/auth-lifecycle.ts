@@ -7,10 +7,8 @@
 //      circuit bumps device_epoch yet; the state and the per-entry epoch
 //      checks are in place and exercised at epoch 0.
 //   9. The proving pipeline's inputs for every gated call are enumerated
-//      and contain no device private key or key share (AUTH-4): the only
-//      witness is held_coin (coin descriptions), and the authorising
-//      material is (pk, use_counter, sig) — the signature and the
-//      rolling-entry position, never sk.
+//      and contain no device private key or key share (AUTH-4). The grant-use
+//      witnesses add the grantee signature, policy opening and cofactor points.
 
 import { runScenario, step, waitForLedger } from './runner.js';
 import { writeEvidence } from './evidence.js';
@@ -99,13 +97,14 @@ await runScenario('auth-lifecycle', async () => {
   step('test 9: enumerate the proving pipeline inputs for gated calls');
   // Witness surface: the compiled contract declares exactly the witnesses
   // the proof consumes beyond circuit arguments.
-  const witnessNames = Object.keys(makeWitnesses());
+  const witnessNames = Object.keys(makeWitnesses()).sort();
   const contractWitnessArity = (Contract as any).length; // constructor(witnesses)
   details.witnessSurface = witnessNames;
-  if (witnessNames.length !== 1 || witnessNames[0] !== 'held_coin') {
+  const expected = ['auth_grant_cofactor_chain', 'auth_grant_jubjub_proof', 'auth_grant_k256_proof', 'held_coin'];
+  if (expected.length !== witnessNames.length || expected.some((name, i) => name !== witnessNames[i])) {
     throw new Error(`unexpected witness surface: ${witnessNames.join(', ')}`);
   }
-  console.log(`  witnesses consumed by proving: [${witnessNames.join(', ')}] — coin descriptions only`);
+  console.log(`  witnesses consumed by proving: [${witnessNames.join(', ')}]`);
 
   // Argument surface: the authorising material of every gated circuit is
   // (pk, use_counter, sig). sig alone is key-derived, and it is a one-call

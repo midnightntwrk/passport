@@ -1,0 +1,212 @@
+// Wallet-side consent, discovery, and signing for MIP-0033 action authentication.
+import { jubjub } from '@noble/curves/misc.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
+import { ContractState } from '@midnightntwrk/ledger-v9';
+import { pureCircuits, type Ledger } from './contract.js';
+import { readAccountLedger } from './account-ledger.js';
+import { bytesToHex, hexToBytes } from './hex.js';
+import { equalBytes } from './webauthn.js';
+import { originHash, type AnyDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
+import { assertBootstrapNetwork, type BootstrapNetworkConfig } from './signed-bootstrap.js';
+import { checkGrantExpiry, type GrantPreflightOptions } from './grant-preflight.js';
+import { allCircuits } from './wave-deploy.js';
+import type { GrantAuthenticationWitness } from './witnesses.js';
+
+export const AUTHENTICATE = 'midnight:account:authenticate' as const;
+export type AuthenticationGrantee = JubjubGrantee | K256Grantee;
+export type AuthenticationCredential = Pick<JubjubGrantee, 'arm' | 'pk'> | Pick<K256Grantee, 'arm' | 'pk' | 'envelope'>;
+export interface AuthenticationScope { operation: string; callers: string[]; expires_at: number }
+export interface AuthenticationRequestElement { scope: [typeof AUTHENTICATE]; slot: number; bounds: AuthenticationScope }
+export interface AuthenticationGrantReceipt { grant_id: string; scope_salt: string; scope: AuthenticationScope }
+export interface AuthenticationNetwork {
+  network: BootstrapNetworkConfig;
+  /** Read chain identity, genesis hash and checkpoint from a trusted chain adapter. */
+  observeNetwork(): Promise<BootstrapNetworkConfig>;
+}
+export interface AuthenticationConsent {
+  permission: typeof AUTHENTICATE;
+  clientId: string;
+  chain: string;
+  account: string;
+  grantee: AuthenticationCredential;
+  slot: number;
+  scope: AuthenticationScope;
+}
+/** Direct owner action or a GrantRequest element after transport proof,
+ * duplicate-member validation, and authoriser sign-in in MIP-0033 §9.4. */
+export interface AuthenticationGrantRequest {
+  /** The authenticated and normalised origin from the verified MIP-0033 request. */
+  clientId: string;
+  grantee: AuthenticationCredential;
+  element: AuthenticationRequestElement;
+  /** Return the exact displayed bounds on approval, optionally attenuated. */
+  confirm(consent: AuthenticationConsent): Promise<AuthenticationScope | false> | AuthenticationScope | false;
+}
+
+const hex32 = /^[0-9a-f]{64}$/;
+const zeroHex = '0'.repeat(64);
+function exactMembers(value: unknown, names: string[]) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) ||
+      Object.keys(value).length !== names.length || !names.every(k => Object.hasOwn(value, k))) {
+    throw new Error('invalid_request: malformed authentication grant object');
+  }
+}
+
+export function checkAuthenticationScope(scope: AuthenticationScope): void {
+  exactMembers(scope, ['operation', 'callers', 'expires_at']);
+  if (typeof scope.operation !== 'string' || !Array.isArray(scope.callers) ||
+      !Array.from(scope.callers).every(c => typeof c === 'string') || typeof scope.expires_at !== 'number') {
+    throw new Error('invalid_request: malformed authentication bounds');
+  }
+  if (!hex32.test(scope.operation) || scope.operation === zeroHex || !Number.isSafeInteger(scope.expires_at) ||
+      scope.expires_at < 0 || scope.callers.length < 1 || scope.callers.length > 2 ||
+      !scope.callers.every(c => hex32.test(c) && c !== zeroHex) ||
+      (scope.callers.length === 2 && scope.callers[0] >= scope.callers[1])) {
+    throw new Error('invalid_scope: invalid operation, audience, or expiry');
+  }
+}
+
+export function checkAuthenticationRequest(element: AuthenticationRequestElement): void {
+  exactMembers(element, ['slot', 'scope', 'bounds']);
+  if (!Number.isInteger(element.slot) || element.slot < 0 || element.slot > 255 ||
+      !Array.isArray(element.scope) || !element.scope.every(s => typeof s === 'string')) {
+    throw new Error('invalid_request: malformed grant slot or scope');
+  }
+  if (element.scope.length !== 1 || element.scope[0] !== AUTHENTICATE) throw new Error('invalid_scope: authentication requires a dedicated slot');
+  checkAuthenticationScope(element.bounds);
+}
+
+export function checkAuthenticationApproval(requested: AuthenticationScope, approved: AuthenticationScope): void {
+  checkAuthenticationScope(requested);
+  checkAuthenticationScope(approved);
+  if (requested.operation !== approved.operation || !approved.callers.every(c => requested.callers.includes(c)) ||
+      (requested.expires_at !== 0 && (approved.expires_at === 0 || approved.expires_at > requested.expires_at))) {
+    throw new Error('invalid_scope: approved bounds exceed the request');
+  }
+}
+
+function authenticationOrigin(clientId: string): Uint8Array {
+  if (typeof clientId === 'string') {
+    if (/^self:[a-z0-9_-]{1,64}$/.test(clientId) || /^mais:[a-z0-9._~-]{1,128}$/.test(clientId)) return originHash(clientId);
+    if (clientId.startsWith('rdns:')) {
+      const name = clientId.slice(5);
+      if (name.length <= 253 && name.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return originHash(clientId);
+    }
+    if (URL.canParse(clientId)) {
+      const url = new URL(clientId);
+      if (url.origin === clientId && (url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === 'localhost'))) return originHash(clientId);
+    }
+  }
+  throw new Error('invalid_request: invalid normalised client identity');
+}
+
+/** Validate public credentials before deriving their MIP-0033 identity. */
+export function authenticationIdentity(account: Uint8Array, credential: AuthenticationCredential, clientId: string, slot: number) {
+  if (credential.arm !== 'jubjub' && (credential.arm !== 'k256' || credential.envelope !== 0n)) {
+    throw new Error('unsupported_scheme: authentication requires Jubjub or raw k256');
+  }
+  if (!Number.isInteger(slot) || slot < 0 || slot > 255) throw new Error('invalid_request: invalid grant slot');
+  const origin = authenticationOrigin(clientId);
+  const field = credential.arm === 'jubjub' ? jubjub.Point.CURVE().p : secp256k1.Point.CURVE().p;
+  const { x, y } = credential.pk;
+  if (typeof x !== 'bigint' || typeof y !== 'bigint' || x < 0n || x >= field || y < 0n || y >= field) throw new Error('invalid_proof: noncanonical grantee key');
+  if (credential.arm === 'k256' && credential.pk.identity !== false) throw new Error('invalid_proof: infinite grantee key');
+  try {
+    const point = credential.arm === 'jubjub' ? jubjub.Point.fromAffine({ x, y }) : secp256k1.Point.fromAffine({ x, y });
+    point.assertValidity();
+    if (point.is0() || !point.isTorsionFree()) throw new Error('key outside prime-order subgroup');
+  } catch (cause) {
+    throw new Error('invalid_proof: invalid grantee public key', { cause });
+  }
+  const address = { bytes: account };
+  const id = credential.arm === 'jubjub' ? pureCircuits.derive_grant_id_with_jubjub(address, credential.pk, origin, BigInt(slot))
+    : pureCircuits.derive_grant_id_with_k256(address, credential.pk, 0n, origin, BigInt(slot));
+  return { id, origin };
+}
+
+export function authenticationPolicy(account: Uint8Array, scope: AuthenticationScope, salt: Uint8Array) {
+  checkAuthenticationScope(scope);
+  const operation = hexToBytes(scope.operation);
+  const count = BigInt(scope.callers.length);
+  const c0 = { bytes: hexToBytes(scope.callers[0]) };
+  const c1 = { bytes: hexToBytes(scope.callers[1] ?? zeroHex) };
+  const policy = pureCircuits.derive_auth_grant_policy({ bytes: account }, salt, operation, count, c0, c1);
+  return { operation, count, c0, c1, policy };
+}
+
+export async function authenticationCapabilities(state: RuntimeState | null,
+  getVerifierKey: (name: string) => Promise<Uint8Array>, configuration: AuthenticationNetwork) {
+  if (!state) throw new Error('account_not_capable: missing Passport account');
+  const snapshot = readAccountLedger(state.data);
+  if (snapshot.spec_version !== 6n) throw new Error('account_not_capable: authentication requires schema 6');
+  const expected = structuredClone(configuration.network);
+  const network = assertBootstrapNetwork(expected, await configuration.observeNetwork());
+  if (!equalBytes(network, snapshot.network_context)) throw new Error('account_not_capable: deployment network context mismatch');
+  const deployed = ContractState.deserialize(state.serialize());
+  const installed = new Set(deployed.operations());
+  const allowed = new Set(allCircuits());
+  // An unexpected operation could write either grant map. Each installed key
+  // must match the locally trusted account bundle, including legacy issuers.
+  for (const id of installed) {
+    if (typeof id !== 'string' || !allowed.has(id)) throw new Error('account_not_capable: unrecognised account operation');
+    const vk = deployed.operation(id)?.verifierKey;
+    let expectedKey: Uint8Array;
+    try { expectedKey = await getVerifierKey(id); } catch (cause) { throw new Error(`account_not_capable: no trusted verifier for ${id}`, { cause }); }
+    if (!vk || !equalBytes(vk, expectedKey)) throw new Error(`account_not_capable: verifier mismatch for ${id}`);
+  }
+  // Advertise an issuing arm once its coordinated revocation verifiers are live.
+  const issuers = (['jubjub', 'k256', 'p256'] as const).filter(arm =>
+    ['issue_auth_grant', 'revoke_grant', 'revoke_all_grants'].every(base => installed.has(`${base}_with_${arm}`)));
+  const profiles = (['jubjub', 'k256'] as const).filter(a => installed.has(`authenticate_with_grant_${a}`));
+  if (!issuers.length || !profiles.length) throw new Error('account_not_capable: incomplete authentication deployment');
+  return { permission: AUTHENTICATE, snapshot, network, chain: expected.caip2Id, issuers, profiles };
+}
+
+export function signAuthenticationIssue(device: AnyDevice, account: Uint8Array, id: Uint8Array, digest: Uint8Array, nonce: bigint, counter: bigint) {
+  const a = { bytes: account };
+  switch (device.arm) {
+    case 'jubjub': return device.sign((r, g) => pureCircuits.challenge_issue_auth_grant_with_jubjub(a, r, device.pk, id, digest, nonce, g), counter);
+    case 'k256': return device.sign(pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, nonce), counter);
+    case 'p256': return device.sign(pureCircuits.challenge_issue_auth_grant_with_p256(a, device.pk, id, digest, nonce), counter);
+  }
+}
+
+/** Check the grantee's own pending request against a confirmed auth-map record. */
+export async function confirmAuthenticationGrant(account: Uint8Array, snapshot: Ledger, grantee: AuthenticationCredential,
+  clientId: string, request: AuthenticationRequestElement, receipt: AuthenticationGrantReceipt, timing?: GrantPreflightOptions) {
+  checkAuthenticationRequest(request);
+  checkAuthenticationApproval(request.bounds, receipt.scope);
+  const { id, origin } = authenticationIdentity(account, grantee, clientId, request.slot);
+  if (bytesToHex(id) !== receipt.grant_id || typeof receipt.scope_salt !== 'string' || !hex32.test(receipt.scope_salt)) throw new Error('grant_mismatch: grant ID or salt differs');
+  const salt = hexToBytes(receipt.scope_salt);
+  const { operation, count, c0, c1, policy } = authenticationPolicy(account, receipt.scope, salt);
+  if (!snapshot.auth_grants.member(id)) throw new Error('grant_mismatch: authentication grant unconfirmed');
+  const record = snapshot.auth_grants.lookup(id);
+  if (!record.active || record.epoch !== snapshot.device_epoch || record.gen !== snapshot.grant_generation ||
+      !equalBytes(record.policy, policy) || record.expires_at !== BigInt(receipt.scope.expires_at)) {
+    throw new Error('grant_mismatch: live authentication grant does not match approved scope');
+  }
+  await checkGrantExpiry(record.expires_at, timing);
+  return { id, record, operation, opening: { origin_hash: origin, slot: BigInt(request.slot), salt, count, c0, c1 } };
+}
+
+/** Prepare the ACC's three public arguments and its private invocation witness
+ * separately for the caller's atomic transaction. */
+export function signAuthenticationUse(account: Uint8Array, network: Uint8Array, grantee: AuthenticationGrantee,
+  checked: Awaited<ReturnType<typeof confirmAuthenticationGrant>>, caller: Uint8Array, argsHash: Uint8Array) {
+  const { id, record, operation, opening } = checked;
+  if (!equalBytes(caller, opening.c0.bytes) && (opening.count !== 2n || !equalBytes(caller, opening.c1.bytes))) throw new Error('invalid_scope: caller outside approved audience');
+  if (argsHash.length !== 32) throw new Error('invalid_request: argument hash must be 32 bytes');
+  const address = { bytes: account };
+  const fields = [id, record.issued_at, network, { bytes: caller }, operation, argsHash, record.nonce] as const;
+  let witness: GrantAuthenticationWitness;
+  if (grantee.arm === 'jubjub') {
+    const sig = grantee.sign((r, g) => pureCircuits.challenge_auth_grant_use_with_jubjub(address, r, grantee.pk, ...fields, g));
+    witness = { ...sig, opening };
+  } else {
+    const { arm, pk, sig } = grantee.sign(pureCircuits.challenge_auth_grant_use_with_k256(address, grantee.pk, ...fields));
+    witness = { arm, pk, sig, opening };
+  }
+  return { circuit: `authenticate_with_grant_${grantee.arm}` as const, args: [id, operation, argsHash] as const, witness };
+}

@@ -30,7 +30,7 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false) {
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
     new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
-    new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)),
+    new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
   const initial = new ContractState();
   initial.data = ContractState.deserialize(birth.currentContractState.serialize()).data;
@@ -245,7 +245,7 @@ function deploymentFixture(mode = 0n) {
   };
   const options = { firstArm: 'p256' as const, privateStateId: 'deployment-test-state', initialPrivateState: emptyCoinStore(),
     args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
-      new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode))] };
+      new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode)), new Uint8Array(32).fill(1)] };
   return { providers, compiled, options, events, keys, states, existingKey, existingState, submissions, live: () => live };
 }
 

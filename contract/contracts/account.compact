@@ -8,6 +8,8 @@ import WebAuthn<21>;
 export { WebAuthnPolicy, webauthn_challenge_base64, webauthn_client_data_hash };
 include "account-p256";
 include "account-bootstrap";
+include "account-auth-grants";
+include "account-auth-grant-use";
 
 // ---------------------------------------------------------------------------
 // Midnight account custody contract — reference implementation.
@@ -285,6 +287,7 @@ export ledger grants: Map<Bytes<32>, GrantRecord>;
 // spent_commit). A record with active = false is a tombstone.
 
 export ledger grant_generation: Uint<32>;
+// Bumped only by revoke_all_grants. Grants from an earlier generation are inert.
 
 // ── Recovery (recovery MIP §8): the artefact set, the pending record, and
 // the window ─────────────────────────────────────────────────────────────────
@@ -334,19 +337,31 @@ export ledger pending_not_before: Uint<64>;
 // recover_cancel or recover_finalise.
 
 export ledger veto_window: Uint<64>;
+
 // The veto window in seconds (deployment parameter, recovery MIP §6
 // step 5). Wall-clock: block-time comparators carry no error bound, so
 // deployments choose a window materially longer than their assumed
 // timestamp tolerance.
-// Bumped only by revoke_all_grants. A record whose gen differs from it is
-// inert (GR-9), as is one whose epoch differs from device_epoch.
+
+// MIP-0033 authentication records are separate from ordinary §10 sign-in grants.
+// Append schema-6 fields after the schema-5 ledger layout.
+export struct AuthGrant {
+  epoch:      Uint<32>;
+  gen:        Uint<32>;
+  issued_at:  Uint<64>;
+  nonce:      Uint<64>;
+  active:     Boolean;
+  expires_at: Uint<64>;
+  policy:     Bytes<32>;
+}
+export ledger auth_grants: Map<Bytes<32>, AuthGrant>;
+export sealed ledger network_context: Bytes<32>;
 
 // ── Constructor ─────────────────────────────────────────────────────────────
 //
 // MIP-0013 §3 semantics via the mode-selected boot commitment (see `boot`).
-// The two configuration arguments extend the old five-argument ABI. Clients
-// must explicitly select this schema-4 artefact; existing deployments retain
-// their own schema, constructor ABI, and verifier.
+// The schema-6 constructor also seals the configured chain context (D_NET)
+// for authentication grants in either bootstrap mode.
 
 constructor(
   initial_device_boot: Bytes<32>,
@@ -356,23 +371,27 @@ constructor(
   veto_window_seconds: Uint<64>,
   initial_bootstrap_mode: Uint<8>,
   initial_bootstrap_network: Bytes<32>,
+  initial_network_context: Bytes<32>,
 ) {
+  assert(initial_network_context != pad(32, ""), "missing account network context");
   assert(initial_bootstrap_mode == 0 || initial_bootstrap_mode == 1,
          "unsupported bootstrap mode");
   if (initial_bootstrap_mode == 0) {
     assert(initial_bootstrap_network == pad(32, ""), "legacy bootstrap network must be zero");
   } else {
     assert(initial_bootstrap_network != pad(32, ""), "signed bootstrap network must be nonzero");
+    assert(initial_bootstrap_network == initial_network_context, "network context mismatch");
     assert(initial_device_boot != pad(32, ""), "signed boot commitment must be nonzero");
   }
   round        = 0 as Uint<64>;
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
-  spec_version = 5 as Uint<32>;
+  spec_version = 6 as Uint<32>;
   boot         = disclose(initial_device_boot);
   booted       = false;
   bootstrap_mode = disclose(initial_bootstrap_mode);
   bootstrap_network = disclose(initial_bootstrap_network);
+  network_context = disclose(initial_network_context);
   device_epoch = 0 as Uint<32>;
   device_count = 0 as Uint<8>;
   auth_nonce   = 0 as Uint<64>;
@@ -923,7 +942,7 @@ circuit require_authorised_with_jubjub(
     ecMulGenerator(sig_s as JubjubScalar) == ecAdd(sig_r, ecMul(pk, c as JubjubScalar)),
     "invalid signature"
   );
-  auth_nonce = ((auth_nonce + (1 as Uint<64>)) as Uint<64>);
+  advance_auth_nonce();
   bump_round();
 }
 
@@ -956,8 +975,14 @@ circuit require_authorised_with_k256(
     secp256k1EcdsaVerify(digest, sig, pk),
     "invalid signature"
   );
-  auth_nonce = ((auth_nonce + (1 as Uint<64>)) as Uint<64>);
+  advance_auth_nonce();
   bump_round();
+}
+
+// An issued_at is drawn from this lifetime counter in both grant maps.
+circuit advance_auth_nonce(): [] {
+  assert(auth_nonce < 0xffffffffffffffff, "authorisation nonce exhausted");
+  auth_nonce = (auth_nonce + 1) as Uint<64>;
 }
 
 circuit bump_round(): [] {
@@ -2552,14 +2577,7 @@ circuit do_issue_grant(
   scope_salt:                       Bytes<32>,
 ): [] {
   const id = disclose(grant_id);
-  // No live record under this id. Issue over an absent id, a tombstone, or
-  // an inert record succeeds; expiry is not evaluated here, so an expired
-  // but unrevoked record is live for this test (revoke first, MIP 7.2).
-  if (grants.member(id)) {
-    const old = grants.lookup(id);
-    assert(!old.active || old.epoch != device_epoch || old.gen != grant_generation,
-           "grant already active");
-  }
+  require_unoccupied_grant_id(id);
   // Check schema-5 recipient and caller restrictions before the MIP section 5.1 scope rules.
   const spend = op_withdraw_unshielded || op_withdraw_shielded || op_withdraw_shielded_to_contract
                 || op_withdraw_unshielded_to_contract;
@@ -2618,6 +2636,17 @@ circuit do_issue_grant(
 
 circuit do_revoke_grant(grant_id: Bytes<32>): [] {
   const id = disclose(grant_id);
+  if (auth_grants.member(id)) {
+    const auth = auth_grants.lookup(id);
+    if (auth.active && auth.epoch == device_epoch && auth.gen == grant_generation) {
+      auth_grants.insert(id, AuthGrant {
+        epoch: auth.epoch, gen: auth.gen, issued_at: auth.issued_at, nonce: auth.nonce,
+        active: false, expires_at: auth.expires_at, policy: auth.policy
+      });
+      return [];
+    }
+  }
+  // Preserve ordinary revocation semantics when the auth slot is absent or inert.
   assert(grants.member(id), "unknown grant");
   const old = grants.lookup(id);
   assert(old.active, "grant not live");
@@ -2637,8 +2666,10 @@ circuit do_revoke_grant(grant_id: Bytes<32>): [] {
 // The generation bump carries safety (GR-9); clearing the map is the
 // optional state relief the MIP permits.
 circuit do_revoke_all_grants(): [] {
+  assert(grant_generation < 0xffffffff, "grant generation exhausted");
   grant_generation = ((grant_generation + (1 as Uint<32>)) as Uint<32>);
   grants.resetToDefault();
+  auth_grants.resetToDefault();
 }
 
 // ── Grant lifecycle, device arm k256 ────────────────────────────────────────
@@ -3261,6 +3292,7 @@ export circuit recover_finalise(): [] {
   // proving toolchain build this circuit at all (a circuit that only
   // stores a JubJub point, without operating on one, gets no curve gadget).
   require_live_jubjub_point(pending_recovery_pk);
+  assert(device_epoch < 0xffffffff, "device epoch exhausted");
   device_epoch = ((device_epoch + (1 as Uint<32>)) as Uint<32>);
   // Enrolment accepts opaque entries whose embedded epoch is not checked.
   // Clear every prior entry atomically, including those added while recovery
@@ -3279,6 +3311,6 @@ export circuit recover_finalise(): [] {
   pending_entry       = pad(32, "");
   pending_recovery_pk = ecMul(pending_recovery_pk, 0 as JubjubScalar); // the identity; see do_recover_cancel
   pending_not_before  = 0 as Uint<64>;
-  auth_nonce = ((auth_nonce + (1 as Uint<64>)) as Uint<64>);
+  advance_auth_nonce();
   bump_round();
 }

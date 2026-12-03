@@ -6,6 +6,9 @@ export type { Ledger, JubjubPoint, Secp256k1Point, ShieldedCoin, QualifiedCoin }
 export {
   JubjubDevice,
   K256Device,
+  P256Device,
+  JubjubGrantee,
+  K256Grantee,
   jubjubChallenges,
   k256Challenges,
   authArgs,
@@ -38,6 +41,14 @@ export {
 export type { EncKeyPair, PlainCoin } from './wallet/inbox.js';
 
 export { CustodyAccount } from './wallet/account.js';
+export { AUTHENTICATE, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant } from './wallet/authentication-grant.js';
+export type {
+  AuthenticationConsent, AuthenticationCredential, AuthenticationGrantee, AuthenticationGrantReceipt,
+  AuthenticationGrantRequest, AuthenticationNetwork, AuthenticationRequestElement, AuthenticationScope,
+} from './wallet/authentication-grant.js';
+export { authenticationModuleProvider } from './wallet/authentication-module.js';
+export type { PreparedGrantAuthentication } from './wallet/authentication-module.js';
+export type { GrantAuthenticationWitness } from './wallet/witnesses.js';
 export type { TxResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions, DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions } from './wallet/account.js';
 
 export { scanHoldings } from './wallet/chain-recovery.js';

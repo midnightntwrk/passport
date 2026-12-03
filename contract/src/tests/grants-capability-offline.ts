@@ -44,10 +44,10 @@ void runScenario('grants-capability-offline', async () => {
   assert.equal(signingContexts, 0);
   assert.equal(submissions, 0);
 
-  step('schema 3, schema 4, and current schema 5 permit legacy externally signed grants');
-  for (const version of [3n, 4n, 5n]) {
+  step('schemas 3 through 6 permit legacy externally signed grants');
+  for (const version of [3n, 4n, 5n, 6n]) {
     Object.assign(account, { ledgerState: async () => ({ spec_version: version }) });
     assert.deepEqual(await account.issueGrantWithAuth(bytes, scope, bytes, auth), { txId: 'accepted' });
   }
-  assert.equal(submissions, 3);
+  assert.equal(submissions, 4);
 });

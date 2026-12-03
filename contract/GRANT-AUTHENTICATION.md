@@ -1,0 +1,94 @@
+# Authenticate an application action with a Passport grant
+
+A schema-6 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
+
+## Store ownership across key rotation
+
+Store **the network and owner ACC address** when the application verifies ownership of a resource. For each later action, read that owner from the resource and accept the grant ID and supported signing arm from the submitter. The account derives the ID from the proof's grantee key, origin, and slot, and checks its authority for this caller and operation.
+
+- **Owner replaces a device.** The ACC and its existing delegations continue to identify the same account. The owner can revoke grants separately.
+- **Grantee rotates its key.** The owner approves a new grant for the replacement key and retires the old grant. The next request presents the replacement ID. The name record keeps its owner address.
+- **Recovery finalises.** The ACC advances its device epoch, invalidating earlier grants. The owner issues a fresh grant and the grantee signs against the new issuance. An ID derived from the same inputs can recur. The account binds every use to the new `issued_at`.
+
+An application that intentionally pins one individual delegate also needs an owner-authorised way to replace that pin. A registry operation covering all names of one ACC authorises its delegate for every such name in that registry. A single-name delegation needs a distinct operation or a separate authenticated per-name restriction. [Resolver fixture](contracts/probe-grant-authentication.compact)
+
+## Deploy and discover support
+
+Deploy the new account with `CustodyAccount.deploy(providers, compiledContract, initialDevice, encKeys, { network, recovery })`. The network configuration contains `caip2Id`, `genesisHash`, `anchorHeight`, and `anchorHash`. Fixed-key bootstrap checks the configuration against the selected provider. Signed-passkey bootstrap checks it through the supplied trusted chain observer. Both seal the same 32-byte deployment context, derived with the bootstrap amendment's `D_NET` recipe. [Deployment helpers](src/wallet/account.ts) · [Network encoding](src/wallet/signed-bootstrap.ts)
+
+The eighth constructor parameter is `initial_network_context: Bytes<32>`. Mode 0 retains a zero seventh parameter (`initial_bootstrap_network`). Mode 1 supplies the same nonzero context for both parameters. The new ledger contains sealed `network_context` and `auth_grants: Map<Bytes<32>, AuthGrant>`. A grant record publishes epoch, generation, issuance counter, nonce, active status, expiry, and a policy commitment. Each of the six ordinary issuers and three authentication issuers checks both maps before occupying an ID. [Account ledger and lifecycle](contracts/account.compact) · [Issuer circuits](contracts/account-auth-grants.compact)
+
+Use a fresh schema-6 deployment. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Check the returned `issuers` and `profiles` for the selected arms. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
+
+| Operation | Supported signing keys | Effect |
+| --- | --- | --- |
+| `issue_auth_grant_with_<device_arm>` | Jubjub, k256, P-256 WebAuthn owner | Advances the device entry, owner nonce, and round. Writes one authentication grant. |
+| `authenticate_with_grant_<arm>(id, operation, args_hash)` | Jubjub or k256 grantee with envelope 0 for k256 | Verifies the actual immediate contract caller and consumes the current grant nonce. |
+| `revoke_grant_with_<device_arm>` | Any installed owner arm | Retires the occupying ordinary or authentication grant, including an expired one. |
+| `revoke_all_grants_with_<device_arm>` | Any installed owner arm | Advances the shared generation and clears both maps. |
+
+## Approve and use a grant
+
+The wallet accepts an authenticated MIP-0033 client origin and the verified request element. The element contains the single scope `midnight:account:authenticate`, a slot, and the three bounds shown below. Operation and caller addresses are 64 lowercase hex digits. Supply a nonzero operation and one or two distinct nonzero caller addresses in ascending byte order. Set `expires_at` to whole UNIX seconds, or explicitly to zero for unlimited validity. [Wallet request types](src/wallet/authentication-grant.ts)
+
+```ts
+const element: AuthenticationRequestElement = {
+  slot: 1,
+  scope: [AUTHENTICATE],
+  bounds: {
+    operation: bytesToHex(registryModule.pureCircuits.operation()),
+    callers: [bytesToHex(registryAddress)],
+    expires_at: expiresAt,
+  },
+};
+const receipt = await account.issueAuthenticationGrant(device, {
+  clientId,
+  grantee: granteeCredential,
+  element,
+  confirm: displayOwnerConsent,
+}, configuration, timing);
+```
+
+Here `configuration` supplies the pinned network and an `observeNetwork` function that independently reads the chain. For finite expiry, supply the trusted head-time reader and admission and proving budgets used by grant preflight. The consent callback displays the verified client, chain, ACC, grantee public key and arm, operation bytes, caller addresses, and expiry. It returns the owner's approved bounds or `false`. The owner can drop a caller or shorten the expiry. Each issuance draws a fresh scope salt. Save the returned `grant_id`, `scope_salt`, and approved `scope` as the receipt. [Timing options](README.md#grant-preflight-and-explicit-expiry)
+
+On the grantee side, prepare one signed invocation against the confirmed authentication record. Use the exact digest recipe published by the consuming contract. For this fixture it covers the registered name and replacement resolver. A new registry or operation needs its own argument encoding.
+
+```ts
+const argsHash = registryModule.pureCircuits.arguments_hash(name, nextResolver);
+const prepared = await account.prepareGrantAuthentication(
+  grantee, clientId, element, receipt, registryAddress, argsHash, configuration, timing,
+);
+const moduleProvider = authenticationModuleProvider(account.address, [prepared], otherContracts);
+const registryArgs = [grantee.arm === 'k256', prepared.args[0], name, nextResolver];
+```
+
+Pass `moduleProvider` as `crossContract.moduleProvider` when building the registry's `set_resolver` call with `registryArgs`. Supply a state provider that resolves the owner ACC and registry at the selected block. The adapter gives the account's nested circuit its private opening and signature for that particular approved call. The registry recomputes the digest, selects the owner from its registration, and calls the ACC with the public ID, operation, and digest. The actual caller comes from `kernel.caller()`. The public call identifies the grant ID, signing arm, operation, and argument digest. The issuer and grantee know which public key derives that ID, while the ACC proof keeps the key coordinates, signature, and policy opening private. The grantee secret stays with the signer. For a relay into the registry, the registry remains the immediate caller. [Runtime adapter](src/wallet/authentication-module.ts) · [Executable transaction construction](src/tests/grant-authentication-registry.ts)
+
+Authentication grants reside exclusively in `auth_grants`. The base §10 sign-in check reads ordinary `grants`. Authentication issuance alone therefore grants neither an off-chain sign-in session nor spending authority. Re-read the live record after a nonce race, revocation, or recovery before preparing another action.
+
+## Reproduction
+
+Run from `contract/` with Node 22 and Compact 0.35.0. The keyed build generates the account, registry, and other reference artifacts.
+
+```sh
+npm ci
+npm run compile
+node ../docs/mps-mip/mips/grant-authentication-vectors.mjs | cmp - ../docs/mps-mip/mips/grant-authentication-signing-vectors.json
+node ../docs/mps-mip/mips/grant-authentication-hashcheck/verify.mjs
+npm run test:auth-grant-lifecycle
+npm run test:authentication-grant-wallet
+npm run test:grant-authentication-use
+npm run test:grant-authentication-registry
+npm run test:grants-offline
+```
+
+| Check | Execution layer and observation |
+| --- | --- |
+| Amendment generator and hash harness | Compare the published bytes and the nine typed Compact hashes with the reference vectors. |
+| `test:auth-grant-lifecycle` | Compiled Compact runtime. All three owner arms issued grants, all six ordinary issuer ABIs refused occupied IDs, and signed §10 messages followed the ordinary record across revoke, recovery, and reissue. The test directly sets counters to exercise exhaustion and retained stale-generation state. |
+| `test:authentication-grant-wallet` | Wallet consent, scope attenuation, deployment capabilities, receipt checks, and signed bytes. |
+| `test:grant-authentication-use` | Account runtime and grantee witness validation for both profiles. |
+| `test:grant-authentication-registry` | Cross-contract runtime with an account and resolver fixture. Setting `PASSPORT_GRANT_PROOF_SERVER` to an available proof-server URL also requests proof generation and verification on an in-memory ledger. The test reports the active layer. |
+| `test:grants-offline` | Existing ordinary grant lifecycle and spending regressions in the Compact runtime. |
+
+The registry test identifies the grant ID and arm, actual registry address, resulting resolver, and nonce transition for each update. It compares custody state before and after success, and compares serialised states after rejected transactions. The local amendment tracks upstream agreement on the new separators in #230. [Conformance matrix](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#5-compatibility-and-conformance-for-229)

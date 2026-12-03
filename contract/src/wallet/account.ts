@@ -32,7 +32,6 @@ import { catchError, defer, filter, firstValueFrom, map, timeout, type Observabl
 import { deployAccountInWaves, resumeAccountInWaves } from './wave-deploy.js';
 
 import {
-  ledger,
   pureCircuits,
   type JubjubPoint,
   type Ledger,
@@ -46,7 +45,7 @@ import {
   type AssertionProvider, type BrowserCredentialMetadata, type CreateCredentialOptions,
 } from './webauthn.js';
 import {
-  assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
+  fixedAccountNetwork, assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
   prepareSignedBootstrapActivation, retainBootstrapCredential, signedBootstrapActivationArgs,
   signedBootstrapPolicy, validateRetainedApproval, type BootstrapCredential, type BootstrapNetworkConfig,
   type RetainedSignedBootstrapApproval, type SignedBootstrapRecord, type TemporaryBootstrapKey,
@@ -68,7 +67,14 @@ import {
   recoverSubmitArgs,
   recoverSubmitChallenge,
 } from './recovery-gate.js';
-import { bytesToHex, hexToBytes } from './hex.js';
+import { bytesToHex, hexToBytes, randomBytes32 } from './hex.js';
+import {
+  AUTHENTICATE, authenticationCapabilities, authenticationIdentity, authenticationPolicy,
+  checkAuthenticationApproval, checkAuthenticationRequest, confirmAuthenticationGrant,
+  signAuthenticationIssue, signAuthenticationUse,
+  type AuthenticationGrantee, type AuthenticationGrantReceipt, type AuthenticationGrantRequest,
+  type AuthenticationNetwork, type AuthenticationRequestElement, type AuthenticationCredential,
+} from './authentication-grant.js';
 import {
   JubjubDevice,
   jubjubChallenges,
@@ -183,6 +189,8 @@ export interface RecoveryBirth {
 }
 
 export interface DeployOptions {
+  /** Optional fixed checkpoint and expected chain identity for schema-6 deployment. */
+  network?: BootstrapNetworkConfig;
   /** See wave-deploy's authority note; the default retires it. */
   retireAuthority?: boolean;
   recovery?: RecoveryBirth;
@@ -485,7 +493,8 @@ export class CustodyAccount {
       // by maintenance update (see wave-deploy.ts).
       const address = await deployAccountInWaves(providers, compiledContract, {
         firstArm: initialDevice.arm,
-        args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32)],
+        args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
+          await fixedAccountNetwork(providers.publicDataProvider, opts?.network)],
         privateStateId,
         initialPrivateState,
         retireAuthority: opts?.retireAuthority,
@@ -530,7 +539,7 @@ export class CustodyAccount {
       const birth = options.recovery ?? { recoveryPk: JubjubDevice.generate().pk, wrap: new Uint8Array(64), vetoWindowSeconds: 3n * 24n * 3600n };
       let record: SignedBootstrapRecord;
       const address = await deployAccountInWaves(providers, compiledContract, {
-        firstArm: 'p256', args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 1n, network],
+        firstArm: 'p256', args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
         privateStateId, initialPrivateState, retireAuthority: options.retireAuthority,
         onPrepared: async checkpoint => {
           record = createSignedBootstrapRecord(network, addressToBytes(checkpoint.address), boot, temporaryKey.Q, policy);
@@ -557,7 +566,7 @@ export class CustodyAccount {
     const network = assertBootstrapNetwork(options.network, await options.observeNetwork());
     if (!equalBytes(network, record.network)) throw new Error('bootstrap record network mismatch');
     createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
-    const birth = ledger(ContractState.deserialize(record.deployment.initialState).data);
+    const birth = readAccountLedger(ContractState.deserialize(record.deployment.initialState).data);
     if (birth.bootstrap_mode !== 1n || !equalBytes(birth.bootstrap_network, network) || !equalBytes(birth.boot, record.boot) ||
         birth.booted || birth.device_count !== 0n || birth.devices.size() !== 0n || birth.device_epoch !== 0n || birth.auth_nonce !== 0n) {
       throw new Error('bootstrap record does not match deployment constructor state');
@@ -638,7 +647,7 @@ export class CustodyAccount {
           // checks. A contradictory history must keep its own rejection.
           catchError(error => historyUnavailable(error)),
           map((snapshot: ContractState): Ledger => {
-            const historical = ledger(snapshot.data);
+            const historical = readAccountLedger(snapshot.data);
             if (historical.bootstrap_mode !== 1n || !equalBytes(historical.bootstrap_network, network) ||
                 (!historical.booted && !equalBytes(historical.boot, boot))) {
               throw new Error('bootstrap activation history does not match the onboarding record');
@@ -1666,7 +1675,7 @@ export class CustodyAccount {
     if (typeof version !== 'bigint' || version < 3n) {
       throw new Error('account_not_capable: scoped grants require spec_version >= 3');
     }
-    if (version > 5n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
+    if (version > 6n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
   }
 
   /** The record under a grant id, or null when the map has no entry (a
@@ -1788,6 +1797,80 @@ export class CustodyAccount {
     const submitted = await this.dispatch(name, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(auth));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(submitted) };
+  }
+
+  /** Verified profiles and issuing arms at the selected account and chain. */
+  async authenticationGrantCapabilities(configuration: AuthenticationNetwork) {
+    const state = await this.providers.publicDataProvider.queryContractState(this.address);
+    return authenticationCapabilities(state, id => this.providers.zkConfigProvider.getVerifierKey(id), configuration);
+  }
+
+  /** Direct issuance and transported requests share the approval and attenuation checks. */
+  async issueAuthenticationGrant(device: AnyDevice, request: AuthenticationGrantRequest,
+    configuration: AuthenticationNetwork, timing?: GrantPreflightOptions): Promise<TxResult & AuthenticationGrantReceipt> {
+    const { clientId } = request;
+    const element = structuredClone(request.element);
+    checkAuthenticationRequest(element);
+    const key = request.grantee;
+    // A caller may supply a software signer. Copy only public data to the consent screen.
+    const pk = { x: key.pk.x, y: key.pk.y };
+    const grantee: AuthenticationCredential = key.arm === 'jubjub' ? { arm: key.arm, pk }
+      : { arm: key.arm, pk: { ...pk, identity: key.pk.identity }, envelope: key.envelope };
+    const { id } = authenticationIdentity(this.addressBytes, grantee, clientId, element.slot);
+    const prefix = `${grantee.arm}:${pk.x.toString(16)}:${pk.y.toString(16)}:`;
+    if ((device.arm === grantee.arm && device.pk.x === pk.x && device.pk.y === pk.y) ||
+        Array.from(this.counters.values()).some(hint => hint.credential.startsWith(prefix))) {
+      throw new Error('invalid_request: grantee is a known device key of this account');
+    }
+    const context = { network: structuredClone(configuration.network), observeNetwork: () => configuration.observeNetwork() };
+    const read = async () => {
+      const available = await this.authenticationGrantCapabilities(context);
+      if (!available.profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
+      if (!available.issuers.includes(device.arm)) throw new Error('account_not_capable: owner issuer unavailable');
+      const state = available.snapshot;
+      for (const records of [state.auth_grants, state.grants]) {
+        if (!records.member(id)) continue;
+        const g = records.lookup(id);
+        // Expiry limits use, while an active id in this epoch/generation still occupies its slot.
+        if (g.active && g.epoch === state.device_epoch && g.gen === state.grant_generation) {
+          throw new Error('grant_occupied: revoke the current grant before reissue');
+        }
+      }
+      return available;
+    };
+    const { chain } = await read();
+    await checkGrantExpiry(BigInt(element.bounds.expires_at), timing);
+    const approved = await request.confirm({ permission: AUTHENTICATE, clientId, chain, account: this.address,
+      grantee: structuredClone(grantee), slot: element.slot, scope: structuredClone(element.bounds) });
+    if (approved === false) throw new Error('access_denied: authentication grant declined');
+    const scope = structuredClone(approved);
+    checkAuthenticationApproval(element.bounds, scope);
+    const expiresAt = BigInt(scope.expires_at);
+    const { snapshot, network } = await read();
+    const { counter, epoch } = await this.requireUseCounter(device, {}, snapshot);
+    const salt = randomBytes32();
+    const { operation, count, c0, c1, policy } = authenticationPolicy(this.addressBytes, scope, salt);
+    const digest = pureCircuits.derive_auth_grant_scope_digest({ bytes: this.addressBytes }, network, policy, expiresAt);
+    await checkGrantExpiry(expiresAt, timing);
+    const auth = await signAuthenticationIssue(device, this.addressBytes, id, digest, snapshot.auth_nonce, counter);
+    await checkGrantExpiry(expiresAt, timing);
+    const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth));
+    this.advanceCounter(device, counter, epoch);
+    return { txId: txId(r), grant_id: bytesToHex(id), scope_salt: bytesToHex(salt), scope };
+  }
+
+  /** Return private inputs for the ACC and public arguments for the consuming contract. */
+  async prepareGrantAuthentication(grantee: AuthenticationGrantee, clientId: string,
+    request: AuthenticationRequestElement, receipt: AuthenticationGrantReceipt,
+    caller: Uint8Array, argsHash: Uint8Array, configuration: AuthenticationNetwork, timing?: GrantPreflightOptions) {
+    request = structuredClone(request);
+    receipt = structuredClone(receipt);
+    caller = new Uint8Array(caller);
+    argsHash = new Uint8Array(argsHash);
+    const { snapshot, network, profiles } = await this.authenticationGrantCapabilities(configuration);
+    if (!profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
+    const checked = await confirmAuthenticationGrant(this.addressBytes, snapshot, grantee, clientId, request, receipt, timing);
+    return signAuthenticationUse(this.addressBytes, network, grantee, checked, caller, argsHash);
   }
 
   /** Revoke one grant: the record becomes a tombstone (`active == false`)

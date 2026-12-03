@@ -7,7 +7,8 @@ import {
   partitionTranscripts,
 } from '@midnightntwrk/ledger-v9';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
-import { Contract, ledger, type Ledger } from './contract.js';
+import { Contract, type Ledger } from './contract.js';
+import { readAccountLedger } from './account-ledger.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { emptyCoinStore, makeWitnesses } from './witnesses.js';
 import { equalBytes } from './webauthn.js';
@@ -67,11 +68,12 @@ export async function requirePaymentOperation(providers: Providers, address: str
   if (!equalBytes(operation.verifierKey, expectedKey)) {
     throw new Error(`${reason}: missing or unrecognised ${circuit} at ${address}`);
   }
-  if (ledger(state.data).spec_version !== 5n) throw new Error(`${reason}: schema 5 required at ${address}`);
+  const version = readAccountLedger(state.data).spec_version;
+  if (version !== 5n && version !== 6n) throw new Error(`${reason}: schema 5 or 6 required at ${address}`);
   return operation;
 }
 
-/** Resolve both accounts at one block before signing. Only fresh schema-5 deployments are supported. */
+/** Resolve both accounts at one block before signing. Both accounts must have the expected payment verifiers. */
 export async function prepareContractPayment(providers: Providers, payer: string, recipient: Uint8Array,
   color: Uint8Array, amount: bigint, withdrawal: Withdrawal) {
   if (recipient.length !== 32 || color.length !== 32 || amount <= 0n || amount >= 1n << 128n) {
@@ -87,11 +89,11 @@ export async function prepareContractPayment(providers: Providers, payer: string
     requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
     requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
   ]);
-  const payerLedger = ledger(sender!.data);
+  const payerLedger = readAccountLedger(sender!.data);
   const balances = payerLedger.unshielded_balances;
   if (!balances.member(paymentColor)) throw new Error('no balance for color');
   const payerBalance = balances.lookup(paymentColor);
-  const payerRound = payerLedger.round, payeeRound = ledger(receiver!.data).round;
+  const payerRound = payerLedger.round, payeeRound = readAccountLedger(receiver!.data).round;
   if (payerBalance < amount) throw new Error('insufficient balance');
   const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
   const contract = new Contract(makeWitnesses());
@@ -128,10 +130,10 @@ export async function prepareContractPayment(providers: Providers, payer: string
     const receipt = await submitWithDustRetry(withdrawal, async () => {
       const current = await readPaymentStates(providers, payer, payee);
       if (!current.sender || !current.receiver) throw new ContractPaymentStaleState('account unavailable');
-      const payerNow = ledger(current.sender.data);
+      const payerNow = readAccountLedger(current.sender.data);
       await beforeAttempt?.(payerNow);
       if (payerNow.round !== payerRound) throw new ContractPaymentStaleState('payer round changed');
-      if (ledger(current.receiver.data).round !== payeeRound) throw new ContractPaymentStaleState('payee round changed');
+      if (readAccountLedger(current.receiver.data).round !== payeeRound) throw new ContractPaymentStaleState('payee round changed');
       const balancesNow = payerNow.unshielded_balances;
       if (!balancesNow.member(paymentColor) || balancesNow.lookup(paymentColor) !== payerBalance) {
         throw new ContractPaymentStaleState('payer balance changed');

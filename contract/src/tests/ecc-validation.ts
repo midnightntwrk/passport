@@ -66,7 +66,7 @@ class Sim {
   static async create(boot = owner.bootCommitment(salt), recovery = owner.pk, enc = generateEncKeyPair().publicKey) {
     const s = new Sim();
     const init = await s.contract.initialState(createConstructorContext(s.privateState, s.coinPk),
-      boot, enc, recovery, zero(64), 60n, 0n, zero());
+      boot, enc, recovery, zero(64), 60n, 0n, zero(), new Uint8Array(32).fill(1));
     s.state = init.currentContractState.data;
     return s;
   }

@@ -397,9 +397,9 @@ test('only grant lookup and iteration require the matching historical reader', a
     await assert.rejects(() => account.grantRecord(b(6)), needsReader);
     assert.throws(() => [...l.grants], needsReader);
   }
-  const unknown = historicalAccount(6n, { schema3Ledger: unused, schema4Ledger: unused });
+  const unknown = historicalAccount(7n, { schema3Ledger: unused, schema4Ledger: unused });
   assert.equal((await unknown.callContext()).authNonce, 7n);
-  await assert.rejects(() => unknown.grantRecord(b(6)), /unsupported grant record schema 6/);
+  await assert.rejects(() => unknown.grantRecord(b(6)), /unsupported grant record schema 7/);
   const misplaced = () => ({ spec_version: 3n, bootstrap_mode: 0n, bootstrap_network: b(0) }) as any;
   const wrong = historicalAccount(3n, { schema3Ledger: misplaced });
   await assert.rejects(() => wrong.grantRecord(b(6)), /historical reader layout/);

@@ -42,6 +42,7 @@ export interface SimOptions {
   time?: number;
   bootstrapMode?: bigint;
   bootstrapNetwork?: Uint8Array;
+  networkContext?: Uint8Array;
 }
 
 export class AccountSim {
@@ -89,6 +90,7 @@ export class AccountSim {
       opts.vetoWindowSeconds,
       opts.bootstrapMode ?? 0n,
       opts.bootstrapNetwork ?? new Uint8Array(32),
+      opts.networkContext ?? (opts.bootstrapMode === 1n ? opts.bootstrapNetwork : new Uint8Array(32).fill(1)),
     );
     sim.state = init.currentContractState.data;
     return sim;

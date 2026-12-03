@@ -27,7 +27,8 @@ test('measurement completes without Git and resolves evidence from contract rath
       writeFileSync(join(managed, directory, name), value);
       (manifest[directory] ??= { type: 'directory' })[name] = { type: 'file', size: Buffer.byteLength(value), hash: sha(value) };
     };
-    for (const name of ['activate_initial_passkey', ...Array.from({ length: 61 }, (_, i) => `fixture_${i}`)]) {
+    for (const name of ['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
+      ...['jubjub', 'k256', 'p256'].map(arm => 'issue_auth_grant_with_' + arm), ...Array.from({ length: 61 }, (_, i) => `fixture_${i}`)]) {
       for (const [directory, extension] of [['zkir', 'zkir'], ['zkir', 'bzkir'], ['keys', 'prover'], ['keys', 'verifier']]) {
         const value = `${name}/${extension}: synthetic fixture\n`;
         add(directory, `${name}.${extension}`, value);
@@ -38,7 +39,7 @@ test('measurement completes without Git and resolves evidence from contract rath
     mkdirSync(join(managed, 'compiler'));
     writeFileSync(join(managed, 'compiler/contract-info.json'), JSON.stringify({ 'compiler-version': 'test-fixture' }));
     writeFileSync(join(managed, 'compiler/contract-manifest.json'), JSON.stringify(manifest));
-    for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'webauthn.compact'])
+    for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'])
       writeFileSync(join(root, 'contracts', name), `// synthetic source fixture: ${name}\n`);
     const zkir = join(temporary, 'fixture-zkir');
     writeFileSync(zkir, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "test-fixture"; else echo "k=1, rows=1"; fi\n');
@@ -52,12 +53,12 @@ test('measurement completes without Git and resolves evidence from contract rath
         { cwd: temporary, env, encoding: 'utf8', timeout: 30_000 });
       assert.equal(run.error, undefined);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /PASS keyed schema-5 inventory: 62 circuits, 249 manifest entries/);
-      const result = JSON.parse(readFileSync(join(resolve(root, override ?? 'evidence/signed-bootstrap'), 'circuit-sizes.json'), 'utf8'));
+      assert.match(run.stdout, /PASS keyed schema-6 inventory: 67 circuits, 269 manifest entries/);
+      const result = JSON.parse(readFileSync(join(resolve(root, override ?? 'evidence/grant-authentication'), 'circuit-sizes.json'), 'utf8'));
       assert.equal(result.gitCommit, null);
       assert.equal(result.gitStatus, null);
-      assert.equal(result.circuits.length, 62);
-      assert.equal(result.manifest.verifiedFiles, 249);
+      assert.equal(result.circuits.length, 67);
+      assert.equal(result.manifest.verifiedFiles, 269);
       assert.equal(result.sources['contracts/webauthn.compact'], sha(readFileSync(join(root, 'contracts/webauthn.compact'))));
     }
   } finally { rmSync(temporary, { recursive: true, force: true }); }

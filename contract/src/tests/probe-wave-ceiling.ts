@@ -49,6 +49,7 @@
 // evidence/wave-ceiling.json. GRANTS-E2.md and the header of
 // src/wallet/wave-deploy.ts read the conclusion off it.
 
+import { fixedAccountNetwork } from '../wallet/signed-bootstrap.js';
 import { spawnSync } from 'node:child_process';
 
 import {
@@ -230,7 +231,8 @@ async function deployWaveOneOnly(
     compiledContract: compiledAccountContract(),
     privateStateId,
     initialPrivateState: emptyCoinStore(encKeys.secretKey),
-    args: [device.bootCommitment(salt), encKeys.publicKey, JubjubDevice.generate().pk, new Uint8Array(64), 60n, 0n, new Uint8Array(32)],
+    args: [device.bootCommitment(salt), encKeys.publicKey, JubjubDevice.generate().pk, new Uint8Array(64), 60n, 0n, new Uint8Array(32),
+      await fixedAccountNetwork(providers.publicDataProvider)],
   } as any);
   const full: ContractState = ContractState.deserialize(
     deployData.public.initialContractState.serialize(),

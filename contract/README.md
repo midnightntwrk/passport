@@ -32,26 +32,24 @@ does not upgrade existing deployments.
 [`contracts/account.compact`](contracts/account.compact) is the compilation
 root. It imports `CompactStandardLibrary`, includes
 [`webauthn.compact`](contracts/webauthn.compact), imports `WebAuthn<21>`, and
-includes [`account-p256.compact`](contracts/account-p256.compact) and
-[`account-bootstrap.compact`](contracts/account-bootstrap.compact).
-JubJub and secp256k1 authorisation remain inline in `account.compact`;
+includes [the P-256 owner arm](contracts/account-p256.compact), [signed bootstrap](contracts/account-bootstrap.compact),
+[authentication-grant issuance](contracts/account-auth-grants.compact), and [authentication-grant use](contracts/account-auth-grant-use.compact).
+Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 5`**. The source exports **62 non-pure
-circuits**: five shared circuits (two deposits, `recover_submit`,
-`recover_finalise`, and `activate_initial_passkey`) and nineteen per arm. Each gated device operation has a
-`_with_<arm>` entry point; each of the four withdrawal operations also has
-`_with_grant_<arm>` entry points. Exported pure derivation functions do not
-add on-chain operations. The deployment roster is in
-[`src/wallet/wave-deploy.ts`](src/wallet/wave-deploy.ts).
+The constructor sets **`spec_version = 6`**. The deployment roster has **67 on-chain circuits**.
+Five are shared, and each owner arm has its own authorisation path. Schema 6 adds three
+`issue_auth_grant_with_<arm>` entry points and the Jubjub and k256 `authenticate_with_grant_<arm>`
+entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
+[Deployment roster](src/wallet/wave-deploy.ts) · [Grant authentication, wallet integration, and conformance](GRANT-AUTHENTICATION.md)
 
 For an unshielded account payment, call
 `payer.withdrawUnshieldedToContract(device, color, amount, recipient)` or
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee’s 32-byte contract address. The wallet pairs the payer’s signed withdrawal with the
 payee’s permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 5 and the recognised verifier key on both sides. Before requesting approval, it
+schema 5 or 6 and the recognised verifier key on both sides. Before requesting approval, it
 checks that the two accounts are distinct and the payer’s mirror covers the amount
 in the selected color. K256 contract payments require envelope 0 whether the
 signer is the owner’s device or a grantee. An enrolled K256 device can issue
@@ -123,7 +121,7 @@ settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
 
-Use a fresh deployment for schema 5. Connect to an existing account with its original
+Deploy a fresh schema-6 account to issue authentication grants. Connect to an existing account with its original
 compiled contract. Balance and inbox reads use the deployed layout. Counter discovery
 requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
 To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as
@@ -132,7 +130,7 @@ both readers on every connection. Only grant record lookup and iteration need th
 matching reader. If it is missing, they fail with `account_not_capable`. Schema 5
 decodes its own records. Schema 1 and 2 do not support this wallet’s scoped-grant ABI.
 The client presents schema-3 and schema-4 grants with the contract-payment permission disabled.
-Authorising that permission requires a fresh issuance on schema 5. See the
+Authorising that permission requires a fresh issuance on schema 5 or 6. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
 [signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
 
@@ -173,19 +171,18 @@ secret. Installed recovery circuits therefore do not by themselves mean an
 account has a usable recovery setup; deployers must supply their recovery
 configuration or publish a usable session while a device remains available.
 
-Grantees live in a separate `grants` map. Withdrawal checks bind the grantee,
+Ordinary grantees live in the `grants` map. Authentication grants live in `auth_grants`. Withdrawal checks bind the grantee,
 operation, object, scope openings, nonce, expiry, and quantitative bounds.
 Grant calls settle their own record without rolling the owner's entries or
 advancing `auth_nonce`; `revoke_all_grants` advances `grant_generation` and
-clears the map. An optional immediate-contract-caller pin is checked through
+clears both maps. An optional immediate-contract-caller pin is checked through
 `kernel.caller()`, not a caller-supplied address. It does not authenticate a
 browser origin or the calling circuit. See [GRANTS-CALLER.md](GRANTS-CALLER.md).
 
-**Security review boundary.** The three Compact files above depend on
-witness, signing/challenge, inbox, recovery, and deployment code. A review
-scope should identify which client paths it includes. The only declared
-contract witness is `held_coin`, implemented in
-[`src/wallet/witnesses.ts`](src/wallet/witnesses.ts). The encrypted inbox and
+**Security review boundary.** The account's Compact circuits depend on
+witness, signing, inbox, recovery, and deployment code. The wallet supplies `held_coin`
+for shielded withdrawals. Grant authentication adds private signature and policy openings for
+each grantee arm, plus a constrained cofactor chain for Jubjub points. [Account witnesses](src/wallet/witnesses.ts). The encrypted inbox and
 recovery wrapping are client-side cryptography, not inspected by the contract.
 Shielded-spend signatures bind the exact qualified `held_coin`, including `mt_index`;
 trying a different coin-position candidate therefore requires a new signature.
@@ -222,8 +219,8 @@ a delegation from the account. Keep credential changes on the same account
 record throughout its lifetime.
 
 For an action delegated by the account, read the owner ACC from authenticated
-application state. Under the proposed authentication API, a request may
-present a grant ID and supported key arm. The ACC would check that the signing
+application state. Under the schema-6 authentication API, a request may
+present a grant ID and supported key arm. The ACC checks that the signing
 key derives that ID and has a live grant for the application’s caller and
 operation. An application that requires one particular delegate must also
 compare the presented arm and ID with its own authenticated expected key or
@@ -236,12 +233,12 @@ when the delegate rotates keys.
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
-The proposed MIP-0033 action-authentication API would let the registry verify
+The MIP-0033 action-authentication API lets a registry verify
 a delegate’s signature for a specific update through the recorded owner ACC.
 For a generic resolver operation, a correctly scoped grant can approve updates
 to every name owned by that ACC in the registry. A dApp that offers delegation
 for one name needs a name-specific operation or an authenticated per-name policy.
-The reference implementation is planned. [Local amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md) · [Implementation issue](https://github.com/midnightntwrk/passport/issues/229)
+[Reference implementation and resolver example](GRANT-AUTHENTICATION.md) · [Local amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
 
 ## Standards and grant submission
 
