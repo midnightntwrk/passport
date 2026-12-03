@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import * as rt from '@midnight-ntwrk/compact-runtime';
 import * as ledger from '@midnightntwrk/ledger-v9';
 import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
@@ -174,23 +175,31 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     // A second signature for this nonce authorises different resolver bytes.
     const competingNext = bytes(92);
     const competing = await prepare(target, name, competingNext);
-    const before = current().round, previousResolver = registered().resolver;
+    const before = current();
+    const nonceBefore = before.auth_grants.lookup(id).nonce;
+    const custodyBefore = custody();
+    const previousResolver = registered().resolver;
     const trace = await execute(target, 'set_resolver', args, [signed]);
     assert.deepEqual(trace.map(f => [f.contractAddress, f.circuitId]), [[acc, signed.circuit], [target, 'set_resolver']]);
     const encoded = new rt.CompactTypeBytes(32);
     assert.deepEqual(trace[0].input.value, signed.args.flatMap(value => encoded.toValue(value)));
     assert.deepEqual(trace[0].input.alignment, signed.args.flatMap(() => encoded.alignment()));
-    assert.equal(current().auth_grants.lookup(id).nonce, 1n);
-    assert.equal(current().round, before + 1n);
+    const after = current();
+    const nonceAfter = after.auth_grants.lookup(id).nonce;
+    const custodyUnchanged = isDeepStrictEqual(custodyBefore, custody());
+    assert.equal(nonceBefore, 0n);
+    assert.equal(nonceAfter, nonceBefore + 1n);
+    assert.equal(after.round, before.round + 1n);
     assert.deepEqual(registered().owner, accountRef);
     assert.deepEqual(registered().resolver, next);
-    assert.deepEqual(custody(), initialCustody);
+    assert.deepEqual(custodyBefore, initialCustody);
+    assert.ok(custodyUnchanged, 'resolver update changed account custody');
     t.diagnostic('grant-action ' + JSON.stringify({
       arm: grantee.arm, account: acc, grantId: bytesToHex(id), caller: target,
       action: 'set_resolver', operation: bytesToHex(op), argumentsHash: bytesToHex(signed.args[2]),
       previousResolver: bytesToHex(previousResolver), resolver: bytesToHex(registered().resolver),
-      nonceBefore: 0, nonceAfter: 1, roundBefore: before.toString(), roundAfter: current().round.toString(),
-      custodyUnchanged: true,
+      nonceBefore: Number(nonceBefore), nonceAfter: Number(nonceAfter),
+      roundBefore: before.round.toString(), roundAfter: after.round.toString(), custodyUnchanged,
     }));
 
     const unchanged = statesBefore();
