@@ -5,8 +5,8 @@ in the [reference account and client](../../contract/SIGNED-BOOTSTRAP.md).
 The [implementation](https://github.com/midnightntwrk/passport/pull/216)
 and [local specification](https://github.com/midnightntwrk/passport/pull/215) have merged.
 The [legacy bootstrap](01-first-account-creation.md) remains available in mode 0.
-Upstream consolidation and production SDK integration are tracked separately.
-[#214](https://github.com/midnightntwrk/passport/issues/214) · [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
+Upstream merged mode 1 into MIP-0013 on 2026/11/30.
+[Canonical amendment #451](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451) · [Completed Passport handoff #214](https://github.com/midnightntwrk/passport/issues/214) · [SDK bootstrap review #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
 
 The outcome is an account whose **first installed device is the passkey**,
 registered with the account address as `user.id`. The temporary Jubjub key

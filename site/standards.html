@@ -457,10 +457,10 @@
 
 <main>
   <p class="documentation-scope" style="margin: 1rem 0; padding: 1rem; border: 1px solid currentColor;">
-    Reference reconciliation 2026/11/06 against Passport main fc19e47 and standards 02fce36.
+    Standards verified on 2026/12/04 at <a href="https://github.com/midnightntwrk/midnight-improvement-proposals/tree/700fa2cc91e34f061494468b1a60e2b84ed77d3c">700fa2cc</a>. The Passport reference baseline is <a href="https://github.com/midnightntwrk/passport/tree/fc19e471536febb2133f20e817847251622dcdf5">fc19e47</a> (2026/11/06).
     The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-    records pinned lifecycle observations; the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-    separates implementation, dated evidence and remaining conformance work.
+    records the upstream lifecycle. The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
+    separates implementation, dated evidence, and remaining conformance work.
   </p>
 
   <section class="hero">
@@ -476,7 +476,7 @@
 
       <div class="kind">ARC · Delivery · Continuous</div>
       <h1>Standards &amp; feature-complete v1.0</h1>
-      <p class="subtitle">The published standards include MIP-0012 (custody), MIP-0013 (account authorisation), MIP-0020 (prover-key regeneration), MIP-0022 (recovery), and MIP-0030 (ECDSA authorisation). MIP-0030 is Draft; the other four are Proposed. The MIP-0013/0022 recovery-retirement amendment is merged. Publication, implementation evidence, and acceptance remain distinct milestones.</p>
+      <p class="subtitle">MIP-0012 (custody), MIP-0013 (account authorisation), MIP-0020 (prover-key regeneration), MIP-0021 (domain separation), MIP-0022 (recovery), MIP-0030 (ECDSA authorisation), and MIP-0033 (scoped grants) are Proposed. Three Proposed problem statements cover post-quantum ledger confidentiality, unshielded spending authority, and the proving cost of non-native signatures.</p>
 
       <div class="symbiosis-banner">
         The demo and the standards are one body of work at two speeds — the demo side lives at <a href="demo.html#demo">The October demo →</a>
@@ -491,10 +491,10 @@
         <ol>
           <li><b>Read <a href="#MIP-0012">MIP-0012</a></b> — how a contract holds and releases unshielded and shielded value, with authorisation abstracted to one seam.</li>
           <li><b>Then <a href="#MIP-0013">MIP-0013</a></b> — the device set, revocation epochs, the bootstrap, and the seam instantiated with in-circuit Schnorr over JubJub.</li>
-          <li><b>Clone the <a href="https://github.com/midnightntwrk/passport/tree/main/contract" target="_blank" rel="noopener">reference implementation</a></b> — both standards in one deployment, with the conformance suites the standards require and an independent bit-exact Rust signer.</li>
+          <li><b>Clone the <a href="https://github.com/midnightntwrk/passport/tree/main/contract" target="_blank" rel="noopener">reference implementation</a></b> — the reference includes custody and authorisation tests and an independent Rust signer. A check of the bootstrap client requirements in MIP-0013 §3.2 is still due.</li>
           <li><b>Build your signer first</b> — it needs only JubJub arithmetic and SHA-256, no Midnight stack, so approval is separable from proving from day one.</li>
         </ol>
-        <p class="implementers-note">A second, independent implementation is the standards&rsquo; remaining path-to-Active evidence — if you build one, say so in the upstream discussions. Toolchain versions are pinned in the reference implementation&rsquo;s manifests; keep the prover and ledger payload formats version-paired, which is the first skew a fresh build hits.</p>
+        <p class="implementers-note">The path to Active calls for a second, independent implementation — if you build one, say so in the upstream discussions. Toolchain versions are pinned in the reference implementation&rsquo;s manifests; keep the prover and ledger payload formats version-paired, which is the first skew a fresh build hits.</p>
       </div>
     </div>
   </section>
@@ -509,7 +509,7 @@
 
       <div class="mips" id="mipsList"></div>
 
-      <p class="id-footnote">Four-digit identifiers are assigned upstream. Former workspace labels MIP-4, MIP-9 and MIP-KEYGEN now map to MIP-0022, MIP-0030 and MIP-0020. Remaining short labels are local pipeline items. STD-03 tracks local compatibility/catalogue work against the published MIP-0021 convention.</p>
+      <p class="id-footnote">Four-digit identifiers are assigned upstream. MIP-4, MIP-9, <a href="#MIP-0033">MIP-10</a>, and MIP-KEYGEN were workspace labels for MIP-0022, MIP-0030, MIP-0033, and MIP-0020, respectively. Remaining short labels are local pipeline items. STD-03 tracks local compatibility/catalogue work against the published MIP-0021 convention.</p>
     </div>
   </section>
 
@@ -555,7 +555,7 @@
       <header class="section-head">
         <div class="section-kind">Symbiosis</div>
         <h2>Shared with the MVP</h2>
-        <p>The demo consumes pinned contract builds while reference implementation and standards work continue. Use the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">dated development status and 2 November ACC update</a> for merged work, published MIPs, remaining validation and dated release evidence. The <a href="demo.html#picks">original demo picks</a> are retained as planning history.</p>
+        <p>The demo consumes pinned contract builds while reference implementation and standards work continue. Use the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">development status</a> for merged work, dated evidence, and remaining validation. The <a href="demo.html#picks">original demo picks</a> are retained as planning history.</p>
       </header>
 
       <div class="crossovers-grid" id="crossovers"></div>
@@ -648,7 +648,7 @@
       return `
         <div class="mip-card" id="${m.id}">
           <div class="mip-head">
-            <span class="mip-id">${m.id}</span>
+            <span class="mip-id"${m.id === 'MIP-0033' ? ' id="MIP-10"' : ''}>${m.id}</span>
             ${badge}
             <h3 class="mip-title">${escapeHtml(m.title)}</h3>
           </div>

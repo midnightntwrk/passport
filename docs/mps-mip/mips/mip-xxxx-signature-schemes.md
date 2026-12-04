@@ -3,9 +3,7 @@
 The [upstream MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) is canonical. This former
 working-draft path is retained so existing links continue to resolve.
 
-Last reconciled: **17 October 2026**.
-
-Published as **Draft**, merged on 16 October through [upstream #374](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/374).
+The 2026/12/04 [upstream snapshot](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0030-ecdsa-account-authorisation.md) records MIP-0030 as **Proposed**. It was published as Draft on 2026/10/16 and moved to Proposed on 2026/11/25. [Publication #374](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/374) · [Status change #440](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/440)
 The canonical text replaces the earlier general scheme-registry draft. It
 specifies k1 signing envelopes and r1 bounded WebAuthn verification, preserves
 existing commitment bytes, and sets **no k1 sunset policy**.

@@ -10,7 +10,7 @@ The implementation and requirements below were checked against that tree;
 this document is a subsequent documentation revision, not content present in
 that commit. The canonical standards were separately fetched at
 [`02fce36cfa44541305310dc25fd38f399dbe8d92`](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/02fce36cfa44541305310dc25fd38f399dbe8d92).
-Evidence retains its own source hashes, toolchain, and run date.
+For the 2026/12/04 standards update, the [register](plans/MIPS.md) records the [upstream snapshot at `700fa2cc`](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/700fa2cc91e34f061494468b1a60e2b84ed77d3c). Implementation evidence retains its own source hashes, toolchain, and run date.
 [Quality requirements](#10-quality-requirements) and the
 [reference contract guide](../contract/README.md) record verification limits.
 
@@ -118,8 +118,8 @@ The name direction is `alice.passport.night`; the foundations demo's
 | Client ↔ node/indexer | SDK submission and GraphQL HTTP/WebSocket state access. Indexer data does not authorise spends. |
 | Client ↔ prover | Witness-bearing proof request and resulting proof; remote proving remains a disclosure boundary even without the signing key. |
 | Client ↔ account | Generated Compact bindings plus ledger submission; arm-specific circuit ABI, not a direct socket to the deployed contract. |
-| dApp ↔ authoriser | [Grant draft](mps-mip/mips/mip-xxxx-scoped-grants.md) §§9–11 defines redirect consent, possession proof, sign-in, CAIP-25 `scopedProperties`, and Open Wallet Standard policy mapping. Carriage is specified; interoperability/ceremony validation remains work. |
-| Network identity | MIP-0008 (Draft) supplies CAIP-2 framing. Illustrative network references are not a ratified registry; the grant draft distinguishes feature properties from invokable methods. |
+| dApp ↔ authoriser | [MIP-0033](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0033-scoped-grants.md) (Proposed), §§9–11, defines redirect consent, possession proof, sign-in, CAIP-25 `scopedProperties`, and Open Wallet Standard policy mapping. Carriage is specified; interoperability/ceremony validation remains work. |
+| Network identity | MIP-0008 (Draft) supplies CAIP-2 framing. The network references are illustrative and registry ratification remains open. MIP-0033 §11.1 distinguishes feature properties from invokable methods. |
 | Ledger signing | MIP-0003 (Accepted) governs secp256k1 ECDSA at the ledger layer; it is distinct from contract authorisation in MIP-0013/MIP-0030. |
 | Name service | Passport adopts MIP-0007 (Proposed upstream). Domain acquisition/issuance and deployed registry integration remain dependencies. |
 | Cross-contract authority | MPS-0040 frames provenance. Compact 0.35 supplies immediate caller identity, exercised by caller-bound grants; this does not establish calling-circuit identity or complete name-service integration. |
@@ -145,9 +145,9 @@ protocol and must restore the viewing capability as well as control.
 | Autonomy | Local proving and substitutable infrastructure | Sponsor, browser, guardian transport, and full failover evidence remain separate. |
 | Interoperability/change | Dedicated arm exports share custody mutations | More verifier artefacts; precise domain recipes and scheme-specific review. |
 
-The reference now supports `jubjub`, `k256`, and `p256`. The
-[former signature-schemes draft](mps-mip/mips/mip-xxxx-signature-schemes.md)
-is a pointer to **MIP-0030 (Draft)**, not the earlier unnumbered registry.
+The reference supports `jubjub`, `k256`, and `p256`. The local
+[signature-schemes pointer](mps-mip/mips/mip-xxxx-signature-schemes.md) identifies
+[MIP-0030 (Proposed)](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0030-ecdsa-account-authorisation.md) as the canonical specification.
 Its scheme markers `k1` and `r1` correspond to code suffixes `k256` and `p256`.
 Boot/device commitments use `k1:v2` and `r1:v2`; operation challenges retain
 `k1:v1` and `r1:v1`. Current upstream recipes agree on that version distinction.
@@ -306,7 +306,7 @@ that the removed device's key has no other entry. **Erratum 8 remains open.**
 On schema 6, grants issued by the removed device survive. Grant records have no
 `issued_by` field. The owner's roster or other records must identify each grant
 ID for individual revocation. Account-wide revocation covers unknown IDs as well.
-For suspected compromise, grant draft §7.3 requires the owner's client to call
+For suspected compromise, MIP-0033 §7.3 requires the owner's client to call
 `revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal.
 
 Spending and authentication grants held by the removed device's key also survive
@@ -525,7 +525,7 @@ These scenarios refine existing requirements; evidence limits are part of each c
 |---|---|---|---|
 | Q1 — P6, P5′ | A device or recovery authority approves a separately proved operation. | Zero signing/recovery-secret values cross into proving; signatures bind the intended operation/state. | Source interfaces and recovery gate; complete API/log disclosure review remains separate. |
 | Q2 — custody privacy, P14 | An observer inspects account state during shielded custody. | No plaintext shielded coin nonce, color, or value is stored in public account ledger state. | Design requirement supported by schema inspection, **not certified by the leak audit**. Its aggregate positive-control check does not demonstrate detection for every surface and value encoding. Per-surface controls and the wider P14 disclosure inventory remain required. |
-| Q3 — I-4.2, P11 | A surviving device removes a compromised key that enrolled multiple entries. | Zero further operations through any entry of that key; client also revokes potentially issued grants. | Entry-scoped removal still fails complete device retirement (erratum 8). Grant draft §7.3 separately requires `revoke_all_grants`. |
+| Q3 — I-4.2, P11 | A surviving device removes a compromised key that enrolled multiple entries. | Zero further operations through any entry of that key; client also revokes potentially issued grants. | Entry-scoped removal still fails complete device retirement (erratum 8). MIP-0033 §7.3 separately requires `revoke_all_grants`. |
 | Q4 — I-5.3/I-5.4, P5′ | Recovery completes after valid submit and an uncancelled veto window. | Preserve account/holdings, recover viewing capability, and retain exactly the authorised successor; no prior or pre-planted entry revives. | Reset fixes erratum 7; two corrected recoveries on-node in the 23 October record. Future-epoch/counter/pending-enrolment/all-scheme combinations remain a wider matrix; usable setup and fresh wrap required. |
 | Q5 — I-8.2, P13 | An ancillary provider fails while chain and required user material remain available. | Complete the relevant operation through an independent provider or supported self-hosting. | Package-level evidence only; complete provider/sponsor/guardian failover unverified. |
 | Q6 — signer interoperability | Independent Rust/TypeScript implementations process identical call inputs. | Agree on specified challenge/encoding bytes and verify signatures; do not assume randomised signatures must be identical. | [crossimpl-offline.ts](../contract/src/tests/crossimpl-offline.ts) covers JubJub/k256 device/grant cases; [auth-crossimpl.ts](../contract/src/tests/auth-crossimpl.ts) is k256-only on-node. No committed raw receipt for that specific on-node run was found; the suite alone is not a run result. [23 October record](../contract/GRANTS-COMPLETION.md) reports offline validation. |
@@ -547,7 +547,7 @@ Priorities below reflect architectural impact, not an approved schedule or likel
 
 | Priority / ID | Risk and consequence | Mitigation / next decision |
 |---|---|---|
-| High R1 | Individual-device removal leaves sibling entries live; compromise may leave issued grants usable. | Resolve erratum 8 in C1/C13; apply grant draft's client revoke-all obligation. Do not attribute the device-identity remedy to schema v3. |
+| High R1 | Individual-device removal leaves sibling entries live; compromise may leave issued grants usable. | Resolve erratum 8 in C1/C13; apply the client revoke-all requirement in MIP-0033 §7.3. Do not attribute the device-identity remedy to schema v3. |
 | High R2 | Misconfigured/stale recovery material or old deployed finalisation can defeat continuity or I-5.4. | Require usable setup and wrap lifecycle; deploy corrected atomic retirement for erratum 7; expand adversarial matrix. The source reset and bounded node evidence are present, not a remaining absent-circuit defect. |
 | High R3 | Overstated privacy or cryptographic evidence conceals unsupported assurances. | Per-surface leak controls, complete disclosure profiles, independent/cryptographic review, and explicit proof-versus-runtime distinctions. |
 | High R4 | Production deployment/quality commitments and I-8.1 interpretation unresolved. | Set operations, authority, and quality criteria before production readiness. |

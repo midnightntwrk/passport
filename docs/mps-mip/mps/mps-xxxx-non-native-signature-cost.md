@@ -10,6 +10,8 @@ Replaces: none
 MIP: none
 ---
 
+> **Canonical copy upstream.** [MPS-0052](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mps/mps-0052-non-native-signature-cost.md) governs. Passport retains the unnumbered working text below for historical reference. Upstream merged the numbered problem statement on 2026/12/01. [Publication PR #456](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/456)
+
 <!--
  Copyright 2026 Midnight Foundation
 

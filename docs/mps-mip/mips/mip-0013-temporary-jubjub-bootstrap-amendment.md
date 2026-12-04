@@ -1,8 +1,10 @@
 # MIP-0013 local amendment: temporary Jubjub bootstrap authority
 
-**Status.** This is a local, non-canonical amendment. The reference
-implementation merged on 2026/11/29. The merge did not upgrade existing
-deployments.
+**Status.** This local design and evidence record accompanies canonical
+MIP-0013. Passport merged the reference implementation on 2026/11/29. On
+2026/11/30 upstream added the temporary Jubjub bootstrap (mode 1) alongside
+fixed-key activation (mode 0). Existing deployments use their installed verifier
+keys. [Upstream amendment #451](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451) · [MIP-0013 at `700fa2cc`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0013-account-authorisation.md)
 
 **Cryptographic review status.** The signed-bootstrap tests and local-node
 receipts provide bounded implementation evidence. No independent cryptographic
@@ -11,8 +13,8 @@ review or formal soundness proof is recorded for this construction.
 Passport adopted the local design for #212 in PR #215. PR #216 completed
 #213 and merged the schema-4
 reference implementation at `941b1b3`. Section 6 identifies the evidence for
-each requirement. Upstream adoption belongs to #214. Production SDK
-integration belongs to SDK #140. [Parent #211](https://github.com/midnightntwrk/passport/issues/211) · [Design #215](https://github.com/midnightntwrk/passport/pull/215) · [Implementation #216](https://github.com/midnightntwrk/passport/pull/216) · [Upstream #214](https://github.com/midnightntwrk/passport/issues/214) · [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
+each requirement. Passport closed the upstream handoff in #214 on 2026/12/01.
+[Parent #211](https://github.com/midnightntwrk/passport/issues/211) · [Design #215](https://github.com/midnightntwrk/passport/pull/215) · [Implementation #216](https://github.com/midnightntwrk/passport/pull/216) · [Completed handoff #214](https://github.com/midnightntwrk/passport/issues/214) · [SDK bootstrap review #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
 
 **Design baseline.** The amendment extends §§2–5, §9, R1, and conformance
 test 10 of [canonical MIP-0013 at `eb626647`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/eb626647515e1b66916869052fc8e5d23744004c/mips/mip-0013-account-authorisation.md).
@@ -102,12 +104,11 @@ vectors supplied by #213. Hash outputs are `Bytes<32>`. P-256 coordinates
 `x,y` below are the canonical little-endian `Bytes<32>` values returned by
 the existing `secp256r1PointX/Y(pk) as Bytes<32>` recipe.
 
-New tags follow MIP-0021: exact ASCII, no NUL padding, no hash of a padded
-tag, and no length prefix before the tag. These are proposed additions under
-the `mip-0013:` namespace that MIP-0021 reserves for MIP-0013's
-constructions. Existing MIP-0013 tags still use `midnight:account:*`;
-upstream adoption remains #214. No old tag
-or device-entry encoding is silently rewritten.
+The mode-1 tags follow MIP-0021. Signers use the exact ASCII tag bytes without
+NUL padding, hashing a padded tag, or prefixing a length. MIP-0013 specifies
+the five tags below in its reserved `mip-0013:` namespace. Mode 0 retains its
+original `midnight:account:boot:*` tags and device-entry encodings.
+[Canonical bootstrap recipes](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0013-account-authorisation.md)
 
 | Symbol | Exact tag | Compact type |
 |---|---|---|
@@ -447,12 +448,14 @@ and user-facing warnings are integration obligations. [Account client] ·
 The local design review on 2026/11/23 identified scalar bounds, the limits
 of configured network identity, retention of complete approvals, and the
 distinct host, constraint, and ledger checks. PR #216 implemented the
-reviewed design and records the software and local-node validation. Issue
-#214 tracks the canonical §3 amendment, including domain recipes, invariants,
-compatibility, conformance, and subsequent alignment with upstream review.
-If an encoding or state transition changes, update this amendment and its
-conformance vectors before submitting the revised specification upstream.
-[Design review](https://github.com/midnightntwrk/passport/pull/215) · [Implementation review](https://github.com/midnightntwrk/passport/pull/216) · [Upstream handoff](https://github.com/midnightntwrk/passport/issues/214)
+reviewed design and records the software and local-node validation. Upstream
+PR #451 added the mode-1 bootstrap rules, hash recipes, and conformance
+requirements to MIP-0013. Passport issue #214 records the completed handoff.
+[Design review](https://github.com/midnightntwrk/passport/pull/215) · [Implementation review](https://github.com/midnightntwrk/passport/pull/216) · [Canonical amendment #451](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451) · [Passport handoff #214](https://github.com/midnightntwrk/passport/issues/214)
+
+If a canonical encoding or state transition changes, compare it with the
+reference contract and client, update this record and the conformance vectors,
+and rerun the affected checks before reporting alignment.
 
 [account contract]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/account.compact
 [activation circuit]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/account-bootstrap.compact

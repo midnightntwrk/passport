@@ -3,9 +3,8 @@
 Passport adopted the [local MIP-0013 amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
 in [#215](https://github.com/midnightntwrk/passport/pull/215) and merged the
 reference contract, client, and validation evidence in [#216](https://github.com/midnightntwrk/passport/pull/216).
-[Passport #214](https://github.com/midnightntwrk/passport/issues/214) tracks
-upstream standardisation. [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
-tracks production SDK integration.
+Upstream merged the temporary Jubjub bootstrap into MIP-0013 on 2026/11/30.
+[Canonical amendment #451](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451) · [Completed Passport handoff #214](https://github.com/midnightntwrk/passport/issues/214) · [SDK bootstrap review #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
 
 The constructor needs the temporary public key's commitment, network domain,
 WebAuthn policy, independent viewing key, and birth-recovery configuration.
