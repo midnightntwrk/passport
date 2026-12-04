@@ -127,7 +127,7 @@ interoperability and acceptance remain work. Passport review completed in
 
 The local MIP-0033 amendment defines caller-scoped authentication for non-payment operations.
 Passport completed the local review and merged the schema-6 reference implementation.
-The device-removal amendment specifies when grants to a removed key become unusable.
+The device-removal amendment specifies when a removed key loses on-chain spending and authentication through its grants.
 Upstream preparation depends on its review. [Local amendment](../mps-mip/mips/mip-0033-grant-key-authentication-amendment.md) · [Parent #227](https://github.com/midnightntwrk/passport/issues/227) · [Local review #228](https://github.com/midnightntwrk/passport/issues/228) · [Implementation #229](https://github.com/midnightntwrk/passport/issues/229) · [Device removal #234](https://github.com/midnightntwrk/passport/issues/234) · [Upstream preparation #230](https://github.com/midnightntwrk/passport/issues/230)
 
 [E1](../../contract/GRANTS-E1.md), [E2/E4](../../contract/GRANTS-E2.md),

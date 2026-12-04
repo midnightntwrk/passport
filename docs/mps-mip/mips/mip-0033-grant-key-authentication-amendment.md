@@ -1,8 +1,8 @@
 # MIP-0033 local amendment for grantee public-key authentication
 
 **Local amendment.** Passport implemented the original grant-authentication profile in schema 6.
-The [selective device removal](#selective-device-removal) follow-up extends MIP-0033 §7.3 and
-is proposed for review in [Passport #234](https://github.com/midnightntwrk/passport/issues/234).
+The [selective device removal](#selective-device-removal) follow-up extends MIP-0033 §7.3 to cover
+on-chain authentication and spending grants held by a removed key. It is proposed for review in [Passport #234](https://github.com/midnightntwrk/passport/issues/234).
 [Original amendment](https://github.com/midnightntwrk/passport/pull/231) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
 
 A contract can ask a Passport account custody contract (ACC) to authenticate the holder of a live
@@ -11,7 +11,7 @@ then ask that account to verify a delegate's signature on a resolver update. The
 the name and new resolver, and the update and grant nonce advance together. The account address
 identifies the owner across device and grantee key rotations.
 
-This text amends §§3–7 and 9–14 (including §10 on off-chain sign-in), together with the
+This text amends §§3–14 (including §10 on off-chain sign-in), together with the
 Backwards Compatibility Assessment, Security Considerations, and Testing sections of
 [MIP-0033 at `7145bf20`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/7145bf20f76f11224462ae4d16d6096769370311/mips/mip-0033-scoped-grants.md).
 It builds on the
@@ -198,52 +198,6 @@ the shared epoch. Clients and circuits MUST use the current epoch and generation
 regardless of whether either map is cleared. The owner’s local roster records the grant kind together with the id, incarnation, and
 approved scope so that clients can find the authoritative record.
 
-### Selective device removal
-
-On an ACC implementing this extension, removing a device MUST also block every existing
-authentication grant to that device's key on that ACC. This extends base MIP-0033 §7.3 for
-authentication grants. The target is the **grantee**. A grant to a different key remains usable
-under its own scope even if the removed device signed its issuance. Ordinary grants retain the
-base §7.3 rules. For suspected compromise, the owner's client MUST still call
-`revoke_all_grants` in the same transaction or immediately after removal. Advancing the shared
-generation invalidates independent grantees' grants in both maps. [Base §7.3](mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
-
-Define the private credential identity K as (ACC address, underlying curve, canonical public key).
-Removal derives K from the target's authenticated device record and its own curve. Grant use
-derives K from the validated Jubjub or secp256k1 point in this amendment’s §3. Two permitted
-encodings of one point identify the same key. The device envelope, credential policy, rolling counter,
-grant origin, and slot are outside K. In particular, removing a k256 device under envelope 1
-also blocks authentication grants using envelope 0 for that point. These rules apply to every
-owner arm authorised to remove a device. A removed P-256 key has no authentication-grant arm in
-this profile. Its removal leaves Jubjub and k256 grants eligible under their existing conditions.
-[Private device registry proposal, credential identity](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L56-L81)
-
-| Transition | Required effect |
-|---|---|
-| Remove K | Every installed removal path MUST prove K belongs to the exact device the owner authorised for removal and retire all its owner-device entries under the complete-removal rule. In the same atomic transition, set `last_removed_at[K]` to the **post-increment** lifetime owner `auth_nonce` of that removal. Only K's cutoff changes. A failed removal commits neither change. |
-| Use a grant | In §3 step 2, the ACC MUST prove either authenticated absence of a cutoff for K, or `g.issued_at > last_removed_at[K]`. Derive K from the same key used to derive the grant id and verify the signature. Check the cutoff against the account state at this call, including preceding transitions in the same transaction. A blocked call aborts before any grant nonce, account round, or application change can settle. |
-| Re-enrol or delegate again | Re-enrolment MUST preserve the cutoff. A fresh signature cannot revive a pre-removal grant. After removal, the owner may explicitly issue a fresh grant with a later `issued_at`, subject to GR-2. A blocked record that still occupies its id under §2 requires explicit slot revocation before reissue at that id. The opaque-id issuers can apply the existing occupancy rule. |
-
-The cutoff is a logical value. For each proved removal the verifier MUST authenticate an exact update of the
-current history, preserving every other key’s cutoff. At use it MUST authenticate the lookup,
-including absence, against the current history. A wallet roster, list of known grant ids, or caller-supplied removal value is
-insufficient. Removing the same key again advances its cutoff. Implementations MUST retain the
-effect of each removal across re-enrolment, recovery, and migration. They MAY discard cutoff history
-once every grant it could block is permanently invalid, for example after a checked epoch change
-that invalidates all those records. An application continues to store the network and owner ACC
-address as its resource identity.
-
-A private authenticated dictionary is one possible representation. Its public commitment MUST hide
-the target key and stable per-key lookup path. Removal and use MUST keep the key, the lookup path,
-and any cross-grant key identifier out of the public transcript. A concrete profile MUST specify
-how an unaffected grantee or its prover obtains and refreshes an authenticated witness after
-another device is removed, without receiving the private roster. Stale or unavailable evidence
-cannot authorise use. A commitment alone provides no witness availability guarantee. The private
-registry prototype addresses owner-device membership. Its private roster and ordinary membership
-proof do not establish a removed key's history for a grantee.
-[Complete device removal #192](https://github.com/midnightntwrk/passport/issues/192) ·
-[Registry and witness availability](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L337-L364)
-
 ### Request, consent, and discovery
 
 In a GrantRequest v1 element this feature MUST be the sole scope string for its slot.
@@ -273,8 +227,7 @@ nonempty subset of the requested audience, and approved expiry MUST be at most t
 `auth_grants[id]`, `device_epoch`, and `grant_generation` at the same chain state. Check membership, active status, current epoch and generation, expiry, and
 the policy opening under A, the returned audience, operation, and salt. An ordinary record at the same id
 cannot satisfy this return check. Apply the base MIP's mismatch handling. The owner's sign-in to the authoriser (MIP-0033 §9.4 step 6) still precedes consent.
-When reporting a grant as usable under the selective-removal profile, the client MUST also check
-the key's removal condition against that same state. Silent reconnect (MIP-0033 §9.8) may rediscover
+Silent reconnect (MIP-0033 §9.8) may rediscover
 the approved live authentication grant. Rediscovery cannot
 establish a MIP-0033 §10 session or return a view seal for that element. Issuing, replacing, or broadening an
 authentication permission always requires owner consent.
@@ -512,7 +465,9 @@ owner and grantee challenge bytes under Compact 0.35.0, the compiler pinned for 
 The schema-6 resolver fixture invokes the reference ACC with both grantee arms. Its run instructions
 identify the execution layer and whether proofs were verified. [Schema-6 fixture](../../../contract/GRANT-AUTHENTICATION.md#reproduction)
 
-## 5. Compatibility and conformance for #229
+<a name="5-compatibility-and-conformance-for-229"></a>
+
+## 5. Schema-6 compatibility and conformance
 
 Deploy the separate authentication map, sealed context, and coordinated issuance and revocation
 verifiers together on a fresh reference account based on the merged schema-5 layout above.
@@ -524,30 +479,6 @@ encodings. The new layout requires
 updated verifiers behind the existing owner ABIs. The reference account assigns schema 6 to this
 layout and verifies the installed feature and profiles before advertising them. Existing deployments and saved grants require no reinterpretation or
 implicit migration.
-
-**Selective-removal compatibility.** Schema 6 deletes one opaque rolling entry when a device is
-removed. Its authentication verifiers have no removal-cutoff check. A client requiring selective
-removal MUST recognise a versioned account layout and the coordinated set of enforcing device,
-grant-use, and recovery verifiers before advertising or accepting this guarantee. Every installed
-path to those transitions MUST enforce the profile. For the reference deployment, the maintenance
-authority MUST be retired so the verified set cannot subsequently be replaced. It MUST return
-`account_not_capable` for a schema-6 account when this guarantee is required. A deployment with
-a retired maintenance authority requires a fresh ACC to install new verifiers. Moving a resource to
-that address requires the application's authenticated change of owner. An in-place migration, where
-supported, MUST preserve proven complete removal history or atomically invalidate all pre-migration
-grants before enabling the profile. Initialising empty history while retaining usable legacy
-grants would admit grants to previously removed keys.
-
-The grant id, policy commitment, and grantee *use* signing bytes apply to both profiles. Owner
-issuance, revocation, and removal MUST use the deployed device-authorisation profile. An ACC
-adopting the private registry in #198 MUST use its versioned owner challenges, binding the grant
-operation arguments, current registry commitment, epoch, owner nonce, and acting credential policy.
-Removal also binds the target, successor registry commitment, and successor count. A concrete profile MUST publish its owner
-encodings and vectors before claiming interoperability. The schema-6 owner vectors and resolver
-evidence cover the rolling-entry profile.
-[Private-registry owner challenges](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L164-L190) ·
-[Schema-6 removal](https://github.com/midnightntwrk/passport/blob/9aed517f898c54e9e53dc4297548d6bb54d41d9b/contract/contracts/account.compact#L1119-L1126) ·
-[Selective-removal conformance cases](grant-authentication-device-removal-conformance.md)
 
 Apply these changes to the base MIP's combined conformance profile.
 
@@ -571,3 +502,99 @@ Apply these changes to the base MIP's combined conformance profile.
 | Cross-map exclusivity | Try both issuance orders at one id through every installed owner issuer, including all schema-5 v3 arms and legacy ordinary ABIs. Reject replacement of an occupying record, including after expiry. Race ordinary and authentication issuance from one pre-state and verify that at most one settles. Revoke the occupying record with a stale entry in the opposite map, then reissue the other kind with a fresh incarnation. Confirm failed issuance and revocation have no partial state effects. |
 | Atomicity and authority | Force the registry action to fail after a valid ACC check. Compare pre/post registry state, grant nonce, round, and custody state on failure. On success verify the one application update plus the two specified ACC increments. Refuse authentication on a spending or read-only grant, and refuse withdrawal with an authentication grant. Revoke the authentication grant and successfully issue an ordinary grant at the same id. Authentication must then fail with either an old or a fresh signature. |
 | Disclosure and deployment | Inspect call transcripts and issued records for the stated public fields. Report enforcing layers for each case, installed verifier roster, circuit sizes, and reproducible test commands. Record which paths settle on a node and which run only in the simulator, prover, or in-memory ledger. |
+
+## Selective device removal
+
+The following requirements extend the schema-6 profile. Once removal commits, that key MUST
+lose the ability to authenticate actions **and to spend funds** through any earlier grant on
+that ACC. The cutoff applies to the **grantee**. A grant to a different key remains usable under
+its existing scope even if the removed device authorised its issuance. For suspected compromise,
+the owner's client MUST still call `revoke_all_grants` in the same transaction or immediately
+after removal. Advancing the shared generation invalidates independent grantees' grants in both
+maps. [Base MIP-0033 §7.3](mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
+
+Define the private credential identity K as (ACC address, underlying curve, canonical public key).
+Removal derives K from the authenticated target device record. Each grant-use verifier derives K
+from the same validated point it uses for the grant id and signature. Equivalent encodings of a
+point identify the same key. Envelope, credential policy, rolling counter, origin, and slot are
+outside K. Removing a k256 device under envelope 1 therefore also blocks its envelope-0 grants.
+P-256 participates through ordinary WebAuthn spending grants. Action authentication supports
+Jubjub and k256. Each arm retains its existing key, signature, envelope, and origin requirements.
+[Private device registry proposal, credential identity](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L56-L81)
+
+| Transition | Required effect |
+|---|---|
+| Remove K | Every installed removal path MUST prove K belongs to the exact device the owner authorised for removal and retire all its owner-device entries under the complete-removal rule. In the same atomic transition, set `last_removed_at[K]` to the **post-increment** lifetime owner `auth_nonce` of that removal. Only K's cutoff changes. A failed removal commits neither change. |
+| Authenticate or spend | For the record selected by the call, the ACC MUST prove either authenticated absence of a cutoff for K, or `g.issued_at > last_removed_at[K]`. Use the state at this call, including earlier transitions in the same atomic segment. Apply this check to `auth_grants[id]` in this amendment’s §3 step 2 and to `grants[id]` in the base MIP-0033 §6.2 liveness check. A refused use MUST leave the grant nonce, account round, balances, spent commitments, and consuming contract state unchanged and produce no transfer. |
+| Re-enrol or delegate again | Re-enrolment MUST preserve the cutoff. A fresh signature cannot revive a pre-removal grant. After removal, the owner may explicitly issue a fresh grant with a later `issued_at`, subject to GR-2. A blocked record that still occupies its id under §2 requires explicit slot revocation before reissue at that id. The opaque-id issuers can apply the existing occupancy rule. |
+
+Every installed withdrawal entry point MUST enforce the cutoff, including legacy entry points,
+shielded and unshielded funds, and payments to users and contracts. A wallet preflight or refusal
+by a recipient cannot enforce the spending rule for a direct call. [Base grant seam](mip-xxxx-scoped-grants.md#62-seam-chip-ordered-steps)
+
+The cutoff is a logical value. For each proved removal the verifier MUST authenticate an exact update of the
+current history, preserving every other key’s cutoff. At use it MUST authenticate the lookup,
+including absence, against the current history. A wallet roster, list of known grant ids, or caller-supplied removal value is
+insufficient. Removing the same key again advances its cutoff. Implementations MUST retain the
+effect of each removal across re-enrolment, recovery, and migration. They MAY discard cutoff history
+once every grant it could block is permanently invalid, for example after a checked epoch change
+that invalidates all those records. An application continues to store the network and owner ACC
+address as its resource identity.
+
+### Private removal history
+
+A private authenticated dictionary is one possible representation. Its public commitment MUST hide
+the target key and stable per-key lookup path. Removal and use MUST keep the key, the lookup path,
+and any cross-grant key identifier out of the public transcript. A concrete profile MUST specify
+how an unaffected grantee or its prover obtains and refreshes an authenticated witness after
+another device is removed, without receiving the private roster. Stale or unavailable evidence
+cannot authorise use. A commitment alone provides no witness availability guarantee. The private
+registry prototype addresses owner-device membership. Its private roster and ordinary membership
+proof do not establish a removed key's history for a grantee.
+[Complete device removal #192](https://github.com/midnightntwrk/passport/issues/192) ·
+[Registry and witness availability](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L337-L364)
+
+### Ordinary sign-in and viewing access
+
+The cutoff takes effect in the ACC. A base §10 relying party can still verify a **new** off-chain
+sign-in while the ordinary record appears live by its public fields. To end that authority when
+removing a device, the owner's client MUST explicitly revoke its affected ordinary grant IDs, or
+call `revoke_all_grants` if it cannot establish the complete set. Until that revocation settles,
+the client MUST surface the remaining sign-in authority. Existing sessions follow the relying
+party's session policy. [Base MIP-0033 §10](mip-xxxx-scoped-grants.md#10-sign-in)
+
+A delegated viewing secret can still decrypt data encrypted to its key. When removing a grantee
+with read access, the owner's client MUST rotate the encryption key under base §8,
+re-encrypt live holdings, and re-seal to eligible remaining readers or mark them for reconnection.
+Material already read remains with the recipient. For grant confirmation, silent reconnect, and
+delivery of a fresh view seal, the client MUST check the signing grantee's cutoff against the same
+account state used for its other eligibility checks. The X25519 key used to deliver a view seal
+has a separate role. [Base MIP-0033 §8](mip-xxxx-scoped-grants.md#8-read-scope-delegation) ·
+[Silent reconnect](mip-xxxx-scoped-grants.md#98-silent-reconnect)
+
+### Deployment and compatibility
+
+Schema 6 deletes one opaque rolling entry when a device is
+removed. Its spending and authentication verifiers have no removal-cutoff check. A client requiring selective
+removal MUST recognise a versioned account layout and the coordinated set of enforcing device,
+authentication, ordinary spending, and recovery verifiers before advertising or accepting this guarantee. Every installed
+path to those transitions MUST enforce the profile. For the reference deployment, the maintenance
+authority MUST be retired so the verified set cannot subsequently be replaced. A client MUST return
+`account_not_capable` for a schema-6 account when this guarantee is required. A deployment with
+a retired maintenance authority requires a fresh ACC to install new verifiers. Moving a resource to
+that address requires the application's authenticated change of owner. An in-place migration, where
+supported, MUST preserve proven complete removal history or atomically invalidate all pre-migration
+grants before enabling the profile. Initialising empty history while retaining usable legacy
+grants would admit grants to previously removed keys.
+
+The cutoff adds a state check at use. Grant ids, authentication policies, spend scopes, and
+grantee signing bytes retain their existing encodings. Owner
+issuance, revocation, and removal MUST use the deployed device-authorisation profile. An ACC
+adopting the private registry in #198 MUST use its versioned owner challenges, binding the grant
+operation arguments, current registry commitment, epoch, owner nonce, and acting credential policy.
+Removal also binds the target, successor registry commitment, and successor count. A concrete profile MUST publish its owner
+encodings and vectors before claiming interoperability. The schema-6 owner vectors and resolver
+evidence cover the rolling-entry profile.
+[Private-registry owner challenges](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L164-L190) ·
+[Schema-6 removal](https://github.com/midnightntwrk/passport/blob/9aed517f898c54e9e53dc4297548d6bb54d41d9b/contract/contracts/account.compact#L1119-L1126) ·
+[Selective-removal conformance cases](grant-authentication-device-removal-conformance.md)

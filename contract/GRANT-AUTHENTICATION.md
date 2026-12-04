@@ -6,7 +6,7 @@ A schema-6 Passport account (ACC) can authorise a grantee key to perform one ope
 
 Store **the network and owner ACC address** when the application verifies ownership of a resource. For each later action, read that owner from the resource and accept the grant ID and supported signing arm from the submitter. The account derives the ID from the proof's grantee key, origin, and slot, and checks its authority for this caller and operation.
 
-- **Owner replaces a device.** Keep the resource registered to the same ACC. On schema 6, retiring the removed key’s grants requires separate revocation.
+- **Owner replaces a device.** Keep the resource registered to the same ACC. On schema 6, both spending and authentication grants survive removal, whether the key holds them or issued them to other keys. Revoke each affected grant by ID. For suspected compromise, the owner’s client must revoke all grants.
 - **Grantee rotates its key.** The owner approves a new grant for the replacement key and retires the old grant. The next request presents the replacement ID. The name record keeps its owner address.
 - **Recovery finalises.** The ACC advances its device epoch, invalidating earlier grants. The owner issues a fresh grant and the grantee signs against the new issuance. An ID derived from the same inputs can recur. The account binds every use to the new `issued_at`.
 
@@ -14,9 +14,9 @@ An application that intentionally pins one individual delegate also needs an own
 
 ### Removing a device
 
-On schema 6, removing a device leaves existing authentication grants to its key usable. Revoke each affected grant separately, or use account-wide revocation to cover unknown grant IDs. If compromise is suspected, the owner's client must revoke all grants in the same transaction or immediately after removal, since the device could have issued grants to other keys. Account-wide revocation also invalidates grants to independent grantees. Recovery invalidates grants from earlier epochs. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
+On schema 6, `revoke_grant_with_<device_arm>` accepts the ID of either an ordinary grant or an authentication grant. Use account-wide revocation to cover unknown IDs. For suspected compromise, the owner’s client must call `revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal. This also invalidates grants to independent grantees. Recovery invalidates grants from earlier epochs. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
 
-The local amendment requires the ACC to invalidate existing authentication grants to the removed key as part of device removal. Grants to independent keys survive routine removal. Schema-6 capability discovery identifies the grant-authentication verifiers shipped in #233. Wallets must treat those deployments as lacking this removal guarantee. [Selective device removal](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
+The proposed profile blocks on-chain spending and authentication with grants held by the removed key as soon as removal takes effect. Grants that key issued to independent grantees survive routine removal. Schema-6 capability discovery identifies the grant-authentication verifiers shipped in #233. Wallets must treat those deployments as lacking this removal guarantee. To end ordinary grant-backed sign-in, revoke the affected IDs or revoke all grants. Rotate the viewing key to end future viewing access. [Selective device removal](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
 
 ## Deploy and discover support
 
@@ -116,7 +116,7 @@ npm run test:grants-offline
 | `test:grant-authentication-registry` | Cross-contract runtime with an account and resolver fixture. Setting `PASSPORT_GRANT_PROOF_SERVER` to an available proof-server URL also requests proof generation and verification on an in-memory ledger. The test reports the active layer. |
 | `test:grants-offline` | Existing ordinary grant lifecycle and spending regressions in the Compact runtime. |
 
-The registry test identifies the grant ID and arm, actual registry address, resulting resolver, and nonce transition for each update. It compares custody state before and after success, and compares serialised states after rejected transactions. The local amendment tracks upstream agreement on the new separators in #230. [Conformance matrix](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#5-compatibility-and-conformance-for-229)
+The registry test identifies the grant ID and arm, actual registry address, resulting resolver, and nonce transition for each update. It compares custody state before and after success, and compares serialised states after rejected transactions. The local amendment tracks upstream agreement on the new separators in #230. [Conformance matrix](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#5-schema-6-compatibility-and-conformance)
 
 ### Recorded evidence
 

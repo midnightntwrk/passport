@@ -308,10 +308,10 @@ Removal also does **not** revoke grants issued by that device. The grant draft
 transaction or immediately after removal for suspected compromise. This is a
 client obligation, not a contract cascade or proof that entry retirement is complete.
 
-On schema 6 a removed device's key can also hold an authentication grant as a
-grantee. The grant survives removal. The local MIP-0033 amendment specifies
-invalidation of every existing authentication grant to that key on the ACC.
-Grants to other keys survive routine removal. [Selective device removal](mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
+On schema 6, spending and authentication grants held by the removed device’s key
+also survive removal. The proposed MIP-0033 profile blocks on-chain spending and
+authentication with those grants. Grants to independent keys survive routine
+removal, including grants issued by the removed device. [Selective device removal](mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
 
 ### 6.4 Scoped Grant
 
