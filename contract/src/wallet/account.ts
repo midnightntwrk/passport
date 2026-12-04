@@ -46,7 +46,7 @@ import {
 } from './webauthn.js';
 import {
   verifiedFixedAccountNetwork, assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
-  readStoredBootstrapNetwork, storeBootstrapNetwork, type StoredBootstrapNetwork,
+  deriveBootstrapNetwork, readStoredBootstrapNetwork, storeBootstrapNetwork, type StoredBootstrapNetwork,
   prepareSignedBootstrapActivation, retainBootstrapCredential, signedBootstrapActivationArgs,
   signedBootstrapPolicy, validateRetainedApproval, type BootstrapCredential, type BootstrapNetworkConfig,
   type RetainedSignedBootstrapApproval, type SignedBootstrapRecord, type TemporaryBootstrapKey,
@@ -173,6 +173,8 @@ export interface DurableChangesOptions {
 export interface ConnectOptions extends HistoricalLedgerReaders {
   /** Required for durable mode. Reopens existing private state without replacing it. */
   privateStateId?: string;
+  /** Public deployment checkpoint, available from the deploying account's deploymentNetwork. */
+  deploymentNetwork?: BootstrapNetworkConfig;
   durableChanges?: DurableChangesOptions;
 }
 
@@ -434,7 +436,7 @@ export class CustodyAccount {
     }
   }
 
-  /** Public preimage retained at deployment and restored with the account's private-state ID. */
+  /** Public preimage of the sealed network context, reusable when connecting another wallet. */
   get deploymentNetwork(): BootstrapNetworkConfig | undefined {
     return this.storedDeploymentNetwork && readStoredBootstrapNetwork(this.storedDeploymentNetwork);
   }
@@ -804,9 +806,21 @@ export class CustodyAccount {
   ): Promise<CustodyAccount> {
     if (options.durableChanges && !options.privateStateId) throw new Error('durable reconnect requires a stable privateStateId');
     const privateStateId = options.privateStateId ?? freshPrivateStateId();
+    const suppliedNetwork = structuredClone(options.deploymentNetwork);
     return withProviderGuard(providers.privateStateProvider, address, async () => {
       const stored = options.privateStateId ? await providers.privateStateProvider.get(privateStateId) : null;
       const initialPrivateState = migrateCoinStore(stored ?? initialState);
+      const retainedNetwork = initialPrivateState.deploymentNetwork;
+      const deployment = suppliedNetwork ?? (retainedNetwork && readStoredBootstrapNetwork(retainedNetwork));
+      if (deployment) {
+        // findDeployedContract seeds private state. Check the preimage before it can write.
+        const birth = await providers.publicDataProvider.queryDeployContractState(address);
+        const account = birth && readAccountLedger(birth.data);
+        if (account?.spec_version !== 6n || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
+          throw new Error('deployment network context mismatch');
+        }
+        initialPrivateState.deploymentNetwork = storeBootstrapNetwork(deployment);
+      }
       const found = await (findDeployedContract as any)(providers, {
         contractAddress: address,
         compiledContract,
@@ -1887,15 +1901,14 @@ export class CustodyAccount {
     for (const hint of this.counters.values()) {
       if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix)) return true;
     }
-    if (state.auth_nonce >= BigInt(COUNTER_PAGE_LIMIT)) {
-      throw new Error('account_not_capable: grantee device check exceeds the wallet counter search limit');
-    }
     // Read the commitments once. A generated member() call re-queries the
     // ledger for each candidate counter and envelope.
     const devices = new Set(Array.from(state.devices, bytesToHex));
     const address = { bytes: this.addressBytes };
-    // Wallet enrolment starts at zero. Each use also increments auth_nonce.
-    const maxCounter = state.auth_nonce;
+    // Wallet enrolment starts at zero. Each device use also advances the
+    // account nonce, so young accounts can stop before the end of the page.
+    const pageEnd = BigInt(COUNTER_PAGE_LIMIT - 1);
+    const maxCounter = state.auth_nonce < pageEnd ? state.auth_nonce : pageEnd;
     for (let counter = 0n; counter <= maxCounter; counter++) {
       if (grantee.arm === 'jubjub') {
         const entry = pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter);

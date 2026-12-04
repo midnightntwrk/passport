@@ -26,6 +26,7 @@ async function runtimeFixture() {
   await sim.authorised('rotate_enc_key', (ctx, device) => jubjubChallenges.rotateEncKey(ctx, device.pk, keys.publicKey), [keys.publicKey]);
   for (const coin of [input, sibling]) await sim.call('deposit_shielded', coin, sealInboxEntry(keys.publicKey, coin));
   let privateState = withCoin(withCoin(emptyCoinStore(keys.secretKey), input), sibling);
+  privateState.deploymentNetwork = { caip2Id: 'midnight:undeployed', genesisHash: '01'.repeat(32), anchorHeight: '3', anchorHash: '04'.repeat(32) };
   let journal: ChangeJournal | undefined;
   const journalStore = {
     get: async () => journal && jsonCopy(journal),
@@ -95,6 +96,7 @@ async function runtimeFixture() {
 test('runtime receive, partial spend, restart, inbox recovery, and later exact spend preserve neighbours', async () => {
   const f = await runtimeFixture();
   const originalSibling = f.state().coins[coinId(sibling)];
+  const deploymentNetwork = f.state().deploymentNetwork;
   const first = await f.client().withdrawShielded(f.sim.device, recipient, colour, 30n, coinId(input));
   assert.equal(first.capture?.stage, 'complete');
   assert.equal(first.change?.value, 70n);
@@ -115,6 +117,7 @@ test('runtime receive, partial spend, restart, inbox recovery, and later exact s
   assert.equal(f.observed.submissions.filter(name => name.startsWith('withdraw_')).length, 2);
   assert.equal(f.observed.submissions.filter(name => name.startsWith('append_inbox')).length, 1);
   assert.equal((await restarted.changeJournal()).length, 2);
+  assert.deepEqual(f.state().deploymentNetwork, deploymentNetwork);
 });
 
 test('runtime generated next private state is not committed for a partial transaction', async () => {

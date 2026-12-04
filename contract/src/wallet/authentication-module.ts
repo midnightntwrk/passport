@@ -13,26 +13,32 @@ export interface PreparedGrantAuthentication {
   witness: GrantAuthenticationWitness;
 }
 
-/** Bind one ordered batch to its ACC. Create this provider after approval and
- * pass it as crossContract.moduleProvider when building the registry call. */
+/** Create one provider per transaction build attempt. Share it across that
+ * attempt's sequential top-level calls. A retry starts with a fresh provider. */
 export function authenticationModuleProvider(address: string, prepared: readonly PreparedGrantAuthentication[],
   otherContracts?: ContractModuleProvider): ContractModuleProvider {
   const calls = structuredClone(prepared);
+  let nextCall = 0;
+  let inFlight = false;
   class PreparedAccount {
     readonly provableCircuits = Object.fromEntries(
       (['authenticate_with_grant_jubjub', 'authenticate_with_grant_k256'] as const).map(circuit =>
         [circuit, async (context: CircuitContext, ...args: Uint8Array[]) => {
-          // The runtime copies its context on entry and retains the completed
-          // callee frames on return. This also starts at zero on a fresh retry.
-          const index = context.callProofDataTrace.filter(frame => frame.contractAddress === address &&
-            (frame.circuitId === 'authenticate_with_grant_jubjub' || frame.circuitId === 'authenticate_with_grant_k256')).length;
-          const call = calls[index];
+          if (inFlight) throw new Error('build prepared grant authentication calls sequentially');
+          const call = calls[nextCall];
           if (!call || call.circuit !== circuit || args.length !== 3 ||
               !call.args.every((value, i) => equalBytes(value, args[i]))) {
             throw new Error('grant authentication differs from the prepared call');
           }
-          const contract = new account.Contract(makeWitnesses(call.witness));
-          return contract.provableCircuits[circuit](context, ...call.args);
+          inFlight = true;
+          try {
+            const contract = new account.Contract(makeWitnesses(call.witness));
+            const result = await contract.provableCircuits[circuit](context, ...call.args);
+            nextCall++;
+            return result;
+          } finally {
+            inFlight = false;
+          }
         }]));
   }
   return { resolve: target => target === address

@@ -13,6 +13,9 @@
 
 import { randomBytes } from 'node:crypto';
 import {
+  ChargedState,
+  CompactTypeUnsignedInteger,
+  StateValue,
   createConstructorContext,
   createCircuitContext,
   sampleContractAddress,
@@ -128,6 +131,22 @@ export class AccountSim {
 
   ledger(): Ledger {
     return readAccountLedger(this.state);
+  }
+
+  /** Set a schema-6 counter directly for boundary tests, preserving the rest of the ledger. */
+  setSchema6Counter(field: 'auth_nonce' | 'device_epoch' | 'grant_generation', value: bigint): void {
+    const [index, width] = { auth_nonce: [9, 8], device_epoch: [7, 4], grant_generation: [15, 4] }[field];
+    const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
+    const cell = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
+    const root = (this.state as ChargedState).state.asArray()!;
+    const array = (items: StateValue[]) => items.reduce((a, item) => a.arrayPush(item), StateValue.newArray());
+    let offset = 0;
+    this.state = new ChargedState(array(root.map(row => {
+      const fields = row.asArray()!;
+      if (index >= offset && index < offset + fields.length) fields[index - offset] = cell;
+      offset += fields.length;
+      return array(fields);
+    })));
   }
 
   callContext(): CallContext {

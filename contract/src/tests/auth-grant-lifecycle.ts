@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { ChargedState, CompactTypeUnsignedInteger, StateValue } from '@midnight-ntwrk/compact-runtime';
 import { pureCircuits as c } from '../wallet/contract.js';
 import { authenticationPolicy, signAuthenticationIssue } from '../wallet/authentication-grant.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
@@ -89,24 +88,6 @@ function ordinarySignIn(sim: AccountSim, id: Uint8Array, incarnation: bigint): b
     && (ordinary.scope.expires_at === 0n || BigInt(sim.now) < ordinary.scope.expires_at);
   if (eligible) usedSignInNonces.add(nonce);
   return eligible;
-}
-
-// Set counters directly only to reach exhaustion in finite time. The generated
-// ledger getter confirms the modified schema-6 field before running the real circuit.
-function setCounter(sim: AccountSim, index: number, width: number, value: bigint) {
-  const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
-  const root = (sim.state as ChargedState).state.asArray()!;
-  const modified = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
-  const array = (a: StateValue[]) => a.reduce((r, item) => r.arrayPush(item), StateValue.newArray());
-  const flat = root.flatMap(row => row.asArray()!);
-  flat[index] = modified;
-  let start = 0;
-  sim.state = new ChargedState(array(root.map(row => {
-    const end = start + row.asArray()!.length;
-    const replacement = array(flat.slice(start, end));
-    start = end;
-    return replacement;
-  })));
 }
 
 async function lifecycle(owner: AnyDevice) {
@@ -238,11 +219,11 @@ async function lifecycle(owner: AnyDevice) {
   if (owner.arm !== 'jubjub') return;
   // Exhaustion cannot reset issued_at or reactivate earlier epochs/generations.
   const before = sim.state;
-  setCounter(sim, 9, 8, (1n << 64n) - 1n);
+  sim.setSchema6Counter('auth_nonce', (1n << 64n) - 1n);
   assert.equal(sim.ledger().auth_nonce, (1n << 64n) - 1n);
   await assert.rejects(() => issueAuth(), /authorisation nonce exhausted/);
   sim.state = before;
-  setCounter(sim, 15, 4, 0xffff_ffffn);
+  sim.setSchema6Counter('grant_generation', 0xffff_ffffn);
   assert.equal(sim.ledger().grant_generation, 0xffff_ffffn);
   const revokeAll = async () => {
     assert.equal(owner.arm, 'jubjub');
@@ -262,7 +243,7 @@ async function lifecycle(owner: AnyDevice) {
   // The reference revoke-all clears both maps. Retain the bytes in this fixture
   // to exercise the §10 predicate on the alternative MIP-permitted stale state.
   const ordinaryState = sim.state, ordinaryCounter = counter;
-  setCounter(sim, 15, 4, old.gen + 1n);
+  sim.setSchema6Counter('grant_generation', old.gen + 1n);
   await issueAuth();
   assert.equal(ordinarySignIn(sim, id, old.issued_at), false);
   assert.equal(ordinarySignIn(sim, id, sim.ledger().auth_grants.lookup(id).issued_at), false);
@@ -272,7 +253,7 @@ async function lifecycle(owner: AnyDevice) {
   await sim.recoverSubmit(birth, successor, JubjubDevice.generate().pk, BigInt(sim.now + 1));
   sim.advanceTime(10);
   const pending = sim.state;
-  setCounter(sim, 7, 4, 0xffff_ffffn);
+  sim.setSchema6Counter('device_epoch', 0xffff_ffffn);
   assert.equal(sim.ledger().device_epoch, 0xffff_ffffn);
   await assert.rejects(() => sim.call('recover_finalise'), /device epoch exhausted/);
   sim.state = pending;

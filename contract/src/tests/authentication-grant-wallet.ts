@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { jubjub } from '@noble/curves/misc.js';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
-import { ledger, viewingSnapshot } from '../index.js';
+import { ledger, readAccountLedger, viewingSnapshot } from '../index.js';
 import { ContractMaintenanceAuthority, ContractOperation, ContractState as LedgerContractState,
   sampleSigningKey, signatureVerifyingKey } from '@midnightntwrk/ledger-v9';
 import { CustodyAccount } from '../wallet/account.js';
@@ -14,7 +14,7 @@ import {
   checkAuthenticationRequest, confirmAuthenticationGrant, signAuthenticationIssue, signAuthenticationUse,
   type AuthenticationRequestElement, type AuthenticationConsent,
 } from '../wallet/authentication-grant.js';
-import { pureCircuits, type Ledger } from '../wallet/contract.js';
+import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import { bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR } from '../wallet/signer.js';
 
@@ -158,7 +158,7 @@ test('schema 5 preserves the v3 contract-payment grant and recovery state and re
   // Serialised by the unmodified schema-5 account at ec5f0479, after activation
   // and issue_grant_v3_with_jubjub for id 09..09, cap 45, never expiring.
   const state = RuntimeContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
-  const legacy = ledger(state.data);
+  const legacy = readAccountLedger(state.data);
   assert.equal(legacy.spec_version, 5n);
   assert.equal(legacy.booted, true);
   assert.equal(legacy.bootstrap_mode, 0n);
@@ -175,13 +175,14 @@ test('schema 5 preserves the v3 contract-payment grant and recovery state and re
   assert.throws(() => legacy.network_context, /account_not_capable/);
 });
 
-test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async () => {
+test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async t => {
   const config = { caip2Id: fixture.network.id, genesisHash: hexToBytes(fixture.network.genesis),
     anchorHeight: BigInt(fixture.network.anchor_height), anchorHash: hexToBytes(fixture.network.anchor_hash) };
   const trusted = { network: config, observeNetwork: async () => config };
   const sim = await AccountSim.create({ initialRecoveryPk: pureCircuits.compute_public_point_with_jubjub(23n),
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
-  const current = ledger(sim.state);
+  assert.equal(ledger, generatedLedger);
+  const current = { ...ledger(sim.state) };
   assert.equal(current.spec_version, 6n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
@@ -207,11 +208,14 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
       return RuntimeContractState.deserialize(deployed.serialize());
     } },
   };
-  const wallet: CustodyAccount = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address, providers, 'auth-test', {}]);
-  Object.assign(wallet, { dispatch: async (method: string, ...args: unknown[]) => {
-    await sim.call(method, ...args);
-    return { public: { txId: 'simulated-issuance' } };
-  } });
+  const newWallet = (): CustodyAccount => {
+    const wallet = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address, providers, 'auth-test', {}]);
+    return Object.assign(wallet, { dispatch: async (method: string, ...args: unknown[]) => {
+      await sim.call(method, ...args);
+      return { public: { txId: 'simulated-issuance' } };
+    } });
+  };
+  const wallet = newWallet();
   const grantee = new K256Grantee(29n);
   const requested: AuthenticationRequestElement = { ...element, bounds: { ...bounds, expires_at: 0 } };
   const request = { clientId: fixture.client_id, grantee, element: requested,
@@ -265,15 +269,24 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   await assert.rejects(wallet.prepareGrantAuthentication(grantee, fixture.client_id, requested, granted,
     hexToBytes(scope.caller1), argsHash, trusted), /grant_mismatch/);
 
+  // Simulate lifetime operations from other devices without advancing these
+  // devices' own counters. All subsequent wallet calls execute the real circuits.
+  sim.setSchema6Counter('auth_nonce', 8192n);
+  assert.equal(sim.ledger().auth_nonce, 8192n);
+
   // A key can become a device while consent is open. The second ledger read
   // checks the device's connector envelope even when the grantee uses envelope 0.
   const connector = new K256Device(37n, K256_ENVELOPE_CONNECTOR);
   const connectorAsGrantee = new K256Grantee(37n);
+  const sign = t.mock.method(sim.device, 'sign');
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
     confirm: async consent => {
       await wallet.addDeviceEntry(sim.device, connector.entryAt(sim.address, sim.ledger().device_epoch, 0n));
       return consent.scope;
     } }, trusted), /known device key/);
+
+  assert.equal(sign.mock.callCount(), 1, 'the owner signed only the device enrolment');
+  sign.mock.restore();
 
   // The second device has already signed once. A fresh wallet knows neither
   // the enrolment nor its counter and must check the rolling commitments.
@@ -282,26 +295,16 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   await wallet.addDevice(sim.device, other);
   await wallet.rotateEncKey(other, new Uint8Array(32).fill(5));
   assert.ok(sim.ledger().devices.member(other.entryAt(sim.address, sim.ledger().device_epoch, 1n)));
-  const fresh: CustodyAccount = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address, providers, 'auth-test', {}]);
+  const fresh = newWallet();
   for (const enrolled of [other, connectorAsGrantee]) {
     await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: enrolled,
       confirm: () => assert.fail('known device keys must be refused before consent') }, trusted), /known device key/);
   }
 
-  // Exercise both reads at the bounded wallet-discovery threshold. Only auth_nonce
-  // is substituted. The device set, issuer roster, and verifier checks remain real.
-  const read = fresh.authenticationGrantCapabilities.bind(fresh);
-  let nonce = 4096n;
-  fresh.authenticationGrantCapabilities = async configuration => {
-    const capabilities = await read(configuration);
-    const snapshot = Object.create(capabilities.snapshot, { auth_nonce: { value: nonce } });
-    return { ...capabilities, snapshot };
-  };
+  // The same fresh wallet can issue to a distinct key at this high account nonce.
   const novel = new JubjubGrantee(43n);
-  await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel,
-    confirm: () => assert.fail('incomplete device checks must be refused before consent') }, trusted), /counter search limit/);
-  nonce = 4095n;
-  await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel,
-    confirm: consent => { nonce++; return consent.scope; } }, trusted), /counter search limit/);
-  assert.equal(nonce, 4096n);
+  const receipt = await fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel }, trusted);
+  const record = sim.ledger().auth_grants.lookup(hexToBytes(receipt.grant_id));
+  assert.equal(record.issued_at, sim.ledger().auth_nonce);
+  assert.ok(record.issued_at > 4096n);
 });

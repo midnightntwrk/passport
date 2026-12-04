@@ -312,6 +312,21 @@ for (const explicitAnchor of [false, true]) test(`grant discovery restores the $
   assert.equal(fresh.deploymentNetwork, undefined);
   if (explicitAnchor) {
     await assert.rejects(fresh.authenticationGrantCapabilities(trusted), /deployment network context mismatch/);
+    const publicNetwork = deployed.deploymentNetwork!;
+    const secondDevice = await CustodyAccount.connect(f.providers, f.compiled, deployed.address, undefined,
+      { deploymentNetwork: publicNetwork });
+    publicNetwork.anchorHash.fill(0);
+    assert.deepEqual(secondDevice.deploymentNetwork, expected);
+    const coin = { nonce: blockHash(1), color: blockHash(2), value: 1n, mtIndex: 7n };
+    await secondDevice.putCoin(coin);
+    const before = await secondDevice.coinStore();
+    await assert.rejects(CustodyAccount.connect(f.providers, f.compiled, deployed.address, undefined,
+      { privateStateId: secondDevice.privateStateId, deploymentNetwork: walletCheckpoint }), /deployment network context mismatch/);
+    assert.deepEqual(await secondDevice.coinStore(), before);
+    const reopened = await CustodyAccount.connect(f.providers, f.compiled, deployed.address, undefined,
+      { privateStateId: secondDevice.privateStateId });
+    assert.deepEqual((await reopened.authenticationGrantCapabilities(trusted)).network, deriveBootstrapNetwork(expected));
+    assert.deepEqual(await reopened.coinStore(), before);
     // The account provider sees the expected checkpoint. The trusted wallet observer sees
     // a different block there despite a matching CAIP-2 ID and genesis.
     await assert.rejects(restored.authenticationGrantCapabilities({ network: walletCheckpoint,
@@ -320,8 +335,7 @@ for (const explicitAnchor of [false, true]) test(`grant discovery restores the $
     const stored = structuredClone(await privateStateProvider.get(deployed.privateStateId));
     stored.deploymentNetwork.anchorHash = '12'.repeat(32);
     f.states.set(deployed.privateStateId, stored);
-    const altered = await reconnect(true);
-    await assert.rejects(altered.authenticationGrantCapabilities(trusted), /chain\/configuration mismatch/);
+    await assert.rejects(reconnect(true), /deployment network context mismatch/);
   } else {
     assert.deepEqual((await fresh.authenticationGrantCapabilities(trusted)).network, deriveBootstrapNetwork(expected));
   }

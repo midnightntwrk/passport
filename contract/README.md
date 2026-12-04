@@ -137,8 +137,12 @@ and compares the rebuilt archive with the committed bytes. Omit `--check` to wri
 Run `npm run test:unshielded-contract-keyed` after a keyed build to exercise all four version combinations.
 Set `PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original managed account directory to exercise the same tests with its verifier files.
 
-The package exports `ledger(state.data, options)` (also named `readAccountLedger`).
-Use `viewingSnapshot(address, ledger(state.data))` to read recovery state.
+The package exports the generated `ledger(state.data)` reader for the schema in
+the compiled account bundle. For clients that read multiple deployed schemas,
+use `readAccountLedger(state.data, options)`. For example,
+`viewingSnapshot(address, readAccountLedger(state.data))` reads recovery state
+from accounts that support it. Read individual fields supported by the deployed
+schema when using this adapter. Accessing an unavailable field throws.
 Balance and inbox reads use the deployed layout. Counter discovery
 requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
 To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as

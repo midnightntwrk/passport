@@ -94,15 +94,27 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   const target = await register(name), other = await register(otherName);
   const unlistedName = bytes(24), unlisted = await register(unlistedName);
   const baseModules: rt.ContractModuleProvider = { resolve: address => modules.has(address) ? async () => modules.get(address)! : undefined };
-  const stateProvider = { getContractState: async (_block: string, address: string) => states.get(address) };
-  async function execute(address: string, circuitId: string, args: unknown[], prepared: PreparedGrantAuthentication[] = []) {
-    const isAccount = modules.get(address) === Account;
-    const context = rt.createCircuitContext({ circuitId, contractAddress: address, contractState: states.get(address)!,
-      coinPublicKeyOrZswapState: coin, privateState: isAccount ? emptyCoinStore() : undefined, parentBlockHash: blockHash, time: now,
-      crossContract: { stateProvider, moduleProvider: authenticationModuleProvider(acc, prepared, baseModules) } });
-    const impl: rt.ContractInstance = isAccount ? account : registry;
-    const result = await impl.provableCircuits[circuitId](context, ...args);
-    const trace = result.context.callProofDataTrace;
+  type RegistryCall = { address: string; circuitId: string; args: unknown[] };
+  async function executeBatch(roots: RegistryCall[], prepared: PreparedGrantAuthentication[]) {
+    const staged = new Map<string, rt.ContractState>();
+    const stateAt = (address: string) => staged.get(address) ?? states.get(address);
+    const stateProvider = { getContractState: async (_block: string, address: string) => stateAt(address) };
+    const moduleProvider = authenticationModuleProvider(acc, prepared, baseModules);
+    const trace: rt.CallProofDataTrace = [];
+    for (const { address, circuitId, args } of roots) {
+      const isAccount = modules.get(address) === Account;
+      const context = rt.createCircuitContext({ circuitId, contractAddress: address, contractState: stateAt(address)!,
+        coinPublicKeyOrZswapState: coin, privateState: isAccount ? emptyCoinStore() : undefined, parentBlockHash: blockHash, time: now,
+        crossContract: { stateProvider, moduleProvider } });
+      const impl: rt.ContractInstance = isAccount ? account : registry;
+      const result = await impl.provableCircuits[circuitId](context, ...args);
+      trace.push(...result.context.callProofDataTrace);
+      for (const [addr, query] of Object.entries(result.context.queryContexts)) {
+        const copy = rt.ContractState.deserialize(stateAt(addr)!.serialize());
+        copy.data = query.state;
+        staged.set(addr, copy);
+      }
+    }
     if (prover) {
       const calls = trace.map(frame => {
         const snapshot = new rt.ContractState();
@@ -121,18 +133,19 @@ test('both grantee profiles authenticate a resolver update atomically across rot
       provedCalls += calls.length;
       provedTransactions++;
     }
-    for (const [addr, query] of Object.entries(result.context.queryContexts)) {
+    for (const [addr, expected] of staged) {
       if (prover) {
         const state = rt.ContractState.deserialize(chain.index(addr)!.serialize());
-        assert.deepEqual(state.data.state.encode(), query.state.state.encode());
+        assert.deepEqual(state.data.state.encode(), expected.data.state.encode());
         states.set(addr, state);
       } else {
-        const copy = rt.ContractState.deserialize(states.get(addr)!.serialize());
-        copy.data = query.state;
-        states.set(addr, copy);
+        states.set(addr, expected);
       }
     }
     return trace;
+  }
+  function execute(address: string, circuitId: string, args: unknown[], prepared: PreparedGrantAuthentication[] = []) {
+    return executeBatch([{ address, circuitId, args }], prepared);
   }
 
   await execute(acc, 'activate_initial_device_with_jubjub', [primary.owner.pk, salt]);
@@ -227,6 +240,21 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     await execute(target, 'set_resolver_twice', [k256, id, name, firstResolver, last],
       [await prepare(target, name, firstResolver), await prepare(target, name, last, 1n)]);
     assert.equal(current().auth_grants.lookup(id).nonce, 5n);
+    assert.deepEqual(registered().resolver, last);
+
+    // Each root starts with an empty runtime trace. The transaction's provider
+    // must still use the next witness, including for identical public arguments.
+    const root = (resolver: Uint8Array) => ({ address: target, circuitId: 'set_resolver', args: [k256, id, name, resolver] });
+    const roots = [root(firstResolver), root(last)];
+    const batch = [await prepare(target, name, firstResolver), await prepare(target, name, last, 1n)];
+    const beforeBatch = statesBefore();
+    await assert.rejects(executeBatch(roots, [batch[0], batch[0]]), k256 ? /prepared call/ : /invalid authentication challenge scalar/);
+    assert.deepEqual(statesBefore(), beforeBatch);
+    const roundBeforeBatch = current().round;
+    const batchTrace = await executeBatch(roots, batch);
+    assert.deepEqual(batchTrace.map(frame => frame.circuitId), [signed.circuit, 'set_resolver', signed.circuit, 'set_resolver']);
+    assert.equal(current().auth_grants.lookup(id).nonce, 7n);
+    assert.equal(current().round, roundBeforeBatch + 2n);
     assert.deepEqual(registered().resolver, last);
     assert.deepEqual(custody(), initialCustody);
     const old = await prepare(target, name, next);
