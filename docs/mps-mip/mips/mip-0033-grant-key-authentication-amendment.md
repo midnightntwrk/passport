@@ -283,14 +283,16 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
    If absent, abort. Only after membership succeeds, read `g = auth_grants.lookup(id)`.
 2. Require `g.active`, `g.epoch == device_epoch`, and `g.gen == grant_generation`. At nonzero
    `g.expires_at`, require `kernel.blockTimeLessThan(g.expires_at)`. Zero skips the time query.
-   For the selective-removal profile, enforce the [key's removal cutoff](#selective-device-removal).
    Assert that the supplied operation differs from 32 zero bytes. Recompute the policy commitment
    from A, that operation, the salt, and the canonical audience encoding in this amendment's §2.
    Require it to equal `g.policy`. The immediate caller C MUST equal C0, or C1 when `count = 2`.
 3. Construct and verify the challenge below. An implementation MUST reject malformed coordinates,
-   points, signatures, and out-of-range scalars in its proof relation. On success increment only
-   `g.nonce` and the account's ordinary `round`, once each and with checked arithmetic. The
-   authentication call writes the nonce back to `auth_grants[id]` and preserves every other field of
+   points, signatures, and out-of-range scalars in its proof relation. For the selective-removal
+   profile, the verifier MUST derive K from A, the curve, and the canonical `pk` validated in step 1
+   and used for both the grant id and this signature. It MUST check the [removal cutoff](#selective-device-removal)
+   for that K before consuming the grant. On success increment only `g.nonce` and the account's
+   ordinary `round`, once each and with checked arithmetic. The authentication call writes the nonce
+   back to `auth_grants[id]` and preserves every other field of
    that record. Ordinary grants, balances, device state, and recovery state retain their values. A
    failed call or failed consuming action commits neither transition. Both actions MUST occupy the
    same atomic segment.
@@ -508,15 +510,18 @@ Apply these changes to the base MIP's combined conformance profile.
 These requirements extend the schema-6 profile. Once removal commits, the ACC MUST refuse attempts
 by the removed device's key to authenticate actions or spend funds through any earlier grant.
 A grant held by another key retains its scope and issuance even if the removed device authorised
-it. To use that grant again, the grantee or its prover needs a witness for the ACC's updated
-removal history. For suspected compromise, the owner's client MUST still call
+it. An independent grantee or its prover needs an opening for the ACC's current history
+before its first use and a refreshed opening whenever that history commitment changes. For suspected compromise, the owner's client MUST still call
 `revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal. Advancing the shared
 generation invalidates independent grantees' grants in both maps. [Base MIP-0033 §7.3](mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
 
 Define the private credential identity K as (ACC address, underlying curve, canonical public key).
-Removal derives K from the authenticated target device record. Each grant-use verifier derives K
-from the same validated point it uses for the grant id and signature. Equivalent encodings of a
-point identify the same key. Envelope, credential policy, rolling counter, origin, and slot are
+Removal derives K from the authenticated target device record. Before any cutoff lookup,
+each grant-use verifier MUST validate the public key under its arm's rules and derive K from
+the canonical coordinates of that same point. The circuit MUST bind those coordinates to
+the grant id and the signature verification. The verifier MUST reject out-of-range coordinates
+before any field reduction could turn them into a different accepted encoding.
+All supported wire formats for the same valid point yield the same K. Envelope, credential policy, rolling counter, origin, and slot are
 outside K. Removing a k256 device under envelope 1 therefore also blocks its envelope-0 grants.
 P-256 participates through ordinary WebAuthn spending grants. Action authentication supports
 Jubjub and k256. Each arm retains its existing key, signature, envelope, and origin requirements.
@@ -525,27 +530,30 @@ Jubjub and k256. Each arm retains its existing key, signature, envelope, and ori
 | Transition | Required effect |
 |---|---|
 | Remove K | Every installed removal path MUST prove K belongs to the exact device the owner authorised for removal and retire all its owner-device entries under the complete-removal rule. In the same atomic transition, set `last_removed_at[K]` to the **post-increment** lifetime owner `auth_nonce` of that removal and commit the updated history. Only K's cutoff changes. A failed removal commits neither change. |
-| Authenticate or spend | For the record selected by the call, the ACC MUST prove either authenticated absence of a cutoff for K, or `g.issued_at > last_removed_at[K]`. Use the state at this call, including earlier transitions in the same atomic segment. Apply this check to `auth_grants[id]` in this amendment's §3 step 2 and to `grants[id]` in the base MIP-0033 §6.2 liveness check. A refused use MUST leave the grant nonce, account round, balances, spent commitments, and consuming contract state unchanged and produce no transfer. |
+| Authenticate or spend | For the record selected by the call, the ACC MUST prove either authenticated absence of a cutoff for K, or `g.issued_at > last_removed_at[K]`. Use the state at this call, including earlier transitions in the same atomic segment. Apply this check to `auth_grants[id]` in this amendment's §3 step 3, and to `grants[id]` at base MIP-0033 §6.2 step 3 using the canonical point validated in its step 1. A refused use MUST leave the grant nonce, account round, balances, spent commitments, and consuming contract state unchanged and produce no transfer. |
 | Re-enrol or delegate again | Re-enrolment MUST preserve the cutoff. A fresh signature cannot revive a pre-removal grant. After removal, the owner may explicitly issue a fresh grant with a later `issued_at`, subject to GR-2. A blocked record that still occupies its id under §2 requires explicit slot revocation before reissue at that id. The opaque-id issuers can apply the existing occupancy rule. |
 
-Every installed withdrawal entry point MUST enforce the cutoff, including legacy entry points,
-shielded and unshielded funds, and payments to users and contracts. A wallet preflight or refusal
+Every installed grant-authorised withdrawal entry point MUST enforce the cutoff, including legacy
+grant entry points, shielded and unshielded funds, and payments to users and contracts. A wallet preflight or refusal
 by a recipient cannot enforce the spending rule for a direct call. [Base grant seam](mip-xxxx-scoped-grants.md#62-seam-chip-ordered-steps)
 
 The cutoff is a logical value. For each proved removal the verifier MUST authenticate an exact update of the
 current history, preserving every other key's cutoff. At use it MUST authenticate the lookup,
 including absence, against the current history. A wallet roster, list of known grant ids, or caller-supplied removal value is
-insufficient. Removing the same key again advances its cutoff. Implementations MUST retain the
-effect of each removal across re-enrolment, recovery, and migration. They MAY discard cutoff history
-once every grant it could block is permanently invalid, for example after a checked epoch change
-that invalidates all those records. An application continues to store the network and owner ACC
+insufficient. Removing the same key again advances its cutoff. Implementations MUST retain each cutoff across
+re-enrolment, recovery, and migration, except when every grant incarnation in either map that
+the cutoff could block is already permanently invalid. Only then MAY they discard that cutoff.
+For example, recovery finalisation can permit pruning when its checked, non-wrapping epoch
+advance makes all earlier grants permanently unusable. Re-enrolment alone preserves the cutoff. An application continues to store the network and owner ACC
 address as its resource identity.
 
 ### Private removal history and grantee inputs
 
-This profile keeps removal history private. The ACC publishes an account-specific commitment to
-that history. The commitment, public calls, and write-backs MUST hide the removed key, its lookup
-path, and any stable identifier that links different grants to the same key.
+A fresh ACC MUST initialise its removal history to an authenticated empty state. It MUST use
+an account-specific hiding commitment from initialisation onwards. There is no publicly derivable
+empty-history commitment or default absence opening. The commitment,
+public calls, and write-backs MUST hide the removed key, its lookup path, and any stable identifier
+that links different grants to the same key.
 
 **Grantee private inputs (base MIP-0033 §6.5).** For every authentication or ordinary spend,
 including an unshielded withdrawal, the grantee or its prover MUST supply one of the following
@@ -554,6 +562,11 @@ openings for the grantee's canonical identity K in the proving witness.
 - If K has no recorded removal, supply a proof of absence.
 - If K has a recorded removal, supply its latest `Uint<64>` cutoff and a membership proof
   authenticating that value.
+
+**First use.** Even when no device has ever been removed, an independent grantee cannot derive
+its absence opening from the public account state and grant receipt alone. Before its first
+authentication or spend, the grantee or its prover MUST obtain the private opening, or the
+private material to derive it, for the current commitment.
 
 The circuit derives K from the verified grantee key and binds the opening to the history
 commitment read from the ACC at this call. The opening supplements the private inputs for the
@@ -571,9 +584,11 @@ invalidate an opening against B's current history.
 grantees obtain one remains open. A concrete profile MUST specify how grantees or their provers
 obtain the first opening, discover history updates, and refresh their openings without receiving
 the private device roster. It MUST identify whose availability they depend on and how they can
-resume after delayed or withheld delivery. Until such a profile exists, end-to-end conformance
-for independent grantees after removal is blocked. A missing opening prevents proving even when the grant is still authorised. The private-registry prototype addresses owner-device
-membership and leaves grantee witness delivery unresolved.
+resume after delayed or withheld delivery. End-to-end conformance for independent grantees is
+blocked from first use, including on an account with an empty history, until the delivery profile
+demonstrates both initial provisioning and refresh. A fixture can supply openings to test the
+cutoff predicate. The private-registry prototype addresses owner-device membership.
+[Witness delivery #236](https://github.com/midnightntwrk/passport/issues/236) ·
 [Complete device removal #192](https://github.com/midnightntwrk/passport/issues/192) ·
 [Registry and witness availability](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L337-L364)
 
