@@ -300,13 +300,23 @@ recovery or the outcome of an uncertain journal operation.
 ### 6.3 Device Addition and Removal
 
 A live device enrols a derived entry, including across arms. Removal cannot target the
-authorising device’s post-roll entry, so that device remains usable. It does not guarantee
-that the removed key has no other entry: **erratum 8 remains open**.
+authorising device's post-roll entry, so that device remains usable. It does not guarantee
+that the removed device's key has no other entry. **Erratum 8 remains open.**
 
-Removal also does **not** revoke grants issued by that device. The grant draft
-§7.3 requires the owner's client to call `revoke_all_grants` in the same
-transaction or immediately after removal for suspected compromise. This is a
-client obligation, not a contract cascade or proof that entry retirement is complete.
+On schema 6, grants issued by the removed device survive. Grant records have no
+`issued_by` field. The owner's roster or other records must identify each grant
+ID for individual revocation. Account-wide revocation covers unknown IDs as well.
+For suspected compromise, grant draft §7.3 requires the owner's client to call
+`revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal.
+
+Spending and authentication grants held by the removed device's key also survive
+schema-6 removal. The proposed MIP-0033 profile blocks on-chain spending and
+authentication with those grants. Independent grantees retain their authorisation,
+including grants issued by the removed device. Even an empty removal history has
+an account-specific hiding commitment. Before first use, the grantee or its prover
+needs an authenticated opening for its key. The prover must refresh the opening after
+a removal changes the commitment. Delivery of initial and updated openings to
+independent grantees is still open. [Selective device removal](mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal) · [Witness delivery #236](https://github.com/midnightntwrk/passport/issues/236)
 
 ### 6.4 Scoped Grant
 

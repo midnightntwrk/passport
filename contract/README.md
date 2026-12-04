@@ -47,17 +47,17 @@ entry points. Each of the four withdrawal operations retains a `_with_grant_<arm
 For an unshielded account payment, call
 `payer.withdrawUnshieldedToContract(device, color, amount, recipient)` or
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
-Pass the payee’s 32-byte contract address. The wallet pairs the payer’s signed withdrawal with the
-payee’s permissionless `deposit_unshielded` in one transaction. The reference wallet requires
+Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
+payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
 schema 5 or 6 and the recognised verifier key on both sides. Before requesting approval, it
-checks that the two accounts are distinct and the payer’s mirror covers the amount
+checks that the two accounts are distinct and the payer's mirror covers the amount
 in the selected color. K256 contract payments require envelope 0 whether the
-signer is the owner’s device or a grantee. An enrolled K256 device can issue
+signer is the owner's device or a grantee. An enrolled K256 device can issue
 the grant with envelope 0 or 1.
 The grant pins the immediate payee by
 default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
 Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
-Pass the grantee’s public credential. The wallet checks the installed spend verifier and asks
+Pass the grantee's public credential. The wallet checks the installed spend verifier and asks
 `confirm` to present the requested permission, recipient description, color, caps, and expiry.
 Return true only for an approved request. A wildcard must be explicitly selected with
 `recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
@@ -69,17 +69,17 @@ contract-payment grant, select the wildcard (kind 0).
 The wallet returns definite node refusals such as `1010 Malformed` to the caller.
 For a temporary DUST shortfall or a confirmed DUST race, it waits ten seconds and retries
 with the original payment approval, up to three times. Before each attempt, the wallet
-checks both account rounds and the payer’s mirrored balance for the payment color
+checks both account rounds and the payer's mirrored balance for the payment color
 against the approved snapshot. A change raises `ContractPaymentStaleState` before
-proving. The wallet also rechecks the device’s authorisation state or the current grant.
+proving. The wallet also rechecks the device's authorisation state or the current grant.
 An indexed payment failure raises `ContractPaymentFailed` with its `txId` and `status`.
 If submission may have succeeded but the acknowledgement or receipt is lost,
 `ContractPaymentOutcomeUnknown` carries the balanced transaction identifiers. Resolve them
 with the public data provider before requesting another signature.
 
-Every deposit advances the payee’s shared `round`, even across different asset colors.
+Every deposit advances the payee's shared `round`, even across different asset colors.
 Of the payments independently prepared against the same payee round, at most one can
-settle. A permissionless deposit of one raw unit plus the submitter’s transaction fee
+settle. A permissionless deposit of one raw unit plus the submitter's transaction fee
 can advance that round first. The wallet stops locally if it observes the change
 before proving. A change after that check can still cost a fee and produce
 `FailFallible`. Rebuild from the latest indexed state after the local refusal or
@@ -113,7 +113,7 @@ The keyed suite also confirms that an absent deposit, or one with a different am
 leaves a ledger-v9 imbalance before submission. The stale-state test settles a funded
 payee deposit before attempting a prepared payment. It checks for a local stale-state
 refusal and verifies that a freshly prepared payment settles once. An earlier run
-recorded a finalised `FailFallible` with both accounts’ payment state preserved.
+recorded a finalised `FailFallible` with both accounts' payment state preserved.
 [Stale-state receipt](evidence/unshielded-contract-payments/localnet-stale.json) ·
 [Earlier finalised failure](https://github.com/midnightntwrk/passport/blob/f757626077cac3bc975740be0ba78f4494a6090e/contract/evidence/unshielded-contract-payments/localnet-stale.json).
 Node-level rollback for absent or mismatched receipts and
@@ -145,11 +145,11 @@ from accounts that support it. Read individual fields supported by the deployed
 schema when using this adapter. Accessing an unavailable field throws.
 Balance and inbox reads use the deployed layout. Counter discovery
 requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
-To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as
+To decode grant records on schema 3 or 4, pass the deployed bundle's `ledger` export as
 `options.schema3Ledger` or `options.schema4Ledger`, respectively. A wallet can supply
 both readers on every connection. Only grant record lookup and iteration need the
 matching reader. If it is missing, they fail with `account_not_capable`. Schema 5
-decodes its own records. Schema 1 and 2 do not support this wallet’s scoped-grant ABI.
+decodes its own records. Schema 1 and 2 do not support this wallet's scoped-grant ABI.
 The client presents schema-3 and schema-4 grants with the contract-payment permission disabled.
 Authorising that permission requires a fresh issuance on schema 5 or 6. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
@@ -232,7 +232,7 @@ complete circuit roster.
 
 Store a Passport account as **(network, ACC address)**. For example, when a
 registry registers a name, it verifies who may register that name and records
-the owner’s ACC on the selected Midnight network. A resolver update reads the owner from that record. An
+the owner's ACC on the selected Midnight network. A resolver update reads the owner from that record. An
 address or key supplied with the update cannot establish who owns the name.
 
 Device keys and grantee keys are authorisation credentials. A grant ID selects
@@ -242,7 +242,7 @@ record throughout its lifetime.
 For an action delegated by the account, read the owner ACC from authenticated
 application state. Under the schema-6 authentication API, a request may
 present a grant ID and supported key arm. The ACC checks that the signing
-key derives that ID and has a live grant for the application’s caller and
+key derives that ID and has a live grant for the application's caller and
 operation. An application that requires one particular delegate must also
 compare the presented arm and ID with its own authenticated expected key or
 grant binding. It must provide a way for the owner to update that binding
@@ -250,12 +250,12 @@ when the delegate rotates keys.
 
 | Event | What the dApp should do |
 |---|---|
-| The owner replaces an enrolled device | Keep the account and its delegations. Removing one device leaves previously issued grants in force unless the owner also revokes them. |
+| The owner replaces an enrolled device | Keep the resource registered to the same ACC. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
 The MIP-0033 action-authentication API lets a registry verify
-a delegate’s signature for a specific update through the recorded owner ACC.
+a delegate's signature for a specific update through the recorded owner ACC.
 For a generic resolver operation, a correctly scoped grant can approve updates
 to every name owned by that ACC in the registry. A dApp that offers delegation
 for one name needs a name-specific operation or an authenticated per-name policy.
