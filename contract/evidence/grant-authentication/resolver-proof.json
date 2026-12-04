@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "5723f90cc43aee2ede99f931b795c6f0390fcccc",
+  "sourceRevision": "269ae96ac531a6bbb149ca8813d635770360054e",
   "execution": "Proof-verified in-memory ledger",
   "network": "undeployed",
   "compact": "0.35.0",
@@ -23,14 +23,14 @@
     "set_resolver",
     "set_resolver_twice"
   ],
-  "provedCalls": 44,
-  "provedTransactions": 26,
+  "provedCalls": 52,
+  "provedTransactions": 28,
   "updates": [
     {
       "arm": "jubjub",
-      "account": "6d3bc9fed416f8047c1a9ae85ed2194d49f0c5a57adffc33ef80612b81e7716d",
-      "grantId": "1d45bf9de4d335c49eb4011dcf4387bcc6239d0db10fd26468c64608c0ef4275",
-      "caller": "c6588c0ffad8c425f5cb2219f06e96ce5bb30451183faca4e06cfcd704281d9d",
+      "account": "6fb1fd161ff3d50f90117e7c2b48897ed0f0b3703e6d34ea82502f95358a3708",
+      "grantId": "ac1a970facb1e0127761c8ccb9c791521219bf9693afb8278b0307c7ae9b9596",
+      "caller": "14f4e99c91d880de0f7763bcbb70400e5ac857cd4464f9d55ca4dd76c3c7211d",
       "action": "set_resolver",
       "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
       "argumentsHash": "02bf6ab242abda3d2c0de1e9bce1792e0a30ed67ee6bd083beda5fa0bf4b39a1",
@@ -44,9 +44,9 @@
     },
     {
       "arm": "k256",
-      "account": "6d3bc9fed416f8047c1a9ae85ed2194d49f0c5a57adffc33ef80612b81e7716d",
-      "grantId": "d359c2564c0c207ca44fe7ee5a7063bc48605247827f0e3e29488504dd7162e2",
-      "caller": "c6588c0ffad8c425f5cb2219f06e96ce5bb30451183faca4e06cfcd704281d9d",
+      "account": "6fb1fd161ff3d50f90117e7c2b48897ed0f0b3703e6d34ea82502f95358a3708",
+      "grantId": "04ab30fd0c14568e6a8cb7dab353f1dd45dd449c4b8bd17c7616594308ba6a85",
+      "caller": "14f4e99c91d880de0f7763bcbb70400e5ac857cd4464f9d55ca4dd76c3c7211d",
       "action": "set_resolver",
       "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
       "argumentsHash": "faac56a68e26f2f913e43b146644200a1379b8da618044a66f288f5bc3c39edc",
@@ -54,8 +54,8 @@
       "resolver": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e",
       "nonceBefore": 0,
       "nonceAfter": 1,
-      "roundBefore": "9",
-      "roundAfter": "10",
+      "roundBefore": "11",
+      "roundAfter": "12",
       "custodyUnchanged": true
     }
   ]
