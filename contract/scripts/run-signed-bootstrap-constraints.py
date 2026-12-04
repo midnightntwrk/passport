@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED_CAPTURE_INPUTS = (
     "contracts/account.compact", "contracts/account-p256.compact",
-    "contracts/account-bootstrap.compact", "contracts/webauthn.compact",
+    "contracts/account-bootstrap.compact", "contracts/account-auth-grants.compact",
+    "contracts/account-auth-grant-use.compact", "contracts/webauthn.compact",
     "contracts/managed/account/contract/index.js",
     "contracts/managed/account/zkir/activate_initial_passkey.zkir",
 )

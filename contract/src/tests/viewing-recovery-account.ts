@@ -94,17 +94,19 @@ test('authentic stale and incorrect wraps cannot replace the local key or vault'
   assert.equal(f.counts.vaultWrites, 0);
 });
 
-test('restoration retains same-colour siblings and spent tombstones', async () => {
+test('restoration retains same-colour siblings, spent tombstones, and the deployment checkpoint', async () => {
   const f = fixture(), colour = bytes(2);
   const a = { nonce: bytes(3), color: colour, value: 10n, mtIndex: 4n };
   const b = { nonce: bytes(4), color: colour, value: 20n, mtIndex: 5n };
   const spent = { nonce: bytes(5), color: colour, value: 30n, mtIndex: 6n };
   const original = withoutCoin(withCoin(withCoin(withCoin(f.state(), a), b), spent), spent);
+  original.deploymentNetwork = { caip2Id: 'midnight:undeployed', genesisHash: '01'.repeat(32), anchorHeight: '3', anchorHash: '04'.repeat(32) };
   f.setState(original);
   await f.account().restoreViewingKey(f.secret, f.options);
   assert.deepEqual(f.state().coins, original.coins);
   assert.deepEqual(f.state().coinsByColour, original.coinsByColour);
   assert.deepEqual(f.state().spentCoins, { [coinId(spent)]: true });
+  assert.deepEqual(f.state().deploymentNetwork, original.deploymentNetwork);
 });
 
 test('a fresh client can load the vault without retaining the ephemeral recovery secret', async () => {

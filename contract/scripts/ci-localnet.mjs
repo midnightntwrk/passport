@@ -72,7 +72,7 @@ if (process.argv[2] === 'cleanup') {
     INDEXER_WS_URL: 'ws://localhost:8088/api/v4/graphql/ws',
     MIDNIGHT_NODE_CONTAINER: `${project}-node-1`, MIDNIGHT_PROOF_CONTAINER: `${project}-proof-server-1` };
   const evidence = { version: 1, status: 'RUNNING', project, startedAt: new Date().toISOString(),
-    scope: 'Full keyed build, two native-prover/SDK controls, three-process JubJub guardian recovery, and signed-bootstrap activation with a software P-256 passkey. No physical browser ceremony, full localnet matrix, or complete wallet-recovery claim.' };
+    scope: 'Full keyed build, two native-prover/SDK controls, a proof-verified in-memory grant-authentication resolver, three-process JubJub guardian recovery, and signed-bootstrap activation with a software P-256 passkey. No physical browser ceremony, full localnet matrix, or complete wallet-recovery claim.' };
   const save = () => writeFile(resolve(outputDirectory, 'result.json'), JSON.stringify(evidence, null, 2));
   async function jsonPost(url, body) {
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -145,6 +145,25 @@ if (process.argv[2] === 'cleanup') {
       ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/change-qualification.ts'], 300_000);
     assert.match(proverOutput, /# tests 2\b/); assert.match(proverOutput, /# pass 2\b/); assert.match(proverOutput, /# fail 0\b/);
     await writeFile(resolve(outputDirectory, 'native-prover-controls.log'), proverOutput);
+    env.PASSPORT_GRANT_PROOF_SERVER = env.PROOF_SERVER_URL;
+    const registryProofs = await run('grant-authentication-proofs', process.execPath,
+      ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/grant-authentication-registry.ts'], 1_200_000);
+    assert.match(registryProofs, /# tests 1\b/);
+    assert.match(registryProofs, /# pass 1\b/);
+    assert.match(registryProofs, /# fail 0\b/);
+    assert.ok(registryProofs.includes('in-memory ledger verified all successful contract proofs'));
+    const updates = Array.from(registryProofs.matchAll(/^# grant-action (.+)$/gm), m => JSON.parse(m[1]));
+    assert.deepEqual(updates.map(update => update.arm).sort(), ['jubjub', 'k256']);
+    for (const update of updates) {
+      assert.deepEqual(Object.keys(update).sort(), ['arm', 'account', 'grantId', 'caller', 'action', 'operation',
+        'argumentsHash', 'previousResolver', 'resolver', 'nonceBefore', 'nonceAfter', 'roundBefore', 'roundAfter', 'custodyUnchanged'].sort());
+      assert.equal(update.custodyUnchanged, true);
+      assert.equal(update.action, 'set_resolver');
+      assert.equal(update.nonceAfter - update.nonceBefore, 1);
+      assert.equal(BigInt(update.roundAfter) - BigInt(update.roundBefore), 1n);
+    }
+    await writeFile(resolve(outputDirectory, 'grant-authentication.json'),
+      JSON.stringify({ status: 'PASS', layer: 'proof-verified in-memory ledger', updates }, null, 2));
     const fixture = resolve(privateDirectory, 'fixture');
     for (const phase of ['provision', 'restore', 'finalise-spend']) {
       const text = await run(`viewing-${phase}`, process.execPath,

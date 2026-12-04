@@ -47,7 +47,7 @@ npm run ci:compile
 npm run build
 npm run test:signed-bootstrap-offline
 npm run test:signed-bootstrap-evidence
-npm run test:signed-bootstrap-measure
+npm run test:grant-authentication-measure
 npm run test:signed-bootstrap-runner
 ```
 
@@ -55,4 +55,4 @@ npm run test:signed-bootstrap-runner
 
 Normal offline tests do not write captures. For fresh native inputs, use `WRITE_EVIDENCE=1 EVIDENCE_DIR=/tmp/passport-bootstrap-evidence npm run test:signed-bootstrap-offline`, then give the same directory to `scripts/run-signed-bootstrap-constraints.py`. Capture requires all four local Compact sources, generated runtime JS, and activation ZKIR. Current validation rejects incomplete historical manifests; regenerate inputs instead of reusing the preserved native snapshot.
 
-For real proof measurements, generate keys with `npm run compile`, start the local stack, and run `test:signed-bootstrap` and `measure:signed-bootstrap` with a separate `EVIDENCE_DIR`. Relative evidence paths resolve from `contract/`; absolute paths are unchanged. Raw receipts, logs, preimages, onboarding records, and CI artefacts are ignored by Git. Refresh the curated files deliberately when their measured behaviour changes.
+For a fresh bootstrap receipt, generate keys with `npm run compile`, start the local stack, and run `npm run test:signed-bootstrap` with a separate `EVIDENCE_DIR`. To measure the current schema-6 circuit inventory, run `npm run measure:grant-authentication`. Its default output is `evidence/grant-authentication/circuit-sizes.json`. Relative evidence paths resolve from `contract/`. The inventories in this directory record the historical schema-4 and schema-5 builds.

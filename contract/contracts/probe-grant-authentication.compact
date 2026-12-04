@@ -1,0 +1,89 @@
+pragma language_version 0.27;
+import CompactStandardLibrary;
+
+contract Account {
+  circuit authenticate_with_grant_jubjub(id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): [];
+  circuit authenticate_with_grant_k256(id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): [];
+}
+
+// Registration is fixed at deployment in this single-name conformance fixture.
+export sealed ledger owner: Account;
+export sealed ledger registered_name: Bytes<32>;
+export ledger resolver: Bytes<32>;
+export ledger forwarded: Counter;
+
+export struct DelegateBinding {
+  use_k256: Boolean;
+  id: Bytes<32>;
+}
+export ledger delegate_binding: Maybe<DelegateBinding>;
+export ledger binding_revision: Uint<64>;
+
+constructor(account: Account, name: Bytes<32>) {
+  owner = disclose(account);
+  registered_name = disclose(name);
+}
+
+export pure circuit operation(): Bytes<32> { return pad(32, "registry:set_resolver:v1"); }
+
+export pure circuit arguments_hash(name: Bytes<32>, next: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<3, Bytes<32>>>([pad(32, "registry:set_resolver:args:v1"), name, next]);
+}
+
+export circuit set_resolver(use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, next: Bytes<32>): [] {
+  assert(registered_name == disclose(name), "unknown name");
+  if (delegate_binding.is_some) {
+    const presented = disclose(DelegateBinding { use_k256, id });
+    assert(presented == delegate_binding.value, "resolver delegate differs from binding");
+  }
+  const digest = disclose(arguments_hash(name, next));
+  if (disclose(use_k256)) {
+    owner.authenticate_with_grant_k256(disclose(id), operation(), digest);
+  } else {
+    owner.authenticate_with_grant_jubjub(disclose(id), operation(), digest);
+  }
+  // An application refusal after authentication exercises atomic rollback.
+  assert(disclose(next) != pad(32, ""), "empty resolver");
+  resolver = disclose(next);
+}
+
+// The owner approves a distinct operation for this exact name and replacement
+// credential. A normal resolver grant cannot authorise changing the binding.
+export pure circuit binding_operation(name: Bytes<32>, revision: Uint<64>, next: DelegateBinding): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Uint<64>, DelegateBinding]>([
+    pad(32, "registry:bind-delegate:op:v1"), name, revision, next
+  ]);
+}
+
+export pure circuit binding_arguments(
+  name: Bytes<32>, previous: Maybe<DelegateBinding>, next: DelegateBinding
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Maybe<DelegateBinding>, DelegateBinding]>([
+    pad(32, "registry:bind-delegate:args:v1"), name, previous, next
+  ]);
+}
+
+export circuit set_delegate_binding(control_id: Bytes<32>, next: DelegateBinding): [] {
+  const replacement = disclose(next);
+  const operation = binding_operation(registered_name, binding_revision, replacement);
+  const digest = binding_arguments(registered_name, delegate_binding, replacement);
+  // The fixture's binding-management credential uses the Jubjub grantee arm.
+  owner.authenticate_with_grant_jubjub(disclose(control_id), operation, digest);
+  delegate_binding = some<DelegateBinding>(replacement);
+  binding_revision = (binding_revision + 1) as Uint<64>;
+}
+
+contract Registry {
+  circuit set_resolver(use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, next: Bytes<32>): [];
+}
+
+export circuit relay(target: Registry, use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, next: Bytes<32>): [] {
+  const destination = disclose(target);
+  destination.set_resolver(disclose(use_k256), disclose(id), disclose(name), disclose(next));
+  forwarded.increment(1);
+}
+
+export circuit set_resolver_twice(use_k256: Boolean, id: Bytes<32>, name: Bytes<32>, first: Bytes<32>, next: Bytes<32>): [] {
+  set_resolver(use_k256, id, name, first);
+  set_resolver(use_k256, id, name, next);
+}

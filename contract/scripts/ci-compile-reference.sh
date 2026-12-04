@@ -34,7 +34,7 @@ version="$("$compiler" --version)"
 [[ "$version" = 0.35.0 || "$version" = '0.35.0 '* ]] || { echo "Expected Compact 0.35.0, got $version" >&2; exit 1; }
 [[ ! -L contracts/managed ]] || { echo 'Refusing symlinked managed output directory' >&2; exit 1; }
 mkdir -p contracts/managed
-for name in account control faucet probe-block-time probe-p256 probe-grant-caller; do
+for name in account control faucet probe-block-time probe-p256 probe-grant-caller probe-grant-authentication; do
   active_stage=module
   stage_name="$name"
   stage_started=$SECONDS

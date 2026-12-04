@@ -17,7 +17,7 @@ test('offline tests preserve evidence by default and capture only on explicit op
     cpSync(join(root, 'package.json'), join(archive, 'package.json'));
     mkdirSync(join(archive, 'contracts/managed/account'), { recursive: true });
     cpSync(join(root, 'contracts/managed/account/contract'), join(archive, 'contracts/managed/account/contract'), { recursive: true });
-    for (const file of ['account.compact', 'account-bootstrap.compact', 'account-p256.compact', 'webauthn.compact']) {
+    for (const file of ['account.compact', 'account-bootstrap.compact', 'account-p256.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact']) {
       cpSync(join(root, 'contracts', file), join(archive, 'contracts', file));
     }
     // --skip-zk still emits this IR; capture completeness does not need keys.
@@ -53,13 +53,13 @@ test('offline tests preserve evidence by default and capture only on explicit op
     }
     assert.equal(JSON.parse(readFileSync(join(output, 'independent-vectors.json'), 'utf8')).sourceRevision, null);
     const manifest = JSON.parse(readFileSync(join(output, 'runtime-preimage.json'), 'utf8'));
-    assert.equal(Object.keys(manifest.sha256).length, 6);
+    assert.equal(Object.keys(manifest.sha256).length, 8);
     assert.match(manifest.sha256['contracts/webauthn.compact'], /^[0-9a-f]{64}$/);
     assert.ok(Object.values(manifest.sha256).every(hash => /^[0-9a-f]{64}$/.test(hash)));
     assert.equal(manifest.preimageSha256,
       createHash('sha256').update(readFileSync(join(output, 'preimages/activate_initial_passkey.bin'))).digest('hex'));
     const saved = captures.map(file => readFileSync(join(output, file)));
-    for (const missing of ['contracts/webauthn.compact', activationIR]) {
+    for (const missing of ['contracts/webauthn.compact', 'contracts/account-auth-grant-use.compact', activationIR]) {
       const retained = readFileSync(join(archive, missing));
       rmSync(join(archive, missing));
       // Ordinary execution still only needs the generated runtime.

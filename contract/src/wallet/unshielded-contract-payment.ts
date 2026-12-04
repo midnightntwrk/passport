@@ -1,13 +1,16 @@
-import { createCircuitContext, type ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
+import { CompiledContract, ContractExecutable, type Contract as CompactContract } from '@midnight-ntwrk/compact-js';
 import { getPublicStates, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { encodeContractKeyLocation, hashVerifierKey, SucceedEntirely, type TxStatus } from '@midnight-ntwrk/midnight-js-types';
+import { asContractAddress, encodeContractKeyLocation, exitResultOrError, hashVerifierKey, makeContractExecutableRuntime, SucceedEntirely, type TxStatus } from '@midnight-ntwrk/midnight-js-types';
 import {
-  ContractState, ContractCallPrototype, Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness,
-  partitionTranscripts,
+  ContractState, ContractCallPrototype, Intent, Transaction, communicationCommitmentRandomness,
 } from '@midnightntwrk/ledger-v9';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
-import { Contract, ledger, type Ledger } from './contract.js';
+import { Contract, type Ledger } from './contract.js';
+import { readAccountLedger } from './account-ledger.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { emptyCoinStore, makeWitnesses } from './witnesses.js';
 import { equalBytes } from './webauthn.js';
@@ -67,13 +70,32 @@ export async function requirePaymentOperation(providers: Providers, address: str
   if (!equalBytes(operation.verifierKey, expectedKey)) {
     throw new Error(`${reason}: missing or unrecognised ${circuit} at ${address}`);
   }
-  if (ledger(state.data).spec_version !== 5n) throw new Error(`${reason}: schema 5 required at ${address}`);
+  const version = readAccountLedger(state.data).spec_version;
+  if (version !== 5n && version !== 6n) throw new Error(`${reason}: schema 5 or 6 required at ${address}`);
   return operation;
 }
 
-/** Resolve both accounts at one block before signing. Only fresh schema-5 deployments are supported. */
+async function referenceAccount(version: bigint, withdrawal: Withdrawal, sendKey: Uint8Array, receiveKey: Uint8Array) {
+  if (version === 5n) {
+    const historical = await import('passport-reference-account-schema5');
+    const matches = (id: string, key: Uint8Array) => historical.expectedVk[id] === createHash('sha256').update(key).digest('hex');
+    if (!matches(withdrawal, sendKey) || !matches('deposit_unshielded', receiveKey)) {
+      throw new Error('account_not_capable: payment verifier differs from the schema-5 reference bundle');
+    }
+    return CompiledContract.make<CompactContract.Any, any>('account', historical.Contract).pipe(
+      CompiledContract.withWitnesses(makeWitnesses()),
+      CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../', import.meta.resolve('passport-reference-account-schema5')))),
+    );
+  }
+  return CompiledContract.make<CompactContract.Any, any>('account', Contract).pipe(
+    CompiledContract.withWitnesses(makeWitnesses()),
+    CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))),
+  );
+}
+
+/** Resolve both accounts at one block before signing. Both accounts must have the expected payment verifiers. */
 export async function prepareContractPayment(providers: Providers, payer: string, recipient: Uint8Array,
-  color: Uint8Array, amount: bigint, withdrawal: Withdrawal) {
+  color: Uint8Array, amount: bigint, withdrawal: Withdrawal, compiledContract?: CompiledContract.CompiledContract<any, any>) {
   if (recipient.length !== 32 || color.length !== 32 || amount <= 0n || amount >= 1n << 128n) {
     throw new Error('contract payment requires 32-byte recipient and color and a positive Uint<128> amount');
   }
@@ -87,33 +109,37 @@ export async function prepareContractPayment(providers: Providers, payer: string
     requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
     requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
   ]);
-  const payerLedger = ledger(sender!.data);
+  const payerLedger = readAccountLedger(sender!.data);
   const balances = payerLedger.unshielded_balances;
   if (!balances.member(paymentColor)) throw new Error('no balance for color');
   const payerBalance = balances.lookup(paymentColor);
-  const payerRound = payerLedger.round, payeeRound = ledger(receiver!.data).round;
+  const payerRound = payerLedger.round, payeeRound = readAccountLedger(receiver!.data).round;
   if (payerBalance < amount) throw new Error('insufficient balance');
   const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
-  const contract = new Contract(makeWitnesses());
-  const time = Math.floor(Date.now() / 1000);
-
+  const bundle = compiledContract ?? await referenceAccount(payerLedger.spec_version, withdrawal, sendOp.verifierKey!, receiveOp.verifierKey!);
+  const executable = ContractExecutable.make<CompactContract.Any, any>(bundle);
+  const circuits = new Set<string>(executable.getProvableCircuitIds());
+  const version = circuits.has('authenticate_with_grant_jubjub') ? 6n : 5n;
+  if (payerLedger.spec_version !== version || !circuits.has(withdrawal) || !circuits.has('deposit_unshielded') ||
+      !circuits.has('issue_grant_v3_with_jubjub')) {
+    throw new Error('account_not_capable: use the payer account’s matching compiled payment bundle');
+  }
+  // The two supported recipient schemas have the same deposit verifier and the
+  // same indices for balances and round. The exact trusted VK was checked above.
   async function root(address: string, circuitId: Withdrawal | 'deposit_unshielded', state: RuntimeState,
     operation: typeof sendOp, args: unknown[]) {
-    // Neither circuit uses shielded coins or private wallet state.
-    const ctx = createCircuitContext({ circuitId, contractAddress: address, contractState: state,
-      coinPublicKeyOrZswapState: { bytes: new Uint8Array(32) }, privateState: emptyCoinStore(), time, parentBlockHash: blockHash });
-    const execute = contract.impureCircuits[circuitId] as (context: typeof ctx, ...args: any[]) => Promise<{ context: typeof ctx }>;
-    const result = await execute(ctx, ...args);
-    const [frame] = result.context.callProofDataTrace;
-    const query = new QueryContext(ContractState.deserialize(state.serialize()).data, address);
-    query.block = frame.initialQueryContext.block;
-    const [[guaranteed, fallible]] = partitionTranscripts([new PreTranscript(query, frame.publicTranscript)], ledgerParameters);
+    const runtime = makeContractExecutableRuntime(providers.zkConfigProvider, { coinPublicKey: '00'.repeat(32) });
+    const exit = await runtime.runPromiseExit(executable.circuit(executable.circuitId(circuitId), {
+      address: asContractAddress(address), contractState: state, privateState: emptyCoinStore(), ledgerParameters, parentBlockHash: blockHash,
+    }, ...args)).finally(() => runtime.dispose());
+    const [frame] = exitResultOrError(exit).calls;
+    const [guaranteed, fallible] = frame.public.partitionedTranscript;
     // Schema-5 payment circuits have no checkpoints. Keep each complete, costed
     // transcript in the same fallible segment so the send funds the deposit.
     const transcript = fallible ?? guaranteed;
     if (!transcript || (guaranteed && fallible)) throw new Error(`expected one complete payment transcript for ${circuitId}`);
     return new ContractCallPrototype(address, circuitId, operation, undefined, transcript,
-      frame.privateTranscriptOutputs, frame.input, frame.output, communicationCommitmentRandomness(),
+      frame.private.privateTranscriptOutputs, frame.private.input, frame.private.output, communicationCommitmentRandomness(),
       encodeContractKeyLocation({ contractAddress: address, circuitId, verifierKeyHash: hashVerifierKey(operation.verifierKey!) }));
   }
 
@@ -128,10 +154,10 @@ export async function prepareContractPayment(providers: Providers, payer: string
     const receipt = await submitWithDustRetry(withdrawal, async () => {
       const current = await readPaymentStates(providers, payer, payee);
       if (!current.sender || !current.receiver) throw new ContractPaymentStaleState('account unavailable');
-      const payerNow = ledger(current.sender.data);
+      const payerNow = readAccountLedger(current.sender.data);
       await beforeAttempt?.(payerNow);
       if (payerNow.round !== payerRound) throw new ContractPaymentStaleState('payer round changed');
-      if (ledger(current.receiver.data).round !== payeeRound) throw new ContractPaymentStaleState('payee round changed');
+      if (readAccountLedger(current.receiver.data).round !== payeeRound) throw new ContractPaymentStaleState('payee round changed');
       const balancesNow = payerNow.unshielded_balances;
       if (!balancesNow.member(paymentColor) || balancesNow.lookup(paymentColor) !== payerBalance) {
         throw new ContractPaymentStaleState('payer balance changed');

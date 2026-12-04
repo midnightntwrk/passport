@@ -18,7 +18,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Schema-4 and schema-5 accounts can commit to
+**Signed first-passkey bootstrap.** Accounts on schemas 4, 5, and 6 can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -32,26 +32,24 @@ does not upgrade existing deployments.
 [`contracts/account.compact`](contracts/account.compact) is the compilation
 root. It imports `CompactStandardLibrary`, includes
 [`webauthn.compact`](contracts/webauthn.compact), imports `WebAuthn<21>`, and
-includes [`account-p256.compact`](contracts/account-p256.compact) and
-[`account-bootstrap.compact`](contracts/account-bootstrap.compact).
-JubJub and secp256k1 authorisation remain inline in `account.compact`;
+includes [the P-256 owner arm](contracts/account-p256.compact), [signed bootstrap](contracts/account-bootstrap.compact),
+[authentication-grant issuance](contracts/account-auth-grants.compact), and [authentication-grant use](contracts/account-auth-grant-use.compact).
+Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 5`**. The source exports **62 non-pure
-circuits**: five shared circuits (two deposits, `recover_submit`,
-`recover_finalise`, and `activate_initial_passkey`) and nineteen per arm. Each gated device operation has a
-`_with_<arm>` entry point; each of the four withdrawal operations also has
-`_with_grant_<arm>` entry points. Exported pure derivation functions do not
-add on-chain operations. The deployment roster is in
-[`src/wallet/wave-deploy.ts`](src/wallet/wave-deploy.ts).
+The constructor sets **`spec_version = 6`**. The deployment roster has **67 on-chain circuits**.
+Five are shared, and each owner arm has its own authorisation path. Schema 6 adds three
+`issue_auth_grant_with_<arm>` entry points and the Jubjub and k256 `authenticate_with_grant_<arm>`
+entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
+[Deployment roster](src/wallet/wave-deploy.ts) · [Grant authentication, wallet integration, and conformance](GRANT-AUTHENTICATION.md)
 
 For an unshielded account payment, call
 `payer.withdrawUnshieldedToContract(device, color, amount, recipient)` or
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee’s 32-byte contract address. The wallet pairs the payer’s signed withdrawal with the
 payee’s permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 5 and the recognised verifier key on both sides. Before requesting approval, it
+schema 5 or 6 and the recognised verifier key on both sides. Before requesting approval, it
 checks that the two accounts are distinct and the payer’s mirror covers the amount
 in the selected color. K256 contract payments require envelope 0 whether the
 signer is the owner’s device or a grantee. An enrolled K256 device can issue
@@ -123,8 +121,29 @@ settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
 
-Use a fresh deployment for schema 5. Connect to an existing account with its original
-compiled contract. Balance and inbox reads use the deployed layout. Counter discovery
+Deploy a fresh schema-6 account to issue authentication grants. Connect to an existing account with its original
+compiled contract. For unshielded contract payments, `CustodyAccount` uses the payer's connected executable.
+When called without an executable, `prepareContractPayment` reads the payer's `spec_version` and selects the
+matching reference runtime. Its proving provider still needs the payer's proving keys. Schema-5 and schema-6
+payees share the same deposit verifier, so either can receive from either payer version.
+
+The [local schema-5 package](vendor/passport-reference-account-schema5.tgz) contains the compiler-generated
+runtime, declarations, source map, and seven payment verifier keys. Its `contract/index.js` has SHA-256
+`1870d55a7a8a8570718174ca83286e84f808b6b73ced28853a7c7afc093a9f81`.
+To reproduce it, run the keyed Compact 0.35.0 build at the [archived account revision](https://github.com/midnightntwrk/passport/tree/1c9d7e47c5ad6dd73ddb39f9dbbde0e1188da4f1/contract/contracts).
+From `contract/`, run `python3 scripts/package-schema5-payment-runtime.py /path/to/that/contracts/managed/account --check`.
+The packer verifies each file against the recorded [schema-5 compiler manifest hash](evidence/unshielded-contract-payments/keys.json)
+and compares the rebuilt archive with the committed bytes. Omit `--check` to write the archive.
+Run `npm run test:unshielded-contract-keyed` after a keyed build to exercise all four version combinations.
+Set `PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original managed account directory to exercise the same tests with its verifier files.
+
+The package exports the generated `ledger(state.data)` reader for the schema in
+the compiled account bundle. For clients that read multiple deployed schemas,
+use `readAccountLedger(state.data, options)`. For example,
+`viewingSnapshot(address, readAccountLedger(state.data))` reads recovery state
+from accounts that support it. Read individual fields supported by the deployed
+schema when using this adapter. Accessing an unavailable field throws.
+Balance and inbox reads use the deployed layout. Counter discovery
 requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
 To decode grant records on schema 3 or 4, pass the deployed bundle’s `ledger` export as
 `options.schema3Ledger` or `options.schema4Ledger`, respectively. A wallet can supply
@@ -132,7 +151,7 @@ both readers on every connection. Only grant record lookup and iteration need th
 matching reader. If it is missing, they fail with `account_not_capable`. Schema 5
 decodes its own records. Schema 1 and 2 do not support this wallet’s scoped-grant ABI.
 The client presents schema-3 and schema-4 grants with the contract-payment permission disabled.
-Authorising that permission requires a fresh issuance on schema 5. See the
+Authorising that permission requires a fresh issuance on schema 5 or 6. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
 [signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
 
@@ -173,19 +192,18 @@ secret. Installed recovery circuits therefore do not by themselves mean an
 account has a usable recovery setup; deployers must supply their recovery
 configuration or publish a usable session while a device remains available.
 
-Grantees live in a separate `grants` map. Withdrawal checks bind the grantee,
+Ordinary grantees live in the `grants` map. Authentication grants live in `auth_grants`. Withdrawal checks bind the grantee,
 operation, object, scope openings, nonce, expiry, and quantitative bounds.
 Grant calls settle their own record without rolling the owner's entries or
 advancing `auth_nonce`; `revoke_all_grants` advances `grant_generation` and
-clears the map. An optional immediate-contract-caller pin is checked through
+clears both maps. An optional immediate-contract-caller pin is checked through
 `kernel.caller()`, not a caller-supplied address. It does not authenticate a
 browser origin or the calling circuit. See [GRANTS-CALLER.md](GRANTS-CALLER.md).
 
-**Security review boundary.** The three Compact files above depend on
-witness, signing/challenge, inbox, recovery, and deployment code. A review
-scope should identify which client paths it includes. The only declared
-contract witness is `held_coin`, implemented in
-[`src/wallet/witnesses.ts`](src/wallet/witnesses.ts). The encrypted inbox and
+**Security review boundary.** The account's Compact circuits depend on
+witness, signing, inbox, recovery, and deployment code. The wallet supplies `held_coin`
+for shielded withdrawals. Grant authentication adds private signature and policy openings for
+each grantee arm, plus a constrained cofactor chain for Jubjub points. [Account witnesses](src/wallet/witnesses.ts). The encrypted inbox and
 recovery wrapping are client-side cryptography, not inspected by the contract.
 Shielded-spend signatures bind the exact qualified `held_coin`, including `mt_index`;
 trying a different coin-position candidate therefore requires a new signature.
@@ -222,8 +240,8 @@ a delegation from the account. Keep credential changes on the same account
 record throughout its lifetime.
 
 For an action delegated by the account, read the owner ACC from authenticated
-application state. Under the proposed authentication API, a request may
-present a grant ID and supported key arm. The ACC would check that the signing
+application state. Under the schema-6 authentication API, a request may
+present a grant ID and supported key arm. The ACC checks that the signing
 key derives that ID and has a live grant for the application’s caller and
 operation. An application that requires one particular delegate must also
 compare the presented arm and ID with its own authenticated expected key or
@@ -236,12 +254,12 @@ when the delegate rotates keys.
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
-The proposed MIP-0033 action-authentication API would let the registry verify
+The MIP-0033 action-authentication API lets a registry verify
 a delegate’s signature for a specific update through the recorded owner ACC.
 For a generic resolver operation, a correctly scoped grant can approve updates
 to every name owned by that ACC in the registry. A dApp that offers delegation
 for one name needs a name-specific operation or an authenticated per-name policy.
-The reference implementation is planned. [Local amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md) · [Implementation issue](https://github.com/midnightntwrk/passport/issues/229)
+[Reference implementation and resolver example](GRANT-AUTHENTICATION.md) · [Local amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
 
 ## Standards and grant submission
 
@@ -611,15 +629,15 @@ claim that they are the latest upstream releases.
 **2.1.0-rc.4**, indexer **4.4.0-rc.6-b5e6c809**, and proof server
 **9.0.0-rc.8**. [TOOLCHAIN-0.35.md](TOOLCHAIN-0.35.md) records the 1 October
 image digests and pre-P-256 upgrade run. That report's 36-circuit roster
-predates this 52-circuit account.
+predates the 67-circuit schema-6 account.
 
 ### Wave deployment and maintenance authority
 
 The [planner](src/wallet/wave-deploy.ts) reads actual verifier-key sizes.
 Its default `VERIFIER_BYTE_BUDGET` is **15,000 bytes** per deploy or maintenance
-wave. The recorded full-account plan is **ten waves** for every initial arm;
-recompute it when keys or the roster change. Activation follows key
-installation. This working budget is not a measurement of an exact node
+wave. With the [schema-6 verifier sizes](evidence/grant-authentication/circuit-sizes.json),
+the planner produces **13 waves** for each initial arm. Recompute the plan when
+keys or the roster change. Activation follows key installation. This working budget is not a measurement of an exact node
 limit or of complete transaction size.
 
 ### The maintenance authority sits above the seam, so the last wave retires it
@@ -778,7 +796,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. Fresh schema-5 deployments also support mode 0.
+   envelope/policy fields where required. Fresh deployments on schemas 4, 5, and 6 support mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.

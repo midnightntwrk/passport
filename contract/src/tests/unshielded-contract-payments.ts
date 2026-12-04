@@ -224,7 +224,6 @@ test('partial localnet runs preserve both published receipts and the original fu
   const deployment = { payer: 'fixture payer', payee: 'fixture payee', blockHash: 'fixture block',
     verifierKeySha256: { deposit_unshielded: 'fixture key hash' } };
   const source = contractPaymentProvenance();
-  const expectedHash = createHash('sha256').update(readFileSync(new URL('../../contracts/account.compact', import.meta.url))).digest('hex');
   for (const [staleOnly, name] of modes) {
     assert.throws(() => writeContractPaymentEvidence(staleOnly, 'PASS', 'incomplete', [], source), /deployed verifier/);
     writeContractPaymentEvidence(staleOnly, 'PASS', 'fixture completed', [{ stage: name }], source, deployment);
@@ -239,7 +238,11 @@ test('partial localnet runs preserve both published receipts and the original fu
     const published = JSON.parse(readFileSync(join(directory, `${name}.json`), 'utf8'));
     assert.equal(published.verdict, 'PASS');
     assert.deepEqual(published.details.observations, [{ stage: name }]);
-    assert.equal(published.details.provenance.sources['contracts/account.compact'], expectedHash);
+    for (const file of ['contracts/account.compact', 'contracts/account-auth-grants.compact',
+      'contracts/account-auth-grant-use.compact', 'src/wallet/account-ledger.ts']) {
+      const bytes = readFileSync(new URL(`../../${file}`, import.meta.url));
+      assert.equal(published.details.provenance.sources[file], createHash('sha256').update(bytes).digest('hex'), file);
+    }
     assert.ok('gitCommit' in published.details.provenance);
     assert.deepEqual(published.details.provenance.deployment, deployment);
   }

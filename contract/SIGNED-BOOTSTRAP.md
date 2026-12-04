@@ -76,6 +76,11 @@ maintenance signing key and private viewing state stay in the protected
 `privateStateProvider`, which must be durable for recovery across processes.
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
+Resume derives the schema and bootstrap mode from the exact saved deployment intent. Supply the
+original compiled bundle and trusted key provider for a schema-4 or schema-5 checkpoint. Resume
+completes that account’s original 53- or 62-circuit roster respectively. Fresh schema-6 deployments
+have 67 circuits and seal a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
+
 If wave 1 is still settling or the indexer is behind, resume waits for the
 address before retrying submission. A rejected submission is followed by
 another bounded observation; only a matching verified deployment can satisfy
@@ -183,9 +188,11 @@ Set `EVIDENCE_DIR=/tmp/passport-bootstrap-evidence`
 to keep this run separate from committed evidence. Relative evidence paths
 resolve from `contract/`, regardless of the working directory. Raw captures
 remain local or in CI; the repository retains a compact evidence set.
-`npm run measure:signed-bootstrap`
-checks every compiler-manifest artefact and runtime verifier-key hash before
-writing the [schema 5 inventory](evidence/signed-bootstrap/circuit-sizes.json). The
+`npm run measure:grant-authentication` checks every compiler-manifest artefact and
+runtime verifier-key hash in the current schema-6 keyed build. It defaults to
+`evidence/grant-authentication/circuit-sizes.json`. Set `EVIDENCE_DIR` to a
+scratch directory to keep a separate run. The [committed schema 5 inventory](evidence/signed-bootstrap/circuit-sizes.json)
+records the contract payment build. The
 [53-circuit schema 4 inventory](evidence/signed-bootstrap/circuit-sizes-schema4.json) describes the original bootstrap run. `ZKIR_BIN` selects the pinned
 native binary. Shape measurement uses `mock-compile`; it is distinct from
 the real proving and node verification recorded by the conformance runner.

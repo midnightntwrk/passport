@@ -1,11 +1,15 @@
 // Public surface of the account-custody reference implementation.
 
 export { Contract, ledger, pureCircuits } from './wallet/contract.js';
+export { readAccountLedger, type HistoricalLedgerReaders } from './wallet/account-ledger.js';
 export type { Ledger, JubjubPoint, Secp256k1Point, ShieldedCoin, QualifiedCoin } from './wallet/contract.js';
 
 export {
   JubjubDevice,
   K256Device,
+  P256Device,
+  JubjubGrantee,
+  K256Grantee,
   jubjubChallenges,
   k256Challenges,
   authArgs,
@@ -38,6 +42,17 @@ export {
 export type { EncKeyPair, PlainCoin } from './wallet/inbox.js';
 
 export { CustodyAccount } from './wallet/account.js';
+export {
+  AUTHENTICATE, authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt,
+  decodeAuthenticationReceipt, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant,
+} from './wallet/authentication-grant.js';
+export type {
+  AuthenticationConsent, AuthenticationCredential, AuthenticationGrantee, AuthenticationGrantReceipt,
+  AuthenticationGrantRequest, AuthenticationNetwork, AuthenticationRequestElement, AuthenticationScope, AuthenticationWireReceipt,
+} from './wallet/authentication-grant.js';
+export { authenticationModuleProvider } from './wallet/authentication-module.js';
+export type { PreparedGrantAuthentication } from './wallet/authentication-module.js';
+export type { GrantAuthenticationWitness } from './wallet/witnesses.js';
 export type { TxResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions, DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions } from './wallet/account.js';
 
 export { scanHoldings } from './wallet/chain-recovery.js';
@@ -90,3 +105,4 @@ export {
   makeWitnesses,
 } from './wallet/witnesses.js';
 export type { CoinStorePrivateState, MultiCoinStore, StoredCoin, CoinIdentity } from './wallet/witnesses.js';
+export type { BootstrapNetworkConfig } from './wallet/signed-bootstrap.js';

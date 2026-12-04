@@ -2,7 +2,7 @@
 // Requires real compiler-generated keys. mock-compile measures circuit shape;
 // it is not reported as proof generation or proof verification.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { arch, cpus, platform, totalmem } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -11,7 +11,11 @@ import { gitProvenance } from './git-provenance.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const managed = resolve(root, 'contracts/managed/account');
-const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/signed-bootstrap');
+const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/grant-authentication');
+const bootstrapArchive = resolve(root, 'evidence/signed-bootstrap');
+if (out === bootstrapArchive || (existsSync(out) && existsSync(bootstrapArchive) && realpathSync(out) === realpathSync(bootstrapArchive))) {
+  throw new Error('The signed-bootstrap inventories are historical. Choose a different EVIDENCE_DIR.');
+}
 const zkir = process.env.ZKIR_BIN ?? 'zkir-v3';
 const hashes = new Map();
 async function sha(file) {
@@ -56,10 +60,11 @@ for (const name of readdirSync(resolve(managed, 'zkir')).filter(f => f.endsWith(
   circuits.push({ name, k: Number(match[1]), rows: Number(match[2]), assets });
   console.log(`${name}: k=${match[1]}, rows=${match[2]}`);
 }
-if (circuits.length !== 62 || !circuits.some(c => c.name === 'activate_initial_passkey'))
-  throw new Error('Unexpected schema-5 operation roster');
+if (circuits.length !== 67 || !['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
+  ...['jubjub', 'k256', 'p256'].map(arm => 'issue_auth_grant_with_' + arm)].every(name => circuits.some(c => c.name === name)))
+  throw new Error('Unexpected schema-6 operation roster');
 const sources = {};
-for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'webauthn.compact'])
+for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'])
   sources[`contracts/${name}`] = await sha(resolve(root, 'contracts', name));
 const command = (...args) => execFileSync(args[0], args.slice(1), { cwd: root, encoding: 'utf8' }).trim();
 const report = {
@@ -73,4 +78,4 @@ const report = {
 };
 mkdirSync(out, { recursive: true });
 writeFileSync(resolve(out, 'circuit-sizes.json'), JSON.stringify(report, null, 2) + '\n');
-console.log(`PASS keyed schema-5 inventory: ${circuits.length} circuits, ${manifestFiles} manifest entries`);
+console.log(`PASS keyed schema-6 inventory: ${circuits.length} circuits, ${manifestFiles} manifest entries`);

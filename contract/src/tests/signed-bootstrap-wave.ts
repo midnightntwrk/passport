@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CompiledContract } from '@midnight-ntwrk/compact-js';
 import test from 'node:test';
-import { createConstructorContext } from '@midnight-ntwrk/compact-runtime';
+import { ChargedState, CompactTypeUnsignedInteger, ContractState as RuntimeContractState, StateValue, createConstructorContext } from '@midnight-ntwrk/compact-runtime';
 import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import {
   ContractDeploy, ContractMaintenanceAuthority, ContractOperation, ContractState, Intent,
@@ -14,6 +14,10 @@ import {
 import { allCircuits, armCircuits, deployAccountInWaves, planWaves, resumeAccountInWaves, VERIFIER_BYTE_BUDGET, type WaveDeploymentCheckpoint } from '../wallet/wave-deploy.js';
 import { Contract, pureCircuits } from '../wallet/contract.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
+import { CustodyAccount } from '../wallet/account.js';
+import { generateEncKeyPair } from '../wallet/inbox.js';
+import { deriveBootstrapNetwork } from '../wallet/signed-bootstrap.js';
+import { JubjubDevice } from '../wallet/signer.js';
 
 setNetworkId('undeployed');
 const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
@@ -25,13 +29,22 @@ const otherVerifier = new Uint8Array(readFileSync(new URL('../../contracts/manag
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 6n) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
     new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
-    new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)),
+    new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
+  if (schema === 4n || schema === 5n) {
+    // Both original layouts stored the same empty birth maps and two rows
+    // split at 12. Restore those rows and their schema cell for the checkpoint.
+    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, -2);
+    const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+    cells[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(schema) });
+    const row = (values: StateValue[]) => values.reduce((a, v) => a.arrayPush(v), StateValue.newArray());
+    birth.currentContractState.data = new ChargedState(row([row(cells.slice(0, 12)), row(cells.slice(12))]));
+  }
   const initial = new ContractState();
   initial.data = ContractState.deserialize(birth.currentContractState.serialize()).data;
   initial.maintenanceAuthority = new ContractMaintenanceAuthority([signatureVerifyingKey(key)], 1, 0n);
@@ -58,6 +71,25 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false) {
     live: () => live!, setLive: (value: ContractState | undefined) => { live = value; },
     setKey: (value: typeof key | undefined) => { storedKey = value; } };
 }
+
+for (const schema of [4n, 5n]) test(`B11: schema ${schema} resumes with its original roster and matching keys`, async () => {
+  const f = await fixture(1n, true, schema);
+  const original = allCircuits(schema);
+  assert.equal(original.length, schema === 4n ? 53 : 62);
+  assert.ok(!original.some(name => /auth_grant|authenticate_with_grant/.test(name)));
+  assert.equal(original.includes('issue_grant_v3_with_p256'), schema === 5n);
+  for (const name of original) f.live().setOperation(name, operation());
+  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
+  const requested: string[] = [];
+  const providers = { ...f.providers, zkConfigProvider: { getVerifierKey: async (name: string) => {
+    requested.push(name); return verifier;
+  } } };
+  assert.equal(await resumeAccountInWaves(providers, f.checkpoint, immediate), f.checkpoint.address);
+  assert.deepEqual(new Set(requested), new Set(original));
+  assert.equal(f.submitted.length, 0);
+  f.live().setOperation('authenticate_with_grant_jubjub', operation());
+  await assert.rejects(() => resumeAccountInWaves(providers, f.checkpoint, immediate), /unexpected deployed verifier/);
+});
 
 test('B11: a complete retired deployment resumes without its erased maintenance key', async () => {
   const f = await fixture();
@@ -245,9 +277,76 @@ function deploymentFixture(mode = 0n) {
   };
   const options = { firstArm: 'p256' as const, privateStateId: 'deployment-test-state', initialPrivateState: emptyCoinStore(),
     args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
-      new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode))] };
+      new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode)), new Uint8Array(32).fill(1)] };
   return { providers, compiled, options, events, keys, states, existingKey, existingState, submissions, live: () => live };
 }
+
+for (const explicitAnchor of [false, true]) test(`grant discovery restores the ${explicitAnchor ? 'explicit' : 'default genesis'} deployment anchor`, async () => {
+  const f = deploymentFixture();
+  const { publicDataProvider, privateStateProvider, zkConfigProvider } = f.providers;
+  const blockHash = (height: number) => new Uint8Array(32).fill(height + 1);
+  const configuration = (height: number) => ({ caip2Id: 'midnight:undeployed',
+    genesisHash: blockHash(0), anchorHeight: BigInt(height), anchorHash: blockHash(height) });
+  const expected = configuration(explicitAnchor ? 3 : 0);
+  const walletCheckpoint = configuration(8);
+  const trusted = { network: walletCheckpoint, observeNetwork: async (height = walletCheckpoint.anchorHeight) => configuration(Number(height)) };
+  publicDataProvider.queryBlock = async ({ blockHeight }: { blockHeight: number }) =>
+    ({ height: blockHeight, hash: Buffer.from(blockHash(blockHeight)).toString('hex') });
+  publicDataProvider.watchForDeployTxData = async () => ({ version: 'v9' });
+  publicDataProvider.queryContractState = async () => f.live() && RuntimeContractState.deserialize(f.live()!.serialize());
+  publicDataProvider.queryDeployContractState = publicDataProvider.queryContractState;
+  privateStateProvider.get = async (id: string) => f.states.get(id);
+  privateStateProvider.getSigningKey = async (address: string) => f.keys.get(address);
+  zkConfigProvider.getVerifierKeys = async (ids: string[]) => Promise.all(ids.map(async id => [id, await zkConfigProvider.getVerifierKey(id)]));
+  const deployed = (await CustodyAccount.deployDormant(f.providers, f.compiled, JubjubDevice.generate(), generateEncKeyPair(),
+    explicitAnchor ? { network: expected } : undefined)).finish();
+  const reconnect = (restore: boolean) => CustodyAccount.connect(f.providers, f.compiled, deployed.address, emptyCoinStore(),
+    restore ? { privateStateId: deployed.privateStateId } : {});
+  const restored = await reconnect(true), fresh = await reconnect(false);
+  for (const account of [deployed, restored]) {
+    assert.deepEqual(account.deploymentNetwork, expected);
+    account.deploymentNetwork!.anchorHash.fill(0);
+    assert.deepEqual(account.deploymentNetwork, expected);
+    assert.deepEqual((await account.authenticationGrantCapabilities(trusted)).network, deriveBootstrapNetwork(expected));
+  }
+  assert.equal(fresh.deploymentNetwork, undefined);
+  if (explicitAnchor) {
+    await assert.rejects(fresh.authenticationGrantCapabilities(trusted), /deployment network context mismatch/);
+    const publicNetwork = deployed.deploymentNetwork!;
+    const secondDevice = await CustodyAccount.connect(f.providers, f.compiled, deployed.address, undefined,
+      { deploymentNetwork: publicNetwork });
+    publicNetwork.anchorHash.fill(0);
+    assert.deepEqual(secondDevice.deploymentNetwork, expected);
+    const coin = { nonce: blockHash(1), color: blockHash(2), value: 1n, mtIndex: 7n };
+    await secondDevice.putCoin(coin);
+    const before = await secondDevice.coinStore();
+    await assert.rejects(CustodyAccount.connect(f.providers, f.compiled, deployed.address, undefined,
+      { privateStateId: secondDevice.privateStateId, deploymentNetwork: walletCheckpoint }), /deployment network context mismatch/);
+    assert.deepEqual(await secondDevice.coinStore(), before);
+    const reopened = await CustodyAccount.connect(f.providers, f.compiled, deployed.address, undefined,
+      { privateStateId: secondDevice.privateStateId });
+    assert.deepEqual((await reopened.authenticationGrantCapabilities(trusted)).network, deriveBootstrapNetwork(expected));
+    assert.deepEqual(await reopened.coinStore(), before);
+    // The account provider sees the expected checkpoint. The trusted wallet observer sees
+    // a different block there despite a matching CAIP-2 ID and genesis.
+    await assert.rejects(restored.authenticationGrantCapabilities({ network: walletCheckpoint,
+      observeNetwork: async height => height === walletCheckpoint.anchorHeight ? walletCheckpoint
+        : { ...expected, anchorHash: blockHash(11) } }), /chain\/configuration mismatch/);
+    const stored = structuredClone(await privateStateProvider.get(deployed.privateStateId));
+    stored.deploymentNetwork.anchorHash = '12'.repeat(32);
+    f.states.set(deployed.privateStateId, stored);
+    await assert.rejects(reconnect(true), /deployment network context mismatch/);
+  } else {
+    assert.deepEqual((await fresh.authenticationGrantCapabilities(trusted)).network, deriveBootstrapNetwork(expected));
+  }
+  assert.deepEqual((await fresh.authenticationGrantCapabilities({ network: expected, observeNetwork: async () => expected })).network,
+    deriveBootstrapNetwork(expected));
+  const otherChain = { ...walletCheckpoint, caip2Id: 'midnight:preview' };
+  await assert.rejects(restored.authenticationGrantCapabilities({ network: otherChain, observeNetwork: async () => otherChain }),
+    /deployment network identity mismatch/);
+  await assert.rejects(restored.authenticationGrantCapabilities({ network: walletCheckpoint,
+    observeNetwork: async () => ({ ...walletCheckpoint, anchorHash: blockHash(9) }) }), /chain\/configuration mismatch/);
+});
 
 for (const failure of ['refused status', 'thrown rejection'] as const) test(`non-checkpointed wave 1 ${failure} leaves retained data unchanged`, async () => {
   const f = deploymentFixture();

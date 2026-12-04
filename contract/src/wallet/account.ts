@@ -32,7 +32,6 @@ import { catchError, defer, filter, firstValueFrom, map, timeout, type Observabl
 import { deployAccountInWaves, resumeAccountInWaves } from './wave-deploy.js';
 
 import {
-  ledger,
   pureCircuits,
   type JubjubPoint,
   type Ledger,
@@ -46,7 +45,8 @@ import {
   type AssertionProvider, type BrowserCredentialMetadata, type CreateCredentialOptions,
 } from './webauthn.js';
 import {
-  assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
+  verifiedFixedAccountNetwork, assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
+  deriveBootstrapNetwork, readStoredBootstrapNetwork, storeBootstrapNetwork, type StoredBootstrapNetwork,
   prepareSignedBootstrapActivation, retainBootstrapCredential, signedBootstrapActivationArgs,
   signedBootstrapPolicy, validateRetainedApproval, type BootstrapCredential, type BootstrapNetworkConfig,
   type RetainedSignedBootstrapApproval, type SignedBootstrapRecord, type TemporaryBootstrapKey,
@@ -68,9 +68,18 @@ import {
   recoverSubmitArgs,
   recoverSubmitChallenge,
 } from './recovery-gate.js';
-import { bytesToHex, hexToBytes } from './hex.js';
+import { bytesToHex, hexToBytes, randomBytes32 } from './hex.js';
+import {
+  AUTHENTICATE, authenticationCapabilities, authenticationIdentity, authenticationPolicy,
+  checkAuthenticationApproval, checkAuthenticationRequest, confirmAuthenticationGrant,
+  signAuthenticationIssue, signAuthenticationUse,
+  type AuthenticationGrantee, type AuthenticationGrantReceipt, type AuthenticationGrantRequest,
+  type AuthenticationNetwork, type AuthenticationRequestElement, type AuthenticationCredential,
+} from './authentication-grant.js';
 import {
   JubjubDevice,
+  K256_ENVELOPE_CONNECTOR,
+  K256_ENVELOPE_NONE,
   jubjubChallenges,
   k256Challenges,
   p256Challenges,
@@ -164,6 +173,8 @@ export interface DurableChangesOptions {
 export interface ConnectOptions extends HistoricalLedgerReaders {
   /** Required for durable mode. Reopens existing private state without replacing it. */
   privateStateId?: string;
+  /** Public deployment checkpoint, available from the deploying account's deploymentNetwork. */
+  deploymentNetwork?: BootstrapNetworkConfig;
   durableChanges?: DurableChangesOptions;
 }
 
@@ -183,6 +194,8 @@ export interface RecoveryBirth {
 }
 
 export interface DeployOptions {
+  /** Optional fixed checkpoint and expected chain identity for schema-6 deployment. */
+  network?: BootstrapNetworkConfig;
   /** See wave-deploy's authority note; the default retires it. */
   retireAuthority?: boolean;
   recovery?: RecoveryBirth;
@@ -372,9 +385,10 @@ export class CustodyAccount {
     readonly providers: any,
     readonly privateStateId: string,
     private readonly handle: any,
-    compiledContract?: any,
+    private readonly compiledContract?: any,
     durableChanges?: DurableChangesOptions,
     private readonly ledgerReaders?: HistoricalLedgerReaders,
+    private readonly storedDeploymentNetwork?: StoredBootstrapNetwork,
   ) {
     if (durableChanges) {
       if (!durableChanges.networkId?.trim() || !durableChanges.journalStore || !durableChanges.adapter) {
@@ -422,6 +436,11 @@ export class CustodyAccount {
     }
   }
 
+  /** Public preimage of the sealed network context, reusable when connecting another wallet. */
+  get deploymentNetwork(): BootstrapNetworkConfig | undefined {
+    return this.storedDeploymentNetwork && readStoredBootstrapNetwork(this.storedDeploymentNetwork);
+  }
+
   static async deploy(
     providers: any,
     compiledContract: any,
@@ -460,7 +479,8 @@ export class CustodyAccount {
   }> {
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
-      const initialPrivateState = emptyCoinStore(encKeys.secretKey);
+      const network = await verifiedFixedAccountNetwork(providers.publicDataProvider, opts?.network);
+      const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(network.configuration) };
       // kernel.self() is not available in the constructor, so the initial
       // entry cannot be inserted at deploy time; the constructor stores a
       // salted boot commitment and the arm's activate_initial_device inserts
@@ -485,7 +505,8 @@ export class CustodyAccount {
       // by maintenance update (see wave-deploy.ts).
       const address = await deployAccountInWaves(providers, compiledContract, {
         firstArm: initialDevice.arm,
-        args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32)],
+        args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
+          network.domain],
         privateStateId,
         initialPrivateState,
         retireAuthority: opts?.retireAuthority,
@@ -496,7 +517,8 @@ export class CustodyAccount {
         privateStateId,
         initialPrivateState,
       });
-      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, opts?.durableChanges);
+      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        opts?.durableChanges, undefined, initialPrivateState.deploymentNetwork);
       account.registerDevice(initialDevice, 0n);
       return { address, salt,
         activate: (device, s) => account.activateInitialDevice(device, s),
@@ -519,18 +541,19 @@ export class CustodyAccount {
     options: SignedBootstrapClientOptions & DeployOptions,
   ) {
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
-    const network = assertBootstrapNetwork(options.network, await options.observeNetwork());
+    const configuration = structuredClone(options.network);
+    const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
     const boot = pureCircuits.derive_signed_boot_commitment(network, temporaryKey.Q, policy);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
-      const initialPrivateState = emptyCoinStore(encKeys.secretKey);
+      const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(configuration) };
       // As in legacy deployment, the default discards a random recovery
       // secret and does NOT establish usable recovery. Supply retained birth
       // recovery explicitly when recovery is required.
       const birth = options.recovery ?? { recoveryPk: JubjubDevice.generate().pk, wrap: new Uint8Array(64), vetoWindowSeconds: 3n * 24n * 3600n };
       let record: SignedBootstrapRecord;
       const address = await deployAccountInWaves(providers, compiledContract, {
-        firstArm: 'p256', args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 1n, network],
+        firstArm: 'p256', args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
         privateStateId, initialPrivateState, retireAuthority: options.retireAuthority,
         onPrepared: async checkpoint => {
           record = createSignedBootstrapRecord(network, addressToBytes(checkpoint.address), boot, temporaryKey.Q, policy);
@@ -539,7 +562,8 @@ export class CustodyAccount {
         },
       });
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
-      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges);
+      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        options.durableChanges, undefined, initialPrivateState.deploymentNetwork);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -554,10 +578,11 @@ export class CustodyAccount {
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
     if (!equalBytes(policy.origin, record.policy.origin) || !equalBytes(policy.rp_id_hash, record.policy.rp_id_hash)) throw new Error('bootstrap RP policy mismatch');
     if (!equalBytes(addressToBytes(record.deployment.address), record.address)) throw new Error('bootstrap checkpoint belongs to another account');
-    const network = assertBootstrapNetwork(options.network, await options.observeNetwork());
+    const configuration = structuredClone(options.network);
+    const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
     if (!equalBytes(network, record.network)) throw new Error('bootstrap record network mismatch');
     createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
-    const birth = ledger(ContractState.deserialize(record.deployment.initialState).data);
+    const birth = readAccountLedger(ContractState.deserialize(record.deployment.initialState).data);
     if (birth.bootstrap_mode !== 1n || !equalBytes(birth.bootstrap_network, network) || !equalBytes(birth.boot, record.boot) ||
         birth.booted || birth.device_count !== 0n || birth.devices.size() !== 0n || birth.device_epoch !== 0n || birth.auth_nonce !== 0n) {
       throw new Error('bootstrap record does not match deployment constructor state');
@@ -565,10 +590,12 @@ export class CustodyAccount {
     return withProviderLock(providers.privateStateProvider, async () => {
       const address = await resumeAccountInWaves(providers, record.deployment!);
       const privateStateId = record.deployment!.privateStateId;
-      const initialPrivateState = await providers.privateStateProvider.get(privateStateId);
-      if (!initialPrivateState) throw new Error('missing retained account private state');
+      const stored = await providers.privateStateProvider.get(privateStateId);
+      if (!stored) throw new Error('missing retained account private state');
+      const initialPrivateState = { ...stored, deploymentNetwork: storeBootstrapNetwork(configuration) };
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
-      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges);
+      const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        options.durableChanges, undefined, initialPrivateState.deploymentNetwork);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -638,7 +665,7 @@ export class CustodyAccount {
           // checks. A contradictory history must keep its own rejection.
           catchError(error => historyUnavailable(error)),
           map((snapshot: ContractState): Ledger => {
-            const historical = ledger(snapshot.data);
+            const historical = readAccountLedger(snapshot.data);
             if (historical.bootstrap_mode !== 1n || !equalBytes(historical.bootstrap_network, network) ||
                 (!historical.booted && !equalBytes(historical.boot, boot))) {
               throw new Error('bootstrap activation history does not match the onboarding record');
@@ -779,17 +806,30 @@ export class CustodyAccount {
   ): Promise<CustodyAccount> {
     if (options.durableChanges && !options.privateStateId) throw new Error('durable reconnect requires a stable privateStateId');
     const privateStateId = options.privateStateId ?? freshPrivateStateId();
+    const suppliedNetwork = structuredClone(options.deploymentNetwork);
     return withProviderGuard(providers.privateStateProvider, address, async () => {
       const stored = options.privateStateId ? await providers.privateStateProvider.get(privateStateId) : null;
+      const initialPrivateState = migrateCoinStore(stored ?? initialState);
+      const retainedNetwork = initialPrivateState.deploymentNetwork;
+      const deployment = suppliedNetwork ?? (retainedNetwork && readStoredBootstrapNetwork(retainedNetwork));
+      if (deployment) {
+        // findDeployedContract seeds private state. Check the preimage before it can write.
+        const birth = await providers.publicDataProvider.queryDeployContractState(address);
+        const account = birth && readAccountLedger(birth.data);
+        if (account?.spec_version !== 6n || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
+          throw new Error('deployment network context mismatch');
+        }
+        initialPrivateState.deploymentNetwork = storeBootstrapNetwork(deployment);
+      }
       const found = await (findDeployedContract as any)(providers, {
         contractAddress: address,
         compiledContract,
         privateStateId,
-        initialPrivateState: migrateCoinStore(stored ?? initialState),
+        initialPrivateState,
       });
       const { schema3Ledger, schema4Ledger } = options;
       return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges,
-        { schema3Ledger, schema4Ledger });
+        { schema3Ledger, schema4Ledger }, initialPrivateState.deploymentNetwork);
     });
   }
 
@@ -1353,7 +1393,7 @@ export class CustodyAccount {
       throw new Error('unsupported_scheme: K256 contract payment requires envelope 0');
     }
     const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
-      `withdraw_unshielded_to_contract_with_${device.arm}`);
+      `withdraw_unshielded_to_contract_with_${device.arm}`, this.compiledContract);
     const ctx = { contractAddress: this.addressBytes, authNonce: pay.payerLedger.auth_nonce };
     const { counter, epoch, entry } = await this.requireUseCounter(device, {}, pay.payerLedger);
     const auth = device.arm === 'jubjub'
@@ -1666,7 +1706,7 @@ export class CustodyAccount {
     if (typeof version !== 'bigint' || version < 3n) {
       throw new Error('account_not_capable: scoped grants require spec_version >= 3');
     }
-    if (version > 5n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
+    if (version > 6n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
   }
 
   /** The record under a grant id, or null when the map has no entry (a
@@ -1790,6 +1830,114 @@ export class CustodyAccount {
     return { txId: txId(submitted) };
   }
 
+  /** Verified profiles and issuing arms at the selected account and chain. */
+  async authenticationGrantCapabilities(configuration: AuthenticationNetwork) {
+    const state = await this.providers.publicDataProvider.queryContractState(this.address);
+    return authenticationCapabilities(state, id => this.providers.zkConfigProvider.getVerifierKey(id), configuration, this.deploymentNetwork);
+  }
+
+  /** Direct issuance and transported requests share the approval and attenuation checks. */
+  async issueAuthenticationGrant(device: AnyDevice, request: AuthenticationGrantRequest,
+    configuration: AuthenticationNetwork, timing?: GrantPreflightOptions): Promise<TxResult & AuthenticationGrantReceipt> {
+    const { clientId } = request;
+    const element = structuredClone(request.element);
+    checkAuthenticationRequest(element);
+    const key = request.grantee;
+    // A caller may supply a software signer. Copy only public data to the consent screen.
+    const pk = { x: key.pk.x, y: key.pk.y };
+    const grantee: AuthenticationCredential = key.arm === 'jubjub' ? { arm: key.arm, pk }
+      : { arm: key.arm, pk: { ...pk, identity: key.pk.identity }, envelope: key.envelope };
+    const { id } = authenticationIdentity(this.addressBytes, grantee, clientId, element.slot);
+    if (device.arm === grantee.arm && device.pk.x === pk.x && device.pk.y === pk.y) {
+      throw new Error('invalid_request: grantee is a known device key of this account');
+    }
+    const context: AuthenticationNetwork = { network: structuredClone(configuration.network),
+      observeNetwork: height => configuration.observeNetwork(height) };
+    const read = async () => {
+      const available = await this.authenticationGrantCapabilities(context);
+      if (!available.profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
+      if (!available.issuers.includes(device.arm)) throw new Error('account_not_capable: owner issuer unavailable');
+      const state = available.snapshot;
+      if (this.isKnownAuthenticationDevice(grantee, state)) {
+        throw new Error('invalid_request: grantee is a known device key of this account');
+      }
+      for (const records of [state.auth_grants, state.grants]) {
+        if (!records.member(id)) continue;
+        const g = records.lookup(id);
+        // Expiry limits use, while an active id in this epoch/generation still occupies its slot.
+        if (g.active && g.epoch === state.device_epoch && g.gen === state.grant_generation) {
+          throw new Error('grant_occupied: revoke the current grant before reissue');
+        }
+      }
+      return available;
+    };
+    const { chain } = await read();
+    await checkGrantExpiry(BigInt(element.bounds.expires_at), timing);
+    const approved = await request.confirm({ permission: AUTHENTICATE, clientId, chain, account: this.address,
+      grantee: structuredClone(grantee), slot: element.slot, scope: structuredClone(element.bounds) });
+    if (approved === false) throw new Error('access_denied: authentication grant declined');
+    const scope = structuredClone(approved);
+    checkAuthenticationApproval(element.bounds, scope);
+    const expiresAt = BigInt(scope.expires_at);
+    const { snapshot, network } = await read();
+    const { counter, epoch } = await this.requireUseCounter(device, {}, snapshot);
+    const salt = randomBytes32();
+    const { operation, count, c0, c1, policy } = authenticationPolicy(this.addressBytes, scope, salt);
+    const digest = pureCircuits.derive_auth_grant_scope_digest({ bytes: this.addressBytes }, network, policy, expiresAt);
+    await checkGrantExpiry(expiresAt, timing);
+    const auth = await signAuthenticationIssue(device, this.addressBytes, id, digest, snapshot.auth_nonce, counter);
+    await checkGrantExpiry(expiresAt, timing);
+    const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth));
+    this.advanceCounter(device, counter, epoch);
+    return { txId: txId(r), grant_id: bytesToHex(id), scope_salt: bytesToHex(salt), scope };
+  }
+
+  /** GR-2 applies to the key across all device envelopes. The ledger exposes
+   * rolling commitments, so discovery on a fresh connection is bounded. */
+  private isKnownAuthenticationDevice(grantee: AuthenticationCredential, state: Ledger): boolean {
+    const { pk } = grantee;
+    const epoch = state.device_epoch;
+    const prefix = `${grantee.arm}:${pk.x.toString(16)}:${pk.y.toString(16)}:`;
+    for (const hint of this.counters.values()) {
+      if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix)) return true;
+    }
+    // Read the commitments once. A generated member() call re-queries the
+    // ledger for each candidate counter and envelope.
+    const devices = new Set(Array.from(state.devices, bytesToHex));
+    const address = { bytes: this.addressBytes };
+    // Wallet enrolment starts at zero. Each device use also advances the
+    // account nonce, so young accounts can stop before the end of the page.
+    const pageEnd = BigInt(COUNTER_PAGE_LIMIT - 1);
+    const maxCounter = state.auth_nonce < pageEnd ? state.auth_nonce : pageEnd;
+    for (let counter = 0n; counter <= maxCounter; counter++) {
+      if (grantee.arm === 'jubjub') {
+        const entry = pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter);
+        if (devices.has(bytesToHex(entry))) return true;
+      } else {
+        for (const envelope of [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR]) {
+          const entry = pureCircuits.derive_device_entry_with_k256(address, grantee.pk, envelope, epoch, counter);
+          if (devices.has(bytesToHex(entry))) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Prepare a signed invocation. batchPosition counts earlier uses of this
+   * same grant in the transaction, starting at zero for each grant. */
+  async prepareGrantAuthentication(grantee: AuthenticationGrantee, clientId: string,
+    request: AuthenticationRequestElement, receipt: AuthenticationGrantReceipt,
+    caller: Uint8Array, argsHash: Uint8Array, configuration: AuthenticationNetwork, timing?: GrantPreflightOptions, batchPosition = 0n) {
+    request = structuredClone(request);
+    receipt = structuredClone(receipt);
+    caller = new Uint8Array(caller);
+    argsHash = new Uint8Array(argsHash);
+    const { snapshot, network, profiles } = await this.authenticationGrantCapabilities(configuration);
+    if (!profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
+    const checked = await confirmAuthenticationGrant(this.addressBytes, snapshot, grantee, clientId, request, receipt, timing);
+    return signAuthenticationUse(this.addressBytes, network, grantee, checked, caller, argsHash, batchPosition);
+  }
+
   /** Revoke one grant: the record becomes a tombstone (`active == false`)
    *  and the id may be re-issued later under a fresh salt. */
   async revokeGrant(device: AnyDevice, grantId: Uint8Array): Promise<TxResult> {
@@ -1888,7 +2036,7 @@ export class CustodyAccount {
     amount: bigint, recipient: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
     opening = structuredClone(opening);
     const pay = await prepareContractPayment(this.providers, this.address, recipient, color, amount,
-      `withdraw_unshielded_to_contract_with_grant_${grantee.arm}`);
+      `withdraw_unshielded_to_contract_with_grant_${grantee.arm}`, this.compiledContract);
     const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), options, pay.payerLedger);
     checkContractGrantPayment(checked.record, opening, grantee, pay.color, amount, pay.recipient);
     const g = checked.context;

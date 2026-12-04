@@ -16,7 +16,7 @@ jobs:
   reference-localnet:
     name: Reference proof and localnet
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       CI_LANE: localnet
       CI_EVIDENCE_DIR: ${{ github.workspace }}/reference-localnet-evidence
@@ -64,6 +64,8 @@ jobs:
           node scripts/ci-run.mjs npm-ci command - -- npm ci --ignore-scripts --no-audit --no-fund
           git diff --exit-code -- package-lock.json
       - name: Generate fresh complete reference keys
+        env:
+          CI_COMMAND_TIMEOUT_MS: '5400000'
         run: node scripts/ci-run.mjs compile-keyed command - -- bash scripts/ci-compile-reference.sh keyed
       - name: Build and validate deployment artefacts
         run: |
@@ -71,6 +73,8 @@ jobs:
           node scripts/ci-run.mjs toolchain-offline scenario toolchain-offline -- node --import tsx src/tests/toolchain-offline.ts
       - name: Verify keyed SDK assembly
         run: node scripts/ci-run.mjs test-durable-change-sdk-keyed tap - -- npm run test:durable-change-sdk-keyed
+      - name: Exercise the grant-authenticated resolver through the compiled ACC
+        run: node scripts/ci-run.mjs test-grant-authentication-registry tap - -- npm run test:grant-authentication-registry
       - name: Verify keyed contract payment assembly
         run: node scripts/ci-run.mjs test-unshielded-contract-keyed tap - -- npm run test:unshielded-contract-keyed
       - name: Verify interrupted bootstrap deployment inspection

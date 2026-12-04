@@ -1,0 +1,62 @@
+{
+  "sourceRevision": "269ae96ac531a6bbb149ca8813d635770360054e",
+  "execution": "Proof-verified in-memory ledger",
+  "network": "undeployed",
+  "compact": "0.35.0",
+  "runtime": "0.20.0",
+  "ledger": "1.0.0-rc.5",
+  "proofServer": "midnightntwrk/proof-server:9.0.0-rc.8@sha256:2666c7bd7b4517f8ad135565387f98d14347a9ac715c6c466d4a8a852b545ecf",
+  "feeBalancing": false,
+  "installedAccountOperations": [
+    "activate_initial_device_with_jubjub",
+    "authenticate_with_grant_jubjub",
+    "authenticate_with_grant_k256",
+    "issue_auth_grant_with_jubjub",
+    "recover_finalise",
+    "recover_submit",
+    "revoke_all_grants_with_jubjub",
+    "revoke_grant_with_jubjub"
+  ],
+  "installedRegistryOperations": [
+    "relay",
+    "set_delegate_binding",
+    "set_resolver",
+    "set_resolver_twice"
+  ],
+  "provedCalls": 52,
+  "provedTransactions": 28,
+  "updates": [
+    {
+      "arm": "jubjub",
+      "account": "6fb1fd161ff3d50f90117e7c2b48897ed0f0b3703e6d34ea82502f95358a3708",
+      "grantId": "ac1a970facb1e0127761c8ccb9c791521219bf9693afb8278b0307c7ae9b9596",
+      "caller": "14f4e99c91d880de0f7763bcbb70400e5ac857cd4464f9d55ca4dd76c3c7211d",
+      "action": "set_resolver",
+      "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
+      "argumentsHash": "02bf6ab242abda3d2c0de1e9bce1792e0a30ed67ee6bd083beda5fa0bf4b39a1",
+      "previousResolver": "0000000000000000000000000000000000000000000000000000000000000000",
+      "resolver": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d",
+      "nonceBefore": 0,
+      "nonceAfter": 1,
+      "roundBefore": "3",
+      "roundAfter": "4",
+      "custodyUnchanged": true
+    },
+    {
+      "arm": "k256",
+      "account": "6fb1fd161ff3d50f90117e7c2b48897ed0f0b3703e6d34ea82502f95358a3708",
+      "grantId": "04ab30fd0c14568e6a8cb7dab353f1dd45dd449c4b8bd17c7616594308ba6a85",
+      "caller": "14f4e99c91d880de0f7763bcbb70400e5ac857cd4464f9d55ca4dd76c3c7211d",
+      "action": "set_resolver",
+      "operation": "72656769737472793a7365745f7265736f6c7665723a76310000000000000000",
+      "argumentsHash": "faac56a68e26f2f913e43b146644200a1379b8da618044a66f288f5bc3c39edc",
+      "previousResolver": "4747474747474747474747474747474747474747474747474747474747474747",
+      "resolver": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e",
+      "nonceBefore": 0,
+      "nonceAfter": 1,
+      "roundBefore": "11",
+      "roundAfter": "12",
+      "custodyUnchanged": true
+    }
+  ]
+}

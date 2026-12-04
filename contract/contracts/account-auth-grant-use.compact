@@ -1,0 +1,175 @@
+// Grant-key authentication (MIP-0033 amendment §3). The call claim binds
+// I, O and D. The callee supplies the remaining inputs through private witnesses.
+struct AuthGrantOpening {
+  origin_hash: Bytes<32>;
+  slot: Uint<8>;
+  salt: Bytes<32>;
+  count: Uint<8>;
+  c0: ContractAddress;
+  c1: ContractAddress;
+}
+
+struct AuthGrantRawPoint { x: Bytes<32>; y: Bytes<32>; }
+struct JubjubGrantProof {
+  opening: AuthGrantOpening; pk: AuthGrantRawPoint; sig_r: AuthGrantRawPoint;
+  sig_s: Bytes<32>; grind_nonce: Uint<64>;
+}
+struct K256GrantProof {
+  opening: AuthGrantOpening; pk: Secp256k1Point; sig: Secp256k1EcdsaSignature;
+}
+
+witness auth_grant_jubjub_proof(): JubjubGrantProof;
+witness auth_grant_k256_proof(): K256GrantProof;
+// On-curve coordinates for Q, 2Q and 4Q. The circuit checks every doubling
+// and equates both coordinates of 8Q to the original wire coordinates. A
+// native Q selects the Jubjub chip in the pinned ZKIR-v3 backend.
+witness auth_grant_cofactor_chain(x: Field, y: Field): [JubjubPoint, [Field, Field], [Field, Field]];
+
+pure circuit auth_grant_below(value: Bytes<32>, high: Uint<128>, low: Uint<128>): Boolean {
+  const hi = slice<16>(value, 16) as Uint<128>;
+  const lo = slice<16>(value, 0) as Uint<128>;
+  return hi < high || (hi == high && lo < low);
+}
+
+pure circuit require_auth_grant_double(source: [Field, Field], doubled: [Field, Field]): [] {
+  const [x, y] = source;
+  const xx = x*x;
+  const yy = y*y;
+  // d = -10240 / 10241. Cross multiply both affine doubling equations.
+  const t = 10240 * xx * yy;
+  const dx = 10241 - t;
+  const dy = 10241 + t;
+  assert(dx != (0 as Field) && dy != (0 as Field), "invalid Jubjub doubling denominator");
+  assert(dx * doubled[0] == 20482 * x * y && dy * doubled[1] == 10241 * (yy + xx),
+         "invalid Jubjub cofactor chain");
+}
+
+circuit auth_grant_jubjub_point(raw: AuthGrantRawPoint): JubjubPoint {
+  const q_hi = 0x73eda753299d7d483339d80809a1d805;
+  const q_lo = 0x53bda402fffe5bfeffffffff00000001;
+  assert(auth_grant_below(raw.x, q_hi, q_lo) && auth_grant_below(raw.y, q_hi, q_lo),
+         "noncanonical Jubjub coordinate");
+  const x = raw.x as Field;
+  const y = raw.y as Field;
+  assert(x != (0 as Field) || y != (1 as Field), "identity Jubjub point");
+  const chain = auth_grant_cofactor_chain(x, y);
+  const qx = jubjubPointX(chain[0]);
+  const qy = jubjubPointY(chain[0]);
+  const xx = qx*qx;
+  const yy = qy*qy;
+  assert(10241 * (yy - xx - 1) + 10240 * xx * yy == (0 as Field), "Jubjub cofactor root off curve");
+  require_auth_grant_double([qx, qy], chain[1]);
+  require_auth_grant_double(chain[1], chain[2]);
+  require_auth_grant_double(chain[2], [x, y]);
+  return constructJubjubPoint(x, y);
+}
+
+pure circuit require_auth_grant_k256(pk: Secp256k1Point, sig: Secp256k1EcdsaSignature): [] {
+  // Coordinate extraction rejects the flagged identity. The affine equation
+  // also rejects the unflagged all-zero encoding. secp256k1 has cofactor one.
+  const x = secp256k1PointX(pk);
+  const y = secp256k1PointY(pk);
+  const p_hi = 0xffffffffffffffffffffffffffffffff;
+  const p_lo = 0xfffffffffffffffffffffffefffffc2f;
+  assert(auth_grant_below(x as Bytes<32>, p_hi, p_lo) && auth_grant_below(y as Bytes<32>, p_hi, p_lo),
+         "noncanonical k256 coordinate");
+  assert((y*y - x*x*x) as Bytes<32> == (7 as Bytes<32>), "k256 key off curve");
+  const n_hi = 0xfffffffffffffffffffffffffffffffe;
+  const n_lo = 0xbaaedce6af48a03bbfd25e8cd0364141;
+  const r = sig.r as Bytes<32>;
+  const s = sig.s as Bytes<32>;
+  assert(r != pad(32, "") && s != pad(32, "") && auth_grant_below(r, n_hi, n_lo)
+         && auth_grant_below(s, n_hi, n_lo), "invalid k256 signature scalar");
+}
+
+circuit open_auth_grant(grant_id: Bytes<32>, operation: Bytes<32>, opening: AuthGrantOpening
+): [AuthGrant, ContractAddress] {
+  assert(booted, "account must be activated");
+  const provenance = kernel.caller();
+  assert(provenance.is_some && provenance.value.is_left, "authentication requires a contract caller");
+  const caller = provenance.value.left;
+  const id = disclose(grant_id);
+  assert(auth_grants.member(id), "unknown authentication grant");
+  const g = auth_grants.lookup(id);
+  assert(g.active, "authentication grant revoked");
+  assert(g.epoch == device_epoch && g.gen == grant_generation, "stale authentication grant");
+  if (g.expires_at != 0) {
+    assert(kernel.blockTimeLessThan(g.expires_at), "authentication grant expired");
+  }
+  assert(operation != pad(32, ""), "empty authentication operation");
+  require_auth_grant_audience(opening.count, opening.c0, opening.c1);
+  assert(g.policy == derive_auth_grant_policy(kernel.self(), opening.salt, operation,
+         opening.count, opening.c0, opening.c1), "authentication policy mismatch");
+  assert(caller == opening.c0 || (opening.count == 2 && caller == opening.c1),
+         "caller outside authentication audience");
+  return [g, caller];
+}
+
+circuit consume_auth_grant(id: Bytes<32>, g: AuthGrant): [] {
+  assert(g.nonce < 0xffffffffffffffff, "authentication grant nonce exhausted");
+  auth_grants.insert(disclose(id), AuthGrant {
+    epoch: g.epoch, gen: g.gen, issued_at: g.issued_at, nonce: (g.nonce + 1) as Uint<64>,
+    active: g.active, expires_at: g.expires_at, policy: g.policy
+  });
+  bump_round();
+}
+
+export pure circuit challenge_auth_grant_use_with_jubjub(
+  account: ContractAddress, announcement: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>,
+  issued_at: Uint<64>, network: Bytes<32>, caller: ContractAddress, operation: Bytes<32>,
+  args_hash: Bytes<32>, grant_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<30>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>,
+    ContractAddress, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>
+  ]>([
+    pad(30, "mip-0033:grant:use-auth:jj[v1]"), account, announcement, pk, grant_id, issued_at,
+    network, caller, operation, args_hash, grant_nonce, grind_nonce
+  ]);
+}
+
+export pure circuit challenge_auth_grant_use_with_k256(
+  account: ContractAddress, pk: Secp256k1Point, grant_id: Bytes<32>, issued_at: Uint<64>,
+  network: Bytes<32>, caller: ContractAddress, operation: Bytes<32>, args_hash: Bytes<32>,
+  grant_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<30>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>,
+    ContractAddress, Bytes<32>, Bytes<32>, Uint<64>
+  ]>([
+    pad(30, "mip-0033:grant:use-auth:k1[v1]"), account, secp256k1PointX(pk) as Bytes<32>,
+    secp256k1PointY(pk) as Bytes<32>, grant_id, issued_at, network, caller, operation, args_hash,
+    grant_nonce
+  ]);
+}
+
+export circuit authenticate_with_grant_jubjub(grant_id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): [] {
+  const proof = auth_grant_jubjub_proof();
+  const pk = auth_grant_jubjub_point(proof.pk);
+  const announcement = auth_grant_jubjub_point(proof.sig_r);
+  assert(grant_id == derive_grant_id_with_jubjub(kernel.self(), pk, proof.opening.origin_hash,
+         proof.opening.slot), "authentication grant id mismatch");
+  const [g, caller] = open_auth_grant(grant_id, operation, proof.opening);
+  const challenge = challenge_auth_grant_use_with_jubjub(kernel.self(), announcement, pk, grant_id,
+    g.issued_at, network_context, caller, operation, args_hash, g.nonce, proof.grind_nonce);
+  assert(canonical_bootstrap_scalar(challenge), "invalid authentication challenge scalar");
+  assert(canonical_bootstrap_scalar(proof.sig_s), "invalid authentication response scalar");
+  const c = challenge as Field;
+  const s = proof.sig_s as Field;
+  assert(ecMulGenerator(s as JubjubScalar) == ecAdd(announcement, ecMul(pk, c as JubjubScalar)),
+         "invalid authentication signature");
+  consume_auth_grant(grant_id, g);
+}
+
+export circuit authenticate_with_grant_k256(grant_id: Bytes<32>, operation: Bytes<32>, args_hash: Bytes<32>): [] {
+  const proof = auth_grant_k256_proof();
+  require_auth_grant_k256(proof.pk, proof.sig);
+  assert(grant_id == derive_grant_id_with_k256(kernel.self(), proof.pk, 0, proof.opening.origin_hash,
+         proof.opening.slot), "authentication grant id mismatch");
+  const [g, caller] = open_auth_grant(grant_id, operation, proof.opening);
+  const challenge = challenge_auth_grant_use_with_k256(kernel.self(), proof.pk, grant_id, g.issued_at,
+    network_context, caller, operation, args_hash, g.nonce);
+  assert(secp256k1EcdsaVerify(persistentHash<Bytes<32>>(challenge), proof.sig, proof.pk),
+         "invalid authentication signature");
+  consume_auth_grant(grant_id, g);
+}

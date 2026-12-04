@@ -1,10 +1,13 @@
 // Wallet-local qualified coin descriptions enter the circuit only through
 // held_coin. The store is JSON-safe; coin identity excludes the mutable
 // Merkle-tree position used to qualify a particular spend.
-import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
-import type { Ledger, QualifiedCoin } from './contract.js';
+import type { JubjubPoint, Secp256k1Point } from '@midnight-ntwrk/compact-runtime';
+import { jubjub } from '@noble/curves/misc.js';
+import { numberToBytesLE } from '@noble/curves/utils.js';
+import type { Witnesses, QualifiedCoin } from './contract.js';
 import { hexToBytes, bytesToHex } from './hex.js';
 import type { ViewingWrapVerification } from './viewing-recovery.js';
+import type { StoredBootstrapNetwork } from './signed-bootstrap.js';
 
 export interface StoredCoin {
   nonceHex: string;
@@ -15,6 +18,8 @@ export interface StoredCoin {
 export interface CoinIdentity { nonce: Uint8Array; color: Uint8Array; value: bigint }
 export interface CoinStorePrivateState {
   encSecretKeyHex: string | null;
+  /** Public network configuration sealed by a schema-6 deployment. */
+  deploymentNetwork?: StoredBootstrapNetwork;
   /** Trusted local verification history, bound to an exact recovery artefact set. */
   viewingWrapVerification?: ViewingWrapVerification;
   /** Absent in the legacy colour-keyed store. */
@@ -119,9 +124,49 @@ export function withSelectedCoin(state: CoinStorePrivateState, coin: QualifiedCo
   return { ...next, selectedCoin: selected };
 }
 
-export function makeWitnesses() {
+export interface AuthGrantOpening {
+  origin_hash: Uint8Array;
+  slot: bigint;
+  salt: Uint8Array;
+  count: bigint;
+  c0: { bytes: Uint8Array };
+  c1: { bytes: Uint8Array };
+}
+
+export type GrantAuthenticationWitness =
+  | { arm: 'jubjub'; opening: AuthGrantOpening; pk: JubjubPoint; sig_r: JubjubPoint;
+      sig_s: bigint; grind_nonce: bigint }
+  | { arm: 'k256'; opening: AuthGrantOpening; pk: Secp256k1Point; sig: { r: bigint; s: bigint } };
+
+function wirePoint(point: JubjubPoint) {
+  return { x: numberToBytesLE(point.x, 32), y: numberToBytesLE(point.y, 32) };
+}
+
+/** Scope the grantee's private inputs to this call's prover instance. The
+ * returned private state never contains the key, policy opening, or signature. */
+export function makeWitnesses(authentication?: GrantAuthenticationWitness): Witnesses<CoinStorePrivateState> {
   return {
-    held_coin(ctx: WitnessContext<Ledger, CoinStorePrivateState>, color: Uint8Array): [CoinStorePrivateState, QualifiedCoin] {
+    auth_grant_jubjub_proof(ctx) {
+      if (authentication?.arm !== 'jubjub') throw new Error('missing Jubjub grant authentication proof');
+      const { opening, pk, sig_r, sig_s, grind_nonce } = authentication;
+      return [ctx.privateState, { opening, pk: wirePoint(pk), sig_r: wirePoint(sig_r),
+        sig_s: numberToBytesLE(sig_s, 32), grind_nonce }];
+    },
+    auth_grant_k256_proof(ctx) {
+      if (authentication?.arm !== 'k256') throw new Error('missing k256 grant authentication proof');
+      const { opening, pk, sig } = authentication;
+      return [ctx.privateState, { opening, pk, sig }];
+    },
+    auth_grant_cofactor_chain(ctx, x, y) {
+      const root = jubjub.Point.fromAffine({ x, y }).multiply(jubjub.Point.Fn.inv(8n));
+      const doubled = root.double();
+      function coordinates(point: typeof root): [bigint, bigint] {
+        const { x, y } = point.toAffine();
+        return [x, y];
+      }
+      return [ctx.privateState, [root.toAffine(), coordinates(doubled), coordinates(doubled.double())]];
+    },
+    held_coin(ctx, color) {
       const pin = ctx.privateState.selectedCoin;
       const coin = pin ? qualified(canonical(pin)) : selectCoin(ctx.privateState, color);
       if (bytesToHex(coin.color) !== bytesToHex(color)) throw new Error('selected coin colour mismatch');

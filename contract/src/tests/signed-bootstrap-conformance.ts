@@ -33,7 +33,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
   const samples: { label: string; keyLocation: string; milliseconds: number; proofBytes: number }[] = [];
   const transactions: { label: string; txId: string; status?: string; blockHeight?: number }[] = [];
   const artifact = path.join(managedPath, 'account');
-  const sourceFiles = ['account.compact', 'account-bootstrap.compact', 'account-p256.compact', 'webauthn.compact'];
+  const sourceFiles = ['account.compact', 'account-bootstrap.compact', 'account-p256.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'];
   const sources = Object.fromEntries(sourceFiles.map(file => [file,
     hex(sha256(readFileSync(path.join(managedPath, '..', file))))]));
   const fingerprint = (file: string) => ({ bytes: statSync(file).size, sha256: hex(sha256(readFileSync(file))) });

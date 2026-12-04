@@ -71,7 +71,7 @@ circuit require_authorised_with_p256(auth: P256Auth, challenge: Bytes<32>): [] {
   devices.insert(disclose(derive_device_entry_with_p256(
     kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>
   )));
-  auth_nonce = (auth_nonce + 1) as Uint<64>;
+  advance_auth_nonce();
   bump_round();
 }
 
@@ -249,6 +249,28 @@ export circuit remove_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
   require_authorised_with_p256(auth, challenge_remove_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
   do_remove_device(entry, derive_device_entry_with_p256(
     kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+}
+
+export pure circuit challenge_issue_auth_grant_with_p256(
+  account: ContractAddress, pk: Secp256r1Point, grant_id: Bytes<32>, scope_digest: Bytes<32>,
+  owner_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[
+    Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>
+  ]>([
+    pad(32, "mip-0033:grant:issue-auth:r1[v1]"), account, secp256r1PointX(pk) as Bytes<32>,
+    secp256r1PointY(pk) as Bytes<32>, grant_id, scope_digest, owner_nonce
+  ]);
+}
+
+export circuit issue_auth_grant_with_p256(
+  grant_id: Bytes<32>, operation: Bytes<32>, count: Uint<8>, caller0: ContractAddress,
+  caller1: ContractAddress, expires_at: Uint<64>, salt: Bytes<32>, auth: P256Auth
+): [] {
+  const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
+  const challenge = challenge_issue_auth_grant_with_p256(kernel.self(), auth.pk, grant_id, digest, auth_nonce);
+  require_authorised_with_p256(auth, challenge);
+  do_issue_auth_grant(grant_id, expires_at, policy);
 }
 
 export circuit issue_grant_with_p256(

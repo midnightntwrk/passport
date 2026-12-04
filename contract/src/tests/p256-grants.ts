@@ -66,7 +66,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   step('deploy passkey-owned v5 account; fund a real unshielded balance');
   const owner = softwarePasskey(), delegate = softwarePasskey();
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner.device, generateEncKeyPair());
-  assert.equal((await account.ledgerState()).spec_version, 5n);
+  assert.equal((await account.ledgerState()).spec_version, 6n);
   const snapshot = async () => {
     const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
     assert.ok(state);

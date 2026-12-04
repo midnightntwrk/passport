@@ -13,13 +13,16 @@
 
 import { randomBytes } from 'node:crypto';
 import {
+  ChargedState,
+  CompactTypeUnsignedInteger,
+  StateValue,
   createConstructorContext,
   createCircuitContext,
   sampleContractAddress,
   proofDataIntoSerializedPreimage,
 } from '@midnight-ntwrk/compact-runtime';
 
-import { Contract, ledger, type Ledger, type JubjubPoint } from '../wallet/contract.js';
+import { Contract, type Ledger, type JubjubPoint } from '../wallet/contract.js';
 import {
   recoveryKey,
   signRecoverSubmit,
@@ -33,8 +36,11 @@ import {
 } from '../wallet/witnesses.js';
 import { JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder } from '../wallet/signer.js';
 import { hexToBytes } from '../wallet/hex.js';
+import { readAccountLedger } from '../wallet/account-ledger.js';
 
 export interface SimOptions {
+  /** Original schema-5 bundle for historical payment compatibility tests. */
+  schema5Contract?: typeof import('passport-reference-account-schema5').Contract;
   vetoWindowSeconds: bigint;
   initialRecoveryPk: JubjubPoint;
   initialWrap: Uint8Array;
@@ -42,6 +48,7 @@ export interface SimOptions {
   time?: number;
   bootstrapMode?: bigint;
   bootstrapNetwork?: Uint8Array;
+  networkContext?: Uint8Array;
 }
 
 export class AccountSim {
@@ -59,7 +66,8 @@ export class AccountSim {
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
-    this.contract = new (Contract as any)(makeWitnesses());
+    const witnesses = makeWitnesses();
+    this.contract = opts.schema5Contract ? new opts.schema5Contract(witnesses) : new Contract(witnesses);
     this.impure = this.contract.impureCircuits;
     this.device = JubjubDevice.generate();
     this.address = hexToBytes(this.addressHex.replace(/^0x/, ''));
@@ -89,6 +97,7 @@ export class AccountSim {
       opts.vetoWindowSeconds,
       opts.bootstrapMode ?? 0n,
       opts.bootstrapNetwork ?? new Uint8Array(32),
+      ...(opts.schema5Contract ? [] : [opts.networkContext ?? (opts.bootstrapMode === 1n ? opts.bootstrapNetwork : new Uint8Array(32).fill(1))]),
     );
     sim.state = init.currentContractState.data;
     return sim;
@@ -121,7 +130,23 @@ export class AccountSim {
   }
 
   ledger(): Ledger {
-    return ledger(this.state);
+    return readAccountLedger(this.state);
+  }
+
+  /** Set a schema-6 counter directly for boundary tests, preserving the rest of the ledger. */
+  setSchema6Counter(field: 'auth_nonce' | 'device_epoch' | 'grant_generation', value: bigint): void {
+    const [index, width] = { auth_nonce: [9, 8], device_epoch: [7, 4], grant_generation: [15, 4] }[field];
+    const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
+    const cell = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
+    const root = (this.state as ChargedState).state.asArray()!;
+    const array = (items: StateValue[]) => items.reduce((a, item) => a.arrayPush(item), StateValue.newArray());
+    let offset = 0;
+    this.state = new ChargedState(array(root.map(row => {
+      const fields = row.asArray()!;
+      if (index >= offset && index < offset + fields.length) fields[index - offset] = cell;
+      offset += fields.length;
+      return array(fields);
+    })));
   }
 
   callContext(): CallContext {

@@ -149,7 +149,7 @@ p256:   ISSUE(p256)   || A || K || id || scope_digest || u64(U)
 The Jubjub owner preimage is 272 bytes. Both ECDSA owner preimages are 200 bytes. Retain the owner arm's signature
 and envelope checks and apply its normal device state transition exactly once. The k256 fixture includes
 a signed issuance. The Jubjub and P-256 fixtures publish the full preimage and challenge for each arm.
-Jubjub owner signatures and P-256 WebAuthn assertions remain part of #229’s conformance work.
+Both arms issue authentication grants in the [reference lifecycle test](../../../contract/src/tests/auth-grant-lifecycle.ts).
 [Signed k256 issuance](grant-authentication-issuance-vector.json) · [Jubjub and P-256 owner challenges](grant-authentication-hashcheck/owner-hash-vectors.json)
 
 Add `auth_grants: Map<Bytes<32>, AuthGrant>` to the ACC. Each entry holds the following fields.
@@ -390,14 +390,15 @@ owner issue tags, it checks that each substitution changes the published challen
 The runner models the base MIP-0033 §10 ordinary-map predicate on hand-built ledger snapshots,
 assuming a valid sign-in message and signature. It checks the ordinary record’s active flag, epoch,
 generation, and `scope.expires_at`, then compares `grants[id].issued_at` with the signed incarnation.
-The model reads only `grants[id]`. Tests of an unchanged §10 verifier, issuance, revocation,
-and enforcement of same-id exclusivity across both maps are integration tests for
-[#229](https://github.com/midnightntwrk/passport/issues/229).
+The model reads only `grants[id]`. The schema-6 lifecycle test also signs base §10 messages and
+evaluates the ordinary-map rule on state produced by the compiled issuers, revocation, and recovery.
+It exercises cross-map exclusivity through all three owner arms and both ordinary issuer ABIs.
+[Reference lifecycle test](../../../contract/src/tests/auth-grant-lifecycle.ts)
 
 The Compact 0.35.0 pure circuits reproduce nine hashes from typed inputs. These cover policy, scope,
 all three owner challenges, and both use challenges for each of two caller addresses. The runner compares
-the results with the published vectors and the checked-in output. Enforcement by the deployed ACC
-is tracked in [#229](https://github.com/midnightntwrk/passport/issues/229).
+the results with the published vectors and the checked-in output. The reference implementation
+records its contract, wallet, and resolver checks by execution layer. [Reference conformance](../../../contract/GRANT-AUTHENTICATION.md#reproduction)
 [Compact harness](grant-authentication-hashcheck/harness.compact) · [Expected output](grant-authentication-hashcheck/expected.txt)
 
 To reproduce both checks, use Node 22 and make Compact 0.35.0 available through the `compact`
@@ -455,7 +456,8 @@ fixture, and fee balancing disabled. It used a public audience, passed signature
 registry, and verified a fixture-specific challenge. It demonstrates caller composition and atomic nonce
 progression. The [amendment’s hash harness](grant-authentication-hashcheck/harness.compact) checks the
 owner and grantee challenge bytes under Compact 0.35.0, the compiler pinned for the reference account.
-The compiled ACC and node admission checks belong to #229.
+The schema-6 resolver fixture invokes the reference ACC with both grantee arms. Its run instructions
+identify the execution layer and whether proofs were verified. [Schema-6 fixture](../../../contract/GRANT-AUTHENTICATION.md#reproduction)
 
 ## 5. Compatibility and conformance for #229
 
@@ -466,9 +468,8 @@ for Jubjub, k256, and P-256. Every ordinary issuance path, including those v3 an
 points, MUST enforce the cross-map occupancy rule in this amendment’s §2. Ordinary grant IDs,
 spending challenges, owner issue/revoke signing bytes, and stored spend scopes retain their
 encodings. The new layout requires
-updated verifiers behind the existing owner ABIs. Assign the combined deployment's schema identifier
-against the then-current layout in #229 and advertise the installed feature and profiles after those
-verifiers are deployed. Existing deployments and saved grants require no reinterpretation or
+updated verifiers behind the existing owner ABIs. The reference account assigns schema 6 to this
+layout and verifies the installed feature and profiles before advertising them. Existing deployments and saved grants require no reinterpretation or
 implicit migration.
 
 Apply these changes to the base MIP's combined conformance profile.

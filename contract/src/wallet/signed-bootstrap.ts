@@ -1,5 +1,7 @@
 // Reference signed-bootstrap client. Hashes use the generated Compact types;
 // private signing material never enters the activation argument tuple.
+import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+import type { PublicDataProvider } from '@midnight-ntwrk/midnight-js-types';
 import { jubjub } from '@noble/curves/misc.js';
 import { pureCircuits, type JubjubPoint } from './contract.js';
 import {
@@ -47,6 +49,27 @@ export interface BootstrapNetworkConfig {
   anchorHash: Uint8Array;
 }
 
+/** JSON-safe public preimage of the deployment's sealed network context. */
+export interface StoredBootstrapNetwork {
+  caip2Id: string;
+  genesisHash: string;
+  anchorHeight: string;
+  anchorHash: string;
+}
+
+export function storeBootstrapNetwork(config: BootstrapNetworkConfig): StoredBootstrapNetwork {
+  return { caip2Id: config.caip2Id, genesisHash: bytesToHex(config.genesisHash),
+    anchorHeight: config.anchorHeight.toString(), anchorHash: bytesToHex(config.anchorHash) };
+}
+
+export function readStoredBootstrapNetwork(stored: StoredBootstrapNetwork): BootstrapNetworkConfig {
+  if (!/^(0|[1-9][0-9]{0,19})$/.test(stored.anchorHeight)) throw new Error('invalid deployment anchor height');
+  const config = { caip2Id: stored.caip2Id, genesisHash: hexToBytes(stored.genesisHash),
+    anchorHeight: BigInt(stored.anchorHeight), anchorHash: hexToBytes(stored.anchorHash) };
+  deriveBootstrapNetwork(config);
+  return config;
+}
+
 /** Bounded reference RP policy: require the exact origin hostname instead of
  * parent-domain RP IDs, which need public-suffix-list validation. The generic
  * WebAuthn adapter remains available for separately validated legacy policies.
@@ -58,6 +81,29 @@ export function signedBootstrapPolicy(rpId: string, origin: string): WebAuthnPol
   if (typeof isSecureContext === 'boolean' && !isSecureContext) throw new Error('signed bootstrap requires a secure browser context');
   if (typeof location !== 'undefined' && location.origin !== origin) throw new Error('signed bootstrap registration origin mismatch');
   return policy;
+}
+
+/** Derive the sealed context from the selected chain. An explicit checkpoint is
+ * verified against the same provider that will receive the deployment. */
+export async function verifiedFixedAccountNetwork(provider: Pick<PublicDataProvider, 'queryBlock'>, expected?: BootstrapNetworkConfig) {
+  expected = structuredClone(expected);
+  const anchorHeight = expected?.anchorHeight ?? 0n;
+  if (anchorHeight < 0n || anchorHeight > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('unsupported indexed anchor height');
+  const read = async (height: number) => {
+    const block = await provider.queryBlock({ type: 'blockHeight', blockHeight: height });
+    if (block?.height !== height || !/^(?:0x)?[a-fA-F0-9]{64}$/.test(block.hash))
+      throw new Error(`cannot resolve block ${height} for the sealed account network`);
+    return hexToBytes(block.hash.replace(/^0x/, ''));
+  };
+  const genesisHash = await read(0);
+  const observed = { caip2Id: `midnight:${getNetworkId()}`, genesisHash, anchorHeight,
+    anchorHash: anchorHeight === 0n ? genesisHash : await read(Number(anchorHeight)) };
+  const domain = expected ? assertBootstrapNetwork(expected, observed) : deriveBootstrapNetwork(observed);
+  return { configuration: observed, domain };
+}
+
+export async function fixedAccountNetwork(provider: Pick<PublicDataProvider, 'queryBlock'>, expected?: BootstrapNetworkConfig) {
+  return (await verifiedFixedAccountNetwork(provider, expected)).domain;
 }
 
 export function deriveBootstrapNetwork(config: BootstrapNetworkConfig): Uint8Array {
