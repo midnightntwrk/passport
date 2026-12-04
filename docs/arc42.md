@@ -300,18 +300,20 @@ recovery or the outcome of an uncertain journal operation.
 ### 6.3 Device Addition and Removal
 
 A live device enrols a derived entry, including across arms. Removal cannot target the
-authorising device’s post-roll entry, so that device remains usable. It does not guarantee
-that the removed key has no other entry: **erratum 8 remains open**.
+authorising device's post-roll entry, so that device remains usable. It does not guarantee
+that the removed device's key has no other entry. **Erratum 8 remains open.**
 
 Removal also does **not** revoke grants issued by that device. The grant draft
 §7.3 requires the owner's client to call `revoke_all_grants` in the same
 transaction or immediately after removal for suspected compromise. This is a
 client obligation, not a contract cascade or proof that entry retirement is complete.
 
-On schema 6, spending and authentication grants held by the removed device’s key
+On schema 6, spending and authentication grants held by the removed device's key
 also survive removal. The proposed MIP-0033 profile blocks on-chain spending and
-authentication with those grants. Grants to independent keys survive routine
-removal, including grants issued by the removed device. [Selective device removal](mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
+authentication with those grants. Independent grantees retain their authorisation,
+including grants issued by the removed device. If a removal changes a private
+history commitment, use of an independent grant requires a witness for the
+current commitment. [Selective device removal](mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
 
 ### 6.4 Scoped Grant
 

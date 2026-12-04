@@ -2,7 +2,8 @@
 
 **Local amendment.** Passport implemented the original grant-authentication profile in schema 6.
 The [selective device removal](#selective-device-removal) follow-up extends MIP-0033 §7.3 to cover
-on-chain authentication and spending grants held by a removed key. It is proposed for review in [Passport #234](https://github.com/midnightntwrk/passport/issues/234).
+on-chain authentication and spending grants held by the removed device's key. Upstream review
+preparation is tracked in [Passport #230](https://github.com/midnightntwrk/passport/issues/230).
 [Original amendment](https://github.com/midnightntwrk/passport/pull/231) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
 
 A contract can ask a Passport account custody contract (ACC) to authenticate the holder of a live
@@ -20,8 +21,7 @@ and the
 [merged schema-5 reference account at `579ac9c4`](https://github.com/midnightntwrk/passport/tree/579ac9c4b91f77772d5fdd67e3de4e67e2e615b6/contract).
 The capitalised requirements below describe the proposal.
 [#229](https://github.com/midnightntwrk/passport/issues/229) records implementation and conformance
-evidence for schema 6. [#230](https://github.com/midnightntwrk/passport/issues/230) tracks preparation for upstream
-review.
+evidence for schema 6.
 
 ## 1. What a successful call establishes
 
@@ -133,7 +133,7 @@ scope_digest = H(SCOPE || A || N || policy || u64(expires_at))      // 133 input
 Add `issue_auth_grant_with_<device_arm>(id, O, count, C0, C1, expires_at, S, …device_auth)`. The
 argument types follow the byte widths above. The grantee and authoriser MUST first derive id from the
 intended key under MIP-0033 §4.3 and verify the key under MIP-0033 §3.3. For a Jubjub key, apply the subgroup check in
-the first verification step of this amendment’s §3. The authoriser MUST refuse a grantee key it knows
+the first verification step of this amendment's §3. The authoriser MUST refuse a grantee key it knows
 to be enrolled as a device of the same account (MIP-0033 §3.2, GR-2). The issuer accepts the opaque id. Issuance alone
 establishes neither the scheme nor possession of a valid key. The use circuit enforces both.
 
@@ -160,7 +160,7 @@ Add `auth_grants: Map<Bytes<32>, AuthGrant>` to the ACC. Each entry holds the fo
 | Field | Type | Value at issue |
 |---|---|---|
 | `epoch`, `gen` | `Uint<32>` each | The current `device_epoch` and `grant_generation`, respectively |
-| `issued_at` | `Uint<64>` | The owner’s `auth_nonce` after the device seam advances it |
+| `issued_at` | `Uint<64>` | The owner's `auth_nonce` after the device seam advances it |
 | `nonce` | `Uint<64>` | Zero |
 | `active` | `Boolean` | True |
 | `expires_at` | `Uint<64>` | The approved expiry |
@@ -184,7 +184,7 @@ requires fresh owner consent and a fresh scope salt.
 For the lifetime of account A, an issuer MUST NOT reuse an `issued_at` previously assigned to the
 same grant id in either map. Each issuance takes the owner's post-increment `auth_nonce`. This
 account-wide counter MUST NOT decrease, reset, or wrap. This rule applies across recovery, changes
-to epoch or generation, and clearing either map. Reissue starts the new record’s grant nonce at zero.
+to epoch or generation, and clearing either map. Reissue starts the new record's grant nonce at zero.
 The signed `issued_at` distinguishes the new record from earlier issuances even at grant nonce zero.
 Implementations MUST reject counter exhaustion before any wrap could reactivate an old credential or signature.
 
@@ -195,7 +195,7 @@ map has an occupying entry, the existing MIP-0033 §7.1 ordinary revocation rule
 map. An authentication grant that no longer occupies its id requires no revocation before reissue. Revocation uses one
 device transition. Revoke-all advances the shared generation once, and recovery finalisation advances
 the shared epoch. Clients and circuits MUST use the current epoch and generation when evaluating grant liveness,
-regardless of whether either map is cleared. The owner’s local roster records the grant kind together with the id, incarnation, and
+regardless of whether either map is cleared. The owner's local roster records the grant kind together with the id, incarnation, and
 approved scope so that clients can find the authoritative record.
 
 ### Request, consent, and discovery
@@ -219,7 +219,7 @@ grantee checks attenuation, recomputes id and policy, and confirms the correspon
 authentication record before use. Pending responses require chain confirmation.
 
 For MIP-0033 §9.4 step 8, each authentication element uses the owner challenge for
-`issue_auth_grant_with_<device_arm>` under the deployed device profile. This amendment’s §2 gives
+`issue_auth_grant_with_<device_arm>` under the deployed device profile. This amendment's §2 gives
 the schema-6 encoding. For
 MIP-0033 §9.7, the returned operation MUST equal the requested operation, the approved audience MUST be a
 nonempty subset of the requested audience, and approved expiry MUST be at most the requested expiry when
@@ -285,7 +285,7 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
    `g.expires_at`, require `kernel.blockTimeLessThan(g.expires_at)`. Zero skips the time query.
    For the selective-removal profile, enforce the [key's removal cutoff](#selective-device-removal).
    Assert that the supplied operation differs from 32 zero bytes. Recompute the policy commitment
-   from A, that operation, the salt, and the canonical audience encoding in this amendment’s §2.
+   from A, that operation, the salt, and the canonical audience encoding in this amendment's §2.
    Require it to equal `g.policy`. The immediate caller C MUST equal C0, or C1 when `count = 2`.
 3. Construct and verify the challenge below. An implementation MUST reject malformed coordinates,
    points, signatures, and out-of-range scalars in its proof relation. On success increment only
@@ -301,7 +301,7 @@ and signature. Private inputs for Jubjub include R, s, and grind_nonce. For k256
    reveals the immediate caller and O. The ACC MUST keep the grantee key, origin, slot, salt,
    other caller, raw application arguments, and signature out of its public call and write-back. Knowing a candidate public key and likely
    origin lets an observer enumerate the 256 slots and compare candidate ids. Low-entropy application
-   arguments may also be recoverable by guessing D. The consumer’s own registration and action
+   arguments may also be recoverable by guessing D. The consumer's own registration and action
    disclosures may reveal more.
 
 ### Jubjub point check
@@ -375,7 +375,7 @@ The k1 use vector starts from an independent synthetic account history in which 
 the k1 key. Its low-S and high-S signatures cover the same challenge. The private scalars and salts
 in these examples are test values.
 
-Each entry in `jubjub_refusals` and `k1_refusals` replaces one input in that profile’s positive
+Each entry in `jubjub_refusals` and `k1_refusals` replaces one input in that profile's positive
 vector. Decode `replacement_le` as an eight-byte `grind_nonce`, a 32-byte scalar, or affine
 `x || y` according to `field`. For a k1 key also apply the `identity` flag. The runner checks
 where verification fails. Changing the Jubjub grind nonce to 1 exercises the range check on
@@ -394,7 +394,7 @@ challenge and checks that canonical verification rejects the signature. For the 
 owner issue tags, it checks that each substitution changes the published challenge bytes.
 
 The runner models the base MIP-0033 §10 ordinary-map predicate on hand-built ledger snapshots,
-assuming a valid sign-in message and signature. It checks the ordinary record’s active flag, epoch,
+assuming a valid sign-in message and signature. It checks the ordinary record's active flag, epoch,
 generation, and `scope.expires_at`, then compares `grants[id].issued_at` with the signed incarnation.
 The model reads only `grants[id]`. The schema-6 lifecycle test also signs base §10 messages and
 evaluates the ordinary-map rule on state produced by the compiled issuers, revocation, and recovery.
@@ -423,7 +423,7 @@ A registry verifies registration authority and stores the owner ACC address for 
 network. For a resolver update it reads that ACC from the name record. The submitter supplies a
 grant ID and an arm that the registry supports. The registry constructs O and D from its own
 circuits and requires the account call and resolver write in one atomic execution. Here `pad32`
-right-pads the fixture’s application strings with zero bytes to 32 bytes.
+right-pads the fixture's application strings with zero bytes to 32 bytes.
 
 ```text
 owner = registered_owner[registered_name_32]
@@ -460,7 +460,7 @@ action-defining fields in O and D as appropriate.
 The experiment applied resolver updates on an in-memory ledger using Compact 0.36.1, a one-slot Jubjub
 fixture, and fee balancing disabled. It used a public audience, passed signature fields through the
 registry, and verified a fixture-specific challenge. It demonstrates caller composition and atomic nonce
-progression. The [amendment’s hash harness](grant-authentication-hashcheck/harness.compact) checks the
+progression. The [amendment's hash harness](grant-authentication-hashcheck/harness.compact) checks the
 owner and grantee challenge bytes under Compact 0.35.0, the compiler pinned for the reference account.
 The schema-6 resolver fixture invokes the reference ACC with both grantee arms. Its run instructions
 identify the execution layer and whether proofs were verified. [Schema-6 fixture](../../../contract/GRANT-AUTHENTICATION.md#reproduction)
@@ -473,7 +473,7 @@ Deploy the separate authentication map, sealed context, and coordinated issuance
 verifiers together on a fresh reference account based on the merged schema-5 layout above.
 Schema 5 includes `op_withdraw_unshielded_to_contract` in the grant scope and v3 grant issuers
 for Jubjub, k256, and P-256. Every ordinary issuance path, including those v3 and legacy entry
-points, MUST enforce the cross-map occupancy rule in this amendment’s §2. Ordinary grant IDs,
+points, MUST enforce the cross-map occupancy rule in this amendment's §2. Ordinary grant IDs,
 spending challenges, owner issue/revoke signing bytes, and stored spend scopes retain their
 encodings. The new layout requires
 updated verifiers behind the existing owner ABIs. The reference account assigns schema 6 to this
@@ -482,14 +482,14 @@ implicit migration.
 
 Apply these changes to the base MIP's combined conformance profile.
 
-- **MIP-0033 §12 AUTH-1 and §13 GR-1/2.** Admit the two authentication entry points in this amendment’s §3. Each verifies the key
+- **MIP-0033 §12 AUTH-1 and §13 GR-1/2.** Admit the two authentication entry points in this amendment's §3. Each verifies the key
   against its live record and policy in `auth_grants`. Only the device seam may issue that record. No application can turn an authentication result into a grant withdrawal.
 - **GR-3/4/7/13/16.** Authentication uses the existing id, issuance, and per-grant nonce. Its signed
   fields and committed policy replace the asset arguments for this operation. Grant use increments the
   nonce and round. The issuer binds the approved operation, audience, deployment, and expiry through the
   authentication issue digest.
 - **GR-15/19.** The legacy caller commitment continues to govern spending. Authentication always checks
-  the actual immediate caller against the opened audience in its dedicated record. The exercised caller, O, and D have the disclosure boundary in this amendment’s §3.
+  the actual immediate caller against the opened audience in its dedicated record. The exercised caller, O, and D have the disclosure boundary in this amendment's §3.
 
 | Case | Required observation |
 |---|---|
@@ -505,13 +505,13 @@ Apply these changes to the base MIP's combined conformance profile.
 
 ## Selective device removal
 
-The following requirements extend the schema-6 profile. Once removal commits, that key MUST
-lose the ability to authenticate actions **and to spend funds** through any earlier grant on
-that ACC. The cutoff applies to the **grantee**. A grant to a different key remains usable under
-its existing scope even if the removed device authorised its issuance. For suspected compromise,
-the owner's client MUST still call `revoke_all_grants` in the same transaction or immediately
-after removal. Advancing the shared generation invalidates independent grantees' grants in both
-maps. [Base MIP-0033 §7.3](mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
+These requirements extend the schema-6 profile. Once removal commits, the ACC MUST refuse attempts
+by the removed device's key to authenticate actions or spend funds through any earlier grant.
+A grant held by another key retains its scope and issuance even if the removed device authorised
+it. To use that grant again, the grantee or its prover needs a witness for the ACC's updated
+removal history. For suspected compromise, the owner's client MUST still call
+`revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal. Advancing the shared
+generation invalidates independent grantees' grants in both maps. [Base MIP-0033 §7.3](mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
 
 Define the private credential identity K as (ACC address, underlying curve, canonical public key).
 Removal derives K from the authenticated target device record. Each grant-use verifier derives K
@@ -524,8 +524,8 @@ Jubjub and k256. Each arm retains its existing key, signature, envelope, and ori
 
 | Transition | Required effect |
 |---|---|
-| Remove K | Every installed removal path MUST prove K belongs to the exact device the owner authorised for removal and retire all its owner-device entries under the complete-removal rule. In the same atomic transition, set `last_removed_at[K]` to the **post-increment** lifetime owner `auth_nonce` of that removal. Only K's cutoff changes. A failed removal commits neither change. |
-| Authenticate or spend | For the record selected by the call, the ACC MUST prove either authenticated absence of a cutoff for K, or `g.issued_at > last_removed_at[K]`. Use the state at this call, including earlier transitions in the same atomic segment. Apply this check to `auth_grants[id]` in this amendment’s §3 step 2 and to `grants[id]` in the base MIP-0033 §6.2 liveness check. A refused use MUST leave the grant nonce, account round, balances, spent commitments, and consuming contract state unchanged and produce no transfer. |
+| Remove K | Every installed removal path MUST prove K belongs to the exact device the owner authorised for removal and retire all its owner-device entries under the complete-removal rule. In the same atomic transition, set `last_removed_at[K]` to the **post-increment** lifetime owner `auth_nonce` of that removal and commit the updated history. Only K's cutoff changes. A failed removal commits neither change. |
+| Authenticate or spend | For the record selected by the call, the ACC MUST prove either authenticated absence of a cutoff for K, or `g.issued_at > last_removed_at[K]`. Use the state at this call, including earlier transitions in the same atomic segment. Apply this check to `auth_grants[id]` in this amendment's §3 step 2 and to `grants[id]` in the base MIP-0033 §6.2 liveness check. A refused use MUST leave the grant nonce, account round, balances, spent commitments, and consuming contract state unchanged and produce no transfer. |
 | Re-enrol or delegate again | Re-enrolment MUST preserve the cutoff. A fresh signature cannot revive a pre-removal grant. After removal, the owner may explicitly issue a fresh grant with a later `issued_at`, subject to GR-2. A blocked record that still occupies its id under §2 requires explicit slot revocation before reissue at that id. The opaque-id issuers can apply the existing occupancy rule. |
 
 Every installed withdrawal entry point MUST enforce the cutoff, including legacy entry points,
@@ -533,7 +533,7 @@ shielded and unshielded funds, and payments to users and contracts. A wallet pre
 by a recipient cannot enforce the spending rule for a direct call. [Base grant seam](mip-xxxx-scoped-grants.md#62-seam-chip-ordered-steps)
 
 The cutoff is a logical value. For each proved removal the verifier MUST authenticate an exact update of the
-current history, preserving every other key’s cutoff. At use it MUST authenticate the lookup,
+current history, preserving every other key's cutoff. At use it MUST authenticate the lookup,
 including absence, against the current history. A wallet roster, list of known grant ids, or caller-supplied removal value is
 insufficient. Removing the same key again advances its cutoff. Implementations MUST retain the
 effect of each removal across re-enrolment, recovery, and migration. They MAY discard cutoff history
@@ -541,16 +541,39 @@ once every grant it could block is permanently invalid, for example after a chec
 that invalidates all those records. An application continues to store the network and owner ACC
 address as its resource identity.
 
-### Private removal history
+### Private removal history and grantee inputs
 
-A private authenticated dictionary is one possible representation. Its public commitment MUST hide
-the target key and stable per-key lookup path. Removal and use MUST keep the key, the lookup path,
-and any cross-grant key identifier out of the public transcript. A concrete profile MUST specify
-how an unaffected grantee or its prover obtains and refreshes an authenticated witness after
-another device is removed, without receiving the private roster. Stale or unavailable evidence
-cannot authorise use. A commitment alone provides no witness availability guarantee. The private
-registry prototype addresses owner-device membership. Its private roster and ordinary membership
-proof do not establish a removed key's history for a grantee.
+This profile keeps removal history private. The ACC publishes an account-specific commitment to
+that history. The commitment, public calls, and write-backs MUST hide the removed key, its lookup
+path, and any stable identifier that links different grants to the same key.
+
+**Grantee private inputs (base MIP-0033 §6.5).** For every authentication or ordinary spend,
+including an unshielded withdrawal, the grantee or its prover MUST supply one of the following
+openings for the grantee's canonical identity K in the proving witness.
+
+- If K has no recorded removal, supply a proof of absence.
+- If K has a recorded removal, supply its latest `Uint<64>` cutoff and a membership proof
+  authenticating that value.
+
+The circuit derives K from the verified grantee key and binds the opening to the history
+commitment read from the ACC at this call. The opening supplements the private inputs for the
+chosen operation. [Base MIP-0033 §6.5](mip-xxxx-scoped-grants.md#65-grantee-private-state-and-coin-selection)
+
+**After a removal.** Each change to the commitment on ACC A makes openings and in-flight proofs
+bound to the old commitment unusable against the new state. This affects every grantee on A,
+including an independent dApp delegate whose grant record and nonce are unchanged. Its next use
+must wait until it can obtain or derive an opening for the current commitment and build a new
+proof. An existing signature can be reused if all its signed inputs still match and the grant
+is otherwise eligible. An unrelated ACC B has its own commitment. A removal on A does not
+invalidate an opening against B's current history.
+
+**Witness delivery.** This amendment specifies how the ACC checks an opening. How independent
+grantees obtain one remains open. A concrete profile MUST specify how grantees or their provers
+obtain the first opening, discover history updates, and refresh their openings without receiving
+the private device roster. It MUST identify whose availability they depend on and how they can
+resume after delayed or withheld delivery. Until such a profile exists, end-to-end conformance
+for independent grantees after removal is blocked. A missing opening prevents proving even when the grant is still authorised. The private-registry prototype addresses owner-device
+membership and leaves grantee witness delivery unresolved.
 [Complete device removal #192](https://github.com/midnightntwrk/passport/issues/192) ·
 [Registry and witness availability](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L337-L364)
 
@@ -559,8 +582,8 @@ proof do not establish a removed key's history for a grantee.
 The cutoff takes effect in the ACC. A base §10 relying party can still verify a **new** off-chain
 sign-in while the ordinary record appears live by its public fields. To end that authority when
 removing a device, the owner's client MUST explicitly revoke its affected ordinary grant IDs, or
-call `revoke_all_grants` if it cannot establish the complete set. Until that revocation settles,
-the client MUST surface the remaining sign-in authority. Existing sessions follow the relying
+call `revoke_all_grants_with_<device_arm>` if it cannot establish the complete set. Until that revocation
+settles, the client MUST surface the remaining sign-in authority. Existing sessions follow the relying
 party's session policy. [Base MIP-0033 §10](mip-xxxx-scoped-grants.md#10-sign-in)
 
 A delegated viewing secret can still decrypt data encrypted to its key. When removing a grantee
@@ -587,8 +610,9 @@ supported, MUST preserve proven complete removal history or atomically invalidat
 grants before enabling the profile. Initialising empty history while retaining usable legacy
 grants would admit grants to previously removed keys.
 
-The cutoff adds a state check at use. Grant ids, authentication policies, spend scopes, and
-grantee signing bytes retain their existing encodings. Owner
+The revised verifiers require the private history opening on every grant use. A wallet supporting
+independent delegates needs the delivery and refresh profile described above. Grant ids,
+authentication policies, spend scopes, and grantee signing bytes retain their existing encodings. Owner
 issuance, revocation, and removal MUST use the deployed device-authorisation profile. An ACC
 adopting the private registry in #198 MUST use its versioned owner challenges, binding the grant
 operation arguments, current registry commitment, epoch, owner nonce, and acting credential policy.

@@ -20,7 +20,7 @@ historical copies; it does not maintain a second lifecycle register.
 | [Signature schemes](mips/mip-xxxx-signature-schemes.md) | Canonical pointer; upstream MIP-0030 supersedes the former general registry draft. |
 | [Prover-key regeneration](mips/mip-xxxx-prover-key-regeneration.md) | Canonical pointer; upstream MIP-0020 under MPS-0039. |
 | [Scoped grants](mips/mip-xxxx-scoped-grants.md) | Local draft; spend scope, lifecycle, connection ceremony and CAIP-25/OWS mapping. |
-| [Grant key authentication amendment](mips/mip-0033-grant-key-authentication-amendment.md) | Schema 6 implements caller-scoped grant authentication. The local amendment also specifies how device removal affects grants to that key. [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233) · [Device-removal amendment](https://github.com/midnightntwrk/passport/issues/234) · [Upstream preparation](https://github.com/midnightntwrk/passport/issues/230) |
+| [Grant key authentication amendment](mips/mip-0033-grant-key-authentication-amendment.md) | Schema 6 implements caller-scoped grant authentication. The proposed extension covers on-chain use of grants held by the removed device's key. [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233) · [Upstream review #230](https://github.com/midnightntwrk/passport/issues/230) |
 
 The broader [circuit-artefact reproducibility draft (PR #172)](https://github.com/midnightntwrk/passport/pull/172)
 is reviewed separately and is not included here. It extends beyond published
