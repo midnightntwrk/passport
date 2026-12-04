@@ -125,10 +125,10 @@ mapping; these are not undrafted scopes. Transport/discovery integration,
 interoperability and acceptance remain work. Passport review completed in
 #195; this review did not re-audit unmerged upstream submissions.
 
-The [local key authentication amendment](../mps-mip/mips/mip-0033-grant-key-authentication-amendment.md) proposes a caller-scoped, non-payment operation under MIP-0033. [Passport #227](https://github.com/midnightntwrk/passport/issues/227)
-tracks [local review (#228)](https://github.com/midnightntwrk/passport/issues/228),
-[reference implementation (#229)](https://github.com/midnightntwrk/passport/issues/229), and
-[upstream preparation (#230)](https://github.com/midnightntwrk/passport/issues/230).
+The local MIP-0033 amendment defines caller-scoped authentication for non-payment operations.
+Passport completed the local review and merged the schema-6 reference implementation.
+The device-removal amendment specifies when grants to a removed key become unusable.
+Upstream preparation depends on its review. [Local amendment](../mps-mip/mips/mip-0033-grant-key-authentication-amendment.md) · [Parent #227](https://github.com/midnightntwrk/passport/issues/227) · [Local review #228](https://github.com/midnightntwrk/passport/issues/228) · [Implementation #229](https://github.com/midnightntwrk/passport/issues/229) · [Device removal #234](https://github.com/midnightntwrk/passport/issues/234) · [Upstream preparation #230](https://github.com/midnightntwrk/passport/issues/230)
 
 [E1](../../contract/GRANTS-E1.md), [E2/E4](../../contract/GRANTS-E2.md),
 [E3](../../contract/GRANTS-E3.md), and the

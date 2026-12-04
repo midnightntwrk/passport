@@ -6,11 +6,17 @@ A schema-6 Passport account (ACC) can authorise a grantee key to perform one ope
 
 Store **the network and owner ACC address** when the application verifies ownership of a resource. For each later action, read that owner from the resource and accept the grant ID and supported signing arm from the submitter. The account derives the ID from the proof's grantee key, origin, and slot, and checks its authority for this caller and operation.
 
-- **Owner replaces a device.** The ACC and its existing delegations continue to identify the same account. The owner can revoke grants separately.
+- **Owner replaces a device.** Keep the resource registered to the same ACC. On schema 6, retiring the removed key’s grants requires separate revocation.
 - **Grantee rotates its key.** The owner approves a new grant for the replacement key and retires the old grant. The next request presents the replacement ID. The name record keeps its owner address.
 - **Recovery finalises.** The ACC advances its device epoch, invalidating earlier grants. The owner issues a fresh grant and the grantee signs against the new issuance. An ID derived from the same inputs can recur. The account binds every use to the new `issued_at`.
 
 An application that intentionally pins one individual delegate also needs an owner-authorised way to replace that pin. The resolver fixture can opt into this policy with `set_delegate_binding`. For each change, the owner approves a separate grant whose operation commits to the name, current binding revision, and exact replacement arm and grant ID. The resolver verifies that grant through the stored owner ACC and advances its binding revision. A subsequent resolver update must present the new arm and ID. A registry operation covering all names of one ACC authorises its delegate for every such name in that registry. A single-name delegation needs a distinct operation or a separate authenticated per-name restriction. [Resolver fixture](contracts/probe-grant-authentication.compact)
+
+### Removing a device
+
+On schema 6, removing a device leaves existing authentication grants to its key usable. Revoke each affected grant separately, or use account-wide revocation to cover unknown grant IDs. If compromise is suspected, the owner's client must revoke all grants in the same transaction or immediately after removal, since the device could have issued grants to other keys. Account-wide revocation also invalidates grants to independent grantees. Recovery invalidates grants from earlier epochs. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal)
+
+The local amendment requires the ACC to invalidate existing authentication grants to the removed key as part of device removal. Grants to independent keys survive routine removal. Schema-6 capability discovery identifies the grant-authentication verifiers shipped in #233. Wallets must treat those deployments as lacking this removal guarantee. [Selective device removal](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
 
 ## Deploy and discover support
 
@@ -56,8 +62,6 @@ const receipt = await account.issueAuthenticationGrant(device, {
 Here `configuration` supplies the pinned network and an `observeNetwork` function that independently reads the chain. For finite expiry, supply the trusted head-time reader and admission and proving budgets used by grant preflight. The consent callback displays the verified client, chain, ACC, grantee public key and arm, operation bytes, caller addresses, and expiry. It returns the owner's approved bounds or `false`. The owner can drop a caller or shorten the expiry. Each issuance draws a fresh scope salt. Save the returned `grant_id`, `scope_salt`, and approved `scope` as the receipt. [Timing options](README.md#grant-preflight-and-explicit-expiry)
 
 Generate a separate grantee key for each account and origin. Under GR-2 the wallet refuses the signing device and keys in its roster for the current epoch. Before consent and again before signing, it checks the ACC's rolling device commitments across both k256 device envelopes or the Jubjub arm. For a key absent from its roster, the wallet checks device counters from zero through the smaller of 4,095 and the account's `auth_nonce`. If no commitment matches, issuance can proceed at any account age. This check is best-effort. A fresh wallet can miss a device whose own counter has reached 4,096, or an externally enrolled device whose starting counter lies outside the searched range. [MIP-0033 §3.2](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#32-grantee-forms) · [Device enrolment and revocation #192](https://github.com/midnightntwrk/passport/issues/192)
-
-Device removal leaves existing grants active. Revoke any authentication grants to the removed key separately. If compromise is suspected, the owner's client must revoke all grants in the same transaction or immediately after removal, since the device could have issued grants to other keys. Recovery invalidates grants from earlier epochs. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal) · [Amendment follow-up #234](https://github.com/midnightntwrk/passport/issues/234)
 
 For CAIP-25, call `authenticationGrantProperties(chain, elements)` to carry the request under
 `scopedProperties[chain]["midnight:account:grants"]`. The helper preserves ordinary sibling slots.
