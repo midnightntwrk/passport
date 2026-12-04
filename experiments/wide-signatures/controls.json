@@ -1,0 +1,14 @@
+{
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0",
+  "verify_k1": {
+    "k": 16,
+    "rows": 45808,
+    "ir_sha256": "a6b50ae2deeb34742b907cf205c3e3f08008e491ff614e7bd9f97c16d0bedbad"
+  },
+  "verify_p256": {
+    "k": 17,
+    "rows": 64462,
+    "ir_sha256": "09a5d54614db8f7db71b36d8a3ec89635ab127639342a0fa3d6f6e7ec78bbb19"
+  }
+}

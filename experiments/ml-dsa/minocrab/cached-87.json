@@ -1,0 +1,49 @@
+{
+  "algorithm": "ML-DSA-87",
+  "signer": "CryptoKit.SecureEnclave",
+  "profile": "certified enrollment cache",
+  "message_bytes": 32,
+  "context": "",
+  "public_key_sha256": [
+    "7641a33d336b4fdd7c0a083580c4e6736cbb61cc8a85a5d5f86f7a5e95ae9f96",
+    "4dc368ee7a5486d0b4565ef4124b611da880145f1d115cfc68b65b0986ac2841"
+  ],
+  "opening_source": "private witness",
+  "k": 22,
+  "rows": 2575673,
+  "instructions": 2319971,
+  "private_hint_fields": 76657,
+  "ir_sha256": "1eec0e62c5a10c58c992c3f206720887dd51caa517f2b957fb9a0ab7798b8ea5",
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "uncertified cache / incorrect certification opening (contract)": "rejected",
+    "certification (valid)": "accepted",
+    "unregistered credential (contract)": "rejected by ledger credential check",
+    "valid": "accepted",
+    "second valid signature": "accepted",
+    "wrong message": "Error: Equality constraint failed: Native(10) != Native(e2)",
+    "changed signature response": "Error: Equality constraint failed: Native(e1) != Native(e2)",
+    "malformed hint count": "Error: Bit bound failed: cf is not 7-bit",
+    "certification (second registered key)": "accepted",
+    "second key opening against first durable credential": "rejected by certification IR",
+    "second registered key": "accepted",
+    "wrong signing key": "Error: Equality constraint failed: Native(be) != Native(af)",
+    "substituted enrollment opening": "Error: Equality constraint failed: Native(7e073c585ba094deda2458d64c8e56cbeda5ce09a395d2807398ba3d2e35753b) != Native(5a8a660db77426665b067dc35b1653439c5bdc3ee173093f681bb7b4121b8e60)"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0",
+  "certification": {
+    "k": 21,
+    "rows": 1650933,
+    "ir_sha256": "363953817f4661db31739d7847058682da0661bc323cb8cc76e5caa27d793859"
+  },
+  "minocrab_revision": "258ec945b6c38e94d6152971dab3da1ba8435adf",
+  "instructions_after_each_pass": {
+    "dedup_range_constraints": 2319971,
+    "drop_true_asserts": 2320554,
+    "fold_immediate_copies": 2320554,
+    "input": 2320554,
+    "simplify": 2319971
+  }
+}

@@ -1,0 +1,16 @@
+pragma language_version >= 0.27.0;
+import CompactStandardLibrary;
+
+export ledger accepted: Bytes<32>;
+
+export circuit verify_k1(digest: Bytes<32>, sig: Secp256k1EcdsaSignature, pk: Secp256k1Point): [] {
+  assert(secp256k1EcdsaVerify(digest, sig, pk), "invalid secp256k1 signature");
+  accepted = disclose(digest);
+}
+
+export circuit verify_p256(digest: Bytes<32>, sig: Secp256r1EcdsaSignature, pk: Secp256r1Point): [] {
+  assert(sig.r != default<Secp256r1Scalar>, "zero ECDSA r");
+  assert(sig.s != default<Secp256r1Scalar>, "zero ECDSA s");
+  assert(secp256r1EcdsaVerify(digest, sig, pk), "invalid P-256 signature");
+  accepted = disclose(digest);
+}
