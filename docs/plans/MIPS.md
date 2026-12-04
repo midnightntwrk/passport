@@ -103,8 +103,9 @@ pins the original MIP-0013 design baseline and companion specifications at upstr
 [`eb626647`](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/eb626647515e1b66916869052fc8e5d23744004c).
 Passport merged the design on 2026/11/24 in [#215](https://github.com/midnightntwrk/passport/pull/215)
 and the reference implementation on 2026/11/29 in [#216](https://github.com/midnightntwrk/passport/pull/216).
-The canonical MIP-0013 bootstrap remains fixed-key. The local merge does
-not upgrade existing deployments.
+At the 4 December review, canonical MIP-0013 covers fixed-key bootstrap and
+the temporary Jubjub key used to install the first passkey. Existing deployments
+use their installed verifier keys. [MIP-0013](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0013-account-authorisation.md)
 The [flow](../protocol-flows/02-temporary-jubjub-bootstrap.md)
 uses the deployed address to register the first passkey. The evidence map
 records the software-authenticator node run, circuit measurements, and coverage
@@ -154,12 +155,25 @@ of today's 52-circuit account.
 
 ### Proving cost of non-native signature verification
 
-The [non-native signature cost MPS draft (PR #219)](https://github.com/midnightntwrk/passport/pull/219)
-is a local draft, not submitted upstream. It frames the proving cost of
-in-circuit `k1` and `r1` verification as a problem, using the
-[account benchmark](../../experiments/acc-profile/README.md) as evidence. It
-does not propose a solution, and its unnumbered Proposed header does not
-establish upstream submission.
+Upstream merged the non-native signature cost problem statement as **MPS-0052,
+Proposed**, on 1 December 2026. The local unnumbered file preserves the Passport
+working text. [Canonical MPS-0052](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mps/mps-0052-non-native-signature-cost.md) · [Upstream #456](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/456) · [Account benchmark](../../experiments/acc-profile/README.md)
+
+### Post-quantum migration of Passport custody
+
+The unnumbered [local custody migration MPS](../mps-mip/mps/mps-xxxx-post-quantum-custody-migration.md)
+asks how a holder keeps control of funds, delegated rights and viewing access while
+retiring classical credentials. It awaits local review and upstream submission.
+The 4 December 2026 upstream snapshot lists MIP-0030 and MIP-0033 as **Proposed**,
+alongside **Proposed** MPS-0050 (Zswap confidentiality), MPS-0051 (unshielded
+spending authority) and MPS-0052 (verifier cost). The earlier status inventory
+above is dated 6 November. [Standards snapshot](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/700fa2cc91e34f061494468b1a60e2b84ed77d3c) · [MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0030-ecdsa-account-authorisation.md) · [MIP-0033](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0033-scoped-grants.md)
+
+**Proposed work order for Passport**
+
+1. **Decide the enrollment policy.** Propose closing classical-only enrollment for new high-value production accounts. Keep existing accounts usable for controlled migration. Inventory authority paths, fixed deployments and encrypted data lifetimes. Operations should check each Passport HTTPS endpoint's CA chain against Chrome's 15 March 2027 change. [Chrome announcement](https://blog.google/security/keeping-https-connections-safe-in-chrome/)
+2. **Prove one complete operation and its recovery path.** Use the ML-DSA-65 prototype for a funded ledger test with independent enrollment, action binding, replay rejection, key replacement and recovery. Measure time, RAM and key sizes. Exercise the browser/alternative-device path before making a cross-platform claim. In parallel, evaluate versioned PQ key establishment for newly published inbox and grant ciphertexts. [Signature experiment](https://github.com/midnightntwrk/passport/pull/237)
+3. **Rehearse retirement before setting a cutoff.** Migrate a funded account with grants and a pending recovery, restore viewing access, and try every legacy and downgrade path. Publish support for offline and immutable accounts and identify dependencies for claims about the underlying network. Use those results to propose amendments upstream and choose a retirement schedule. The upstream network migration path and Compact verifier are under review. [Migration #448](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/448) · [Compact verifier #450](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/450)
 
 ## Remaining proposal and review scopes
 
