@@ -18,13 +18,22 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Accounts on schemas 4, 5, and 6 can commit to
-a temporary Jubjub key before creating their first passkey. Registration
-uses the resulting address as WebAuthn `user.id`, and
-activation requires both a temporary-key approval and the passkey's assertion.
-The reference implements both bootstrap modes in canonical MIP-0013, fixed-key
-activation (mode 0) and temporary Jubjub approval (mode 1). Each deployed account
-uses its installed verifier keys. [MIP-0013 at `700fa2cc`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0013-account-authorisation.md) · [Reference implementation #216](https://github.com/midnightntwrk/passport/pull/216) · [Validation notes](SIGNED-BOOTSTRAP.md)
+**Signed first-passkey bootstrap.** Schemas 4, 5, and 6 support fixed-key
+activation (mode 0) and temporary Jubjub approval (mode 1). Mode 1 uses the
+deployed address as the WebAuthn `user.id` and requires both a temporary-key
+approval and a passkey assertion. Each account uses its installed verifier keys.
+The recorded node run activated a software credential supplied through the client
+adapter. The browser adapter test checked a fixture address. Passing a deployed
+address through the session helper to browser registration remains unverified.
+[Reference implementation #216](https://github.com/midnightntwrk/passport/pull/216) · [Validation evidence](evidence/signed-bootstrap/README.md)
+
+Full client conformance to canonical §3.2 remains unverified. For example, the
+reference at `941b1b3` reserves a shared in-memory record during registration
+and signing. Coordinating independent tabs or processes and erasing any durable
+copy of the temporary key after trusted consumption require integration checks.
+If an upstream encoding or state transition changes, update the vectors and
+rerun the affected checks as described in the [bootstrap amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md#7-review-and-upstream-handoff).
+[MIP-0013 §3.2 at `700fa2cc`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0013-account-authorisation.md#32-optional-signed-bootstrap-for-a-first-passkey) · [Reference client at `941b1b3`](https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/wallet/account.ts#L198-L205) · [Client validation notes](SIGNED-BOOTSTRAP.md)
 
 ## Contract structure and scope
 

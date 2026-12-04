@@ -453,6 +453,10 @@ PR #451 added the mode-1 bootstrap rules, hash recipes, and conformance
 requirements to MIP-0013. Passport issue #214 records the completed handoff.
 [Design review](https://github.com/midnightntwrk/passport/pull/215) · [Implementation review](https://github.com/midnightntwrk/passport/pull/216) · [Canonical amendment #451](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451) · [Passport handoff #214](https://github.com/midnightntwrk/passport/issues/214)
 
+If a canonical encoding or state transition changes, compare it with the
+reference contract and client, update this record and the conformance vectors,
+and rerun the affected checks before reporting alignment.
+
 [account contract]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/account.compact
 [activation circuit]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/account-bootstrap.compact
 [WebAuthn verifier]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/contracts/webauthn.compact
