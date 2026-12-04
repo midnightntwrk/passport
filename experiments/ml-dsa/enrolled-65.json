@@ -1,0 +1,31 @@
+{
+  "algorithm": "ML-DSA-65",
+  "signer": "CryptoKit.SecureEnclave",
+  "profile": "ledger-enrolled expanded key",
+  "message_bytes": 32,
+  "context": "",
+  "public_key_sha256": [
+    "71b7254e7fd28840910f4b14466c3903a1dc15786ab810ebf563bc2d3146594a",
+    "251e700c12deb440c3b42a239188e27321553316657503c91bb546d5e49841e0"
+  ],
+  "k": 22,
+  "rows": 4062833,
+  "instructions": 2326353,
+  "private_hint_fields": 42543,
+  "ir_sha256": "20c7046a3753e0e93547252b162720562ffb7c3a74f2645ed07b8cc27db0e373",
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "unregistered credential (contract)": "rejected by ledger credential check",
+    "valid": "accepted",
+    "second valid signature": "accepted",
+    "wrong message": "Error: Equality constraint failed: Native(7d) != Native(5a)",
+    "changed signature response": "Error: Equality constraint failed: Native(99) != Native(5a)",
+    "malformed hint count": "Error: Bit bound failed: db is not 7-bit",
+    "second registered key": "accepted",
+    "wrong signing key": "Error: Equality constraint failed: Native(e6) != Native(66)",
+    "substituted enrollment opening": "Error: Equality constraint failed: Native(5987c9f56754b714d8cdd979240af7a655b256b0a8c51009aafdaa184c38fd) != Native(b3417f4ba7ff4ab9e78aefeb24f4add34e690cd6ea844b17fc58d45b699af5)"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}

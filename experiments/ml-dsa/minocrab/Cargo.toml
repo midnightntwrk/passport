@@ -1,0 +1,10 @@
+[package]
+name = "ml-dsa-minocrab-pass"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+minocrab-ir = { git = "https://github.com/sig-net/minocrab", rev = "258ec945b6c38e94d6152971dab3da1ba8435adf" }
+minocrab-zkir = { git = "https://github.com/sig-net/minocrab", rev = "258ec945b6c38e94d6152971dab3da1ba8435adf" }
+serde_json = "1"

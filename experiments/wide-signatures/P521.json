@@ -1,0 +1,17 @@
+{
+  "curve": "P521",
+  "k": 22,
+  "rows": 3210959,
+  "instructions": 1165169,
+  "private_hint_fields": 75188,
+  "ir_sha256": "63ce0d5d9a67e25bf35dcf6ea9eb573f58e737b30bdd47a23e7dc023adf95b00",
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "valid": "accepted",
+    "altered digest or message": "Error: Equality constraint failed: Native(a2e4d0cb60e7547a476e19bbfa462e1bf2660e0808d83933487d9d2953a7ed73) != Native(01000000fffffffffe5bfeff02a42d1bf2660e0808d83933487d9d2953a7ed73)",
+    "altered signature scalar": "Error: Equality constraint failed: Native(89964aab67bd8da23b9122fc315d2e1bf2660e0808d83933487d9d2953a7ed73) != Native(01000000fffffffffe5bfeff02a42d1bf2660e0808d83933487d9d2953a7ed73)"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}
