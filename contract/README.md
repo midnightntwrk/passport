@@ -22,10 +22,9 @@ validation status, and required handling of existing deployments.
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
-The [implementation and validation notes](SIGNED-BOOTSTRAP.md) describe
-the reference flow merged in [#216](https://github.com/midnightntwrk/passport/pull/216).
-Canonical MIP-0013 still specifies fixed-key bootstrap. The Passport merge
-does not upgrade existing deployments.
+The reference implements both bootstrap modes in canonical MIP-0013, fixed-key
+activation (mode 0) and temporary Jubjub approval (mode 1). Each deployed account
+uses its installed verifier keys. [MIP-0013 at `700fa2cc`](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0013-account-authorisation.md) · [Reference implementation #216](https://github.com/midnightntwrk/passport/pull/216) · [Validation notes](SIGNED-BOOTSTRAP.md)
 
 ## Contract structure and scope
 
@@ -265,30 +264,20 @@ for one name needs a name-specific operation or an authenticated per-name policy
 
 | Standard | Relationship to this implementation |
 |---|---|
-| [MIP-0012 — Contract Custody](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0012-native-asset-custody.md) | Native unshielded/shielded custody, encrypted inbox, discovery and payment modes. |
-| [MIP-0013 — Account Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md) | JubJub device authorisation, rolling entries, lifecycle and revocation. See the unresolved device-identity issue below. |
-| [MIP-0022 — Account Recovery](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0022-account-recovery.md) | Recovery publication, submission, veto/cancel and finalisation. Atomic entry retirement is implemented. |
-| [MIP-0030 — ECDSA Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) | Draft extension for ECDSA/WebAuthn; the fixed implementation profile is not a general WebAuthn baseline. |
-| [Scoped Grants and dApp Connection](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md) | Local Draft covering bounded grants plus the wider connection ceremony. Section 12 specifies combined conformance with MIP-0013. |
+| [MIP-0012 — Contract Custody](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0012-native-asset-custody.md) | Native unshielded/shielded custody, encrypted inbox, discovery, and payment modes. |
+| [MIP-0013 — Account Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md) | JubJub device authorisation, rolling entries, lifecycle, and revocation. See the unresolved device-identity issue below. |
+| [MIP-0022 — Account Recovery](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0022-account-recovery.md) | Recovery publication, submission, veto/cancel, and finalisation. Atomic entry retirement is implemented. |
+| [MIP-0030 — ECDSA Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) | Proposed extension for ECDSA/WebAuthn. The reference implements a bounded WebAuthn profile. |
+| [MIP-0033 — Scoped Grants and dApp Connection](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/700fa2cc91e34f061494468b1a60e2b84ed77d3c/mips/mip-0033-scoped-grants.md) | The [local working copy](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md) covers bounded grants, the connection ceremony, CAIP-25 carriage, and Open Wallet Standard policy mapping. |
 
-The grants Draft completed Passport review in
-[PR #195](https://github.com/midnightntwrk/passport/pull/195), merged on
-23 October 2026.
-It is ready for canonical **Draft submission**: copy it as
-`mips/mip-xxxx.md`, retaining `MIP: xxxx` and `Status: Draft`. Its 26 formerly
-local evidence links (19 distinct targets) now use full Passport URLs pinned
-to `eb7c51f6aabdf40376085d477f15eb3575eee6ef`; existing historical pins are
-preserved. Each target path and section anchor was checked against Git.
-No scoped-grants MIP or submission PR was found in the canonical repository
-on 2 November 2026. The
-[MIP-0001 process](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0001-mip-process.md#draft-phase-clarifications)
-permits incomplete Drafts; the formal Draft-to-Proposed acceptance request
-is a later step. Cryptographic review, MIP-0021 domain compatibility,
-conformance and ceremony work remain explicit in Path to Active. Initial
-publication does not close them. Editor numbering and the MPS-0018 linkage
-belong to upstream submission/numbering, not a locally invented number.
+Passport completed its scoped-grants review on 2026/10/23. Upstream published
+MIP-0033 on 2026/11/10 and moved MIP-0030 and MIP-0033 to Proposed on
+2026/11/25. The local working copy preserves the 26 evidence links (19 distinct
+targets) pinned to Passport `eb7c51f6` for submission, along with earlier
+historical pins. Its Path to Active covers cryptographic review, MIP-0021
+domain compatibility, conformance, and the connection ceremony. [Passport review #195](https://github.com/midnightntwrk/passport/pull/195) · [Upstream publication #407](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/407) · [Status change #440](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/440)
 
-The [draft register](../docs/mps-mip/README.md) tracks canonical links.
+The [standards register](../docs/plans/MIPS.md) tracks canonical links.
 Implementation and evidence are distinct from publication, independent review,
 and Path to Active acceptance. Grant issuance requires schema v3: the client
 rejects a missing or older version before requesting a device signature or

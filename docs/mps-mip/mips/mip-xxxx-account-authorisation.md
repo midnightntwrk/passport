@@ -3,7 +3,8 @@
 The [upstream MIP-0013](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md) is canonical. This former
 working-draft path is retained so existing links continue to resolve.
 
-Last reconciled: **2026/11/06**.
+The recovery review below is dated **2026/11/06**. The bootstrap status was
+checked against the canonical revision on **2026/12/04**.
 
 Status: **Proposed**. [Upstream #385](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/385), merged 15 October,
 amends section 8 and AUTH-6 alongside MIP-0022: recovery finalisation must
@@ -31,7 +32,8 @@ upstream revision and remaining compatibility/review work.
 specifies deployment before passkey registration and signed activation of
 the later passkey. Passport merged the design in [#215](https://github.com/midnightntwrk/passport/pull/215)
 and the reference implementation and evidence in [#216](https://github.com/midnightntwrk/passport/pull/216).
-[#214](https://github.com/midnightntwrk/passport/issues/214) tracks the proposed change to canonical §3.
+Upstream merged mode 1 into canonical §3 on 2026/11/30. Passport closed its
+handoff issue on 2026/12/01. [Canonical amendment #451](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451) · [Passport handoff #214](https://github.com/midnightntwrk/passport/issues/214)
 
 See the [standards pipeline](../../plans/MIPS.md) and
 [development status](../../plans/STATUS.md) for remaining work.
