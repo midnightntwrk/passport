@@ -626,7 +626,7 @@
         <a class="fact" href="standards.html">
           <span class="fact-kicker">Published</span>
           <h3>The account standards are upstream</h3>
-          <p>MIP-0012 (contract custody) and MIP-0013 (multi-key authorisation) are published in the Midnight improvement-proposal repository as Proposed, with a reference implementation whose conformance suites pass.</p>
+          <p>MIP-0012 (contract custody) and MIP-0013 (multi-key authorisation) are published in the Midnight improvement-proposal repository as Proposed. The standards register records the reference implementation evidence and outstanding conformance checks.</p>
           <span class="fact-foot">Standards →</span>
         </a>
         <a class="fact" href="https://github.com/midnightntwrk/passport/tree/main/experiments/dust-sponsorship-feasibility" target="_blank" rel="noopener">
@@ -693,7 +693,7 @@
         <h2>Where the work stands</h2>
         <p>A component is <b>specified</b> when a standard or draft documents its design, <b>decided</b> when a choice is recorded, an <b>open decision</b> when the design space is still live, and <b>in design</b> otherwise. These labels do not imply implementation, release or completed review; the linked evidence and upstream lifecycle record those separately.</p>
         <p class="status-updated" id="statusUpdated"></p>
-        <p><a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">19 October standards reconciliation and dated release evidence ↗</a></p>
+        <p><a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">Standards snapshot and dated implementation evidence ↗</a></p>
       </header>
 
       <div class="facts">
@@ -740,7 +740,7 @@
         <div class="ask">
           <span class="ask-who">Partner wallets</span>
           <h3>Build the second implementation</h3>
-          <p>The reference implementation exists and its conformance suites pass. A second, independent implementation by another team is the remaining evidence the standards&rsquo; path to Active calls for.</p>
+          <p>The path to Active calls for an independent implementation. The register records which requirements the Passport reference has exercised.</p>
           <span><a href="standards.html#implementers">Start here →</a></span>
         </div>
         <div class="ask">
@@ -823,15 +823,13 @@
   const tilesHost = document.getElementById('statusTiles');
   if (tilesHost) {
     const mips = data.mips || [];
-    const publishedOurs = mips.filter(m => m.kind === 'mip' && /^Published/.test(m.status || '')).length;
+    const publishedMips = mips.filter(m => (m.upstream || '').includes('/mips/')).length;
     const mergedMps = mips.filter(m => (m.upstream || '').includes('/mps/')).length;
-    const adopted = mips.filter(m => m.kind === 'upstream' && !(m.upstream || '').includes('/mps/')).length;
     const pipeline = mips.filter(m => m.lifecycle === 'Not yet filed').length;
     const submitted = mips.filter(m => m.lifecycle === 'Submitted draft').length;
     const tiles = [
-      { v: publishedOurs, label: 'MIPs published upstream — ours', dot: 's-specified' },
-      { v: mergedMps,     label: 'Problem statements merged upstream — ours', dot: 's-specified' },
-      { v: adopted,       label: 'Upstream standards adopted', dot: 's-decided' },
+      { v: publishedMips, label: 'Published MIPs tracked', dot: 's-specified' },
+      { v: mergedMps,     label: 'Published problem statements tracked', dot: 's-specified' },
       { v: submitted,     label: 'Open upstream solution submissions', dot: 's-neutral' },
       { v: pipeline,      label: 'Local drafts / outlines, not yet filed', dot: 's-neutral' },
       { v: (data.experiments || []).filter(e => /^Complete/.test(e.status || '')).length,

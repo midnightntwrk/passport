@@ -1,4 +1,10 @@
-# Passport development status — 19 October 2026
+# Passport development status
+
+## Standards update — 2026/12/04
+
+MIP-0030 (ECDSA authorisation) and MIP-0033 (scoped grants) both have **Proposed** status in the upstream snapshot. The unnumbered scoped-grants file in Passport is the local working copy. The implementation and release observations below retain their original dates. [Standards register](MIPS.md#published-standards-and-problem-statements) · [Upstream status change #440](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/440)
+
+## Development review — 2026/10/19
 
 This refresh reconciles the MIP publications and their account, signing,
 recovery and integration dependencies. The release/demo/SDK observations in
@@ -18,19 +24,17 @@ remains defective and separate from recovery-wide retirement.
 
 The combined account also has 23 October P-256 unshielded-grant evidence;
 successful P-256 forwarded/shielded grant calls remain outside that run.
-The scoped-grants Draft completed Passport review in #195 and is ready for
-upstream Draft submission, with its evidence links now pinned to Passport
-commits. No
-canonical submission was found on 2 November. These updates do not change
-the dated release/demo/SDK observations below or certify production readiness.
-The table below is retained as the 19 October snapshot, not the latest ACC
-validation register.
+By 2026/11/02 the scoped-grants working draft had completed Passport review in
+#195 with its evidence links pinned to Passport commits. Upstream subsequently
+published it as MIP-0033. [Publication PR #407](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/407)
 
 ## Standards and evidence
 
+**Historical snapshot from 2026/10/19.** For current publication statuses, consult the [register](MIPS.md).
+
 | Record | Verified status | Remaining work |
 |---|---|---|
-| [MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) | **Draft**, published via [#374](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/374) on 16 October | Complete typed recipes/vectors; common UV policy and all-verifier policy binding; key/scalar enforcement mapping; cryptographic review; MIP-0021 compatibility. No k1 sunset policy. |
+| [MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) | Published as **Draft** via [#374](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/374) on 16 October | Complete typed recipes/vectors; common UV policy and all-verifier policy binding; key/scalar enforcement mapping; cryptographic review; MIP-0021 compatibility. No k1 sunset policy. |
 | [MIP-0013](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md) / [MIP-0022](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0022-account-recovery.md) | **Proposed**; [#385](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/385) merged 15 October, requiring atomic retirement of every prior device entry at recovery finalisation | Expanded retirement cases, including future epochs, differing counters, pending-phase enrolment, all supported schemes, later epoch changes and successor operation/enrolment. Individual-device removal remains separate (erratum 8). |
 | [Recovery reset #183](https://github.com/midnightntwrk/passport/pull/183) | Merged as `0d7bb0b`; Compact 0.35 compilation with key generation skipped and simulator passed | Regenerated keys, proof/node validation and deployment-wave sizing. Earlier on-node recovery receipts predate this fix. Existing accounts need verifier maintenance or migration; a merge does not alter deployed state. |
 | [MIP-0020](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0020-prover-key-regeneration.md) | **Proposed**, #338 merged; authors Nicolas Di Prima and Vincent Hanquez | Supported SDK/WASM APIs, compatible keygen profiles, conformance vectors and integration. |
