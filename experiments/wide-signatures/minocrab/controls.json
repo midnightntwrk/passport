@@ -1,0 +1,43 @@
+{
+  "minocrab_revision": "258ec945b6c38e94d6152971dab3da1ba8435adf",
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0",
+  "runtime": "0.22.0",
+  "evaluator": "3.2.1",
+  "verify_k1": {
+    "k": 16,
+    "rows": 45808,
+    "input_ir_sha256": "a6b50ae2deeb34742b907cf205c3e3f08008e491ff614e7bd9f97c16d0bedbad",
+    "ir_sha256": "fee1f6b4ec22d7e0c76a49feaebf9716d43d9a34a31a2e8ef2f98f22d5c87fff",
+    "instructions_after_each_pass": {
+      "dedup_range_constraints": 89,
+      "drop_true_asserts": 89,
+      "fold_immediate_copies": 89,
+      "input": 89,
+      "simplify": 89
+    }
+  },
+  "verify_p256": {
+    "k": 17,
+    "rows": 64176,
+    "input_ir_sha256": "09a5d54614db8f7db71b36d8a3ec89635ab127639342a0fa3d6f6e7ec78bbb19",
+    "ir_sha256": "e9e96d58c22486bbcca3dd8d6fc4129c8d0b6aafb19cac62f517c2ca8d565759",
+    "instructions_after_each_pass": {
+      "dedup_range_constraints": 97,
+      "drop_true_asserts": 99,
+      "fold_immediate_copies": 99,
+      "input": 99,
+      "simplify": 97
+    }
+  },
+  "contract_checks": {
+    "verify_k1": {
+      "valid": "accepted",
+      "altered_signature": "rejected"
+    },
+    "verify_p256": {
+      "valid": "accepted",
+      "altered_signature": "rejected"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "minocrab_revision": "258ec945b6c38e94d6152971dab3da1ba8435adf",
+  "input_ir_sha256": "20c7046a3753e0e93547252b162720562ffb7c3a74f2645ed07b8cc27db0e373",
+  "ir_sha256": "1157f46f5ce2adad2e1e2c78e56dae0cccd0ad09eb1ee7e5515f42a015fd6b3b",
+  "instructions_after_each_pass": {
+    "dedup_range_constraints": 2308732,
+    "drop_true_asserts": 2326353,
+    "fold_immediate_copies": 2326353,
+    "input": 2326353,
+    "simplify": 2321209
+  },
+  "k": 22,
+  "rows": 3994268,
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "unregistered credential (contract)": "rejected by ledger credential check",
+    "valid": "accepted",
+    "second valid signature": "accepted",
+    "wrong message": "Error: Equality constraint failed: Native(7d) != Native(5a)",
+    "changed signature response": "Error: Equality constraint failed: Native(99) != Native(5a)",
+    "malformed hint count": "Error: Bit bound failed: db is not 7-bit",
+    "second registered key": "accepted",
+    "wrong signing key": "Error: Equality constraint failed: Native(e6) != Native(66)",
+    "substituted enrollment opening": "Error: Equality constraint failed: Native(5987c9f56754b714d8cdd979240af7a655b256b0a8c51009aafdaa184c38fd) != Native(b3417f4ba7ff4ab9e78aefeb24f4add34e690cd6ea844b17fc58d45b699af5)"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}

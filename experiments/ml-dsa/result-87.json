@@ -1,0 +1,26 @@
+{
+  "algorithm": "ML-DSA-87",
+  "signer": "CryptoKit.SecureEnclave",
+  "profile": "fixed public key",
+  "message_bytes": 32,
+  "context": "",
+  "public_key_sha256": [
+    "7641a33d336b4fdd7c0a083580c4e6736cbb61cc8a85a5d5f86f7a5e95ae9f96"
+  ],
+  "k": 22,
+  "rows": 3614720,
+  "instructions": 2758232,
+  "private_hint_fields": 43573,
+  "ir_sha256": "e159f5d0aaea79241c960b4aff94ca3faeeb4ab065119772103e4866bfcc9070",
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "valid": "accepted",
+    "second valid signature": "accepted",
+    "wrong message": "Error: Equality constraint failed: Native(10) != Native(e2)",
+    "changed signature response": "Error: Equality constraint failed: Native(e1) != Native(e2)",
+    "malformed hint count": "Error: Bit bound failed: cf is not 7-bit"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}

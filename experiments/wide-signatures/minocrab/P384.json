@@ -1,0 +1,23 @@
+{
+  "minocrab_revision": "258ec945b6c38e94d6152971dab3da1ba8435adf",
+  "input_ir_sha256": "8e41f601a525e89aab628bb8ba0fe1e8e397a7073855c1bfa8ed49a765a99ad4",
+  "ir_sha256": "4813b608427658eae3e54ded891e80ae310086336e911ce1e22c9c778ebd18de",
+  "instructions_after_each_pass": {
+    "dedup_range_constraints": 602965,
+    "drop_true_asserts": 610665,
+    "fold_immediate_copies": 610665,
+    "input": 610665,
+    "simplify": 602965
+  },
+  "k": 21,
+  "rows": 1811240,
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "valid": "accepted",
+    "altered digest or message": "Error: Equality constraint failed: Native(2dd3a59cf4ade595eafab14c9d0c0da0193adfe63ea13933487d9d2953a7ed73) != Native(01000000fffffffffe5bfeff02a40ca0193adfe63ea13933487d9d2953a7ed73)",
+    "altered signature scalar": "Error: Equality constraint failed: Native(a09b89e01b5cc8f6539a25bc9e1e0da0193adfe63ea13933487d9d2953a7ed73) != Native(01000000fffffffffe5bfeff02a40ca0193adfe63ea13933487d9d2953a7ed73)"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}

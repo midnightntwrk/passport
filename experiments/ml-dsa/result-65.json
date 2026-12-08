@@ -1,0 +1,26 @@
+{
+  "algorithm": "ML-DSA-65",
+  "signer": "CryptoKit.SecureEnclave",
+  "profile": "fixed public key",
+  "message_bytes": 32,
+  "context": "",
+  "public_key_sha256": [
+    "71b7254e7fd28840910f4b14466c3903a1dc15786ab810ebf563bc2d3146594a"
+  ],
+  "k": 22,
+  "rows": 2941206,
+  "instructions": 2259275,
+  "private_hint_fields": 32751,
+  "ir_sha256": "318d11ba8d2e0cde5a8b7d94a2addea51e37153991981c856ddf87e706781ac3",
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "valid": "accepted",
+    "second valid signature": "accepted",
+    "wrong message": "Error: Equality constraint failed: Native(7d) != Native(5a)",
+    "changed signature response": "Error: Equality constraint failed: Native(99) != Native(5a)",
+    "malformed hint count": "Error: Bit bound failed: db is not 7-bit"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}
