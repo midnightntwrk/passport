@@ -3,66 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23E52321'/><text x='50' y='74' font-size='68' font-weight='700' font-family='Arial,Helvetica,sans-serif' fill='%23FFFFFF' text-anchor='middle'>P</text></svg>">
+<link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
 <meta name="description" content="The Midnight Passport standards register: the MIP pipeline with upstream lifecycles and evidence, scheduled reviews, promise coverage, and the implementer quick-start.">
 <title>Midnight Passport — Standards & v1.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600;700&family=Bricolage+Grotesque:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Barlow:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="shared.css">
 <style>
-  .container {
-    max-width: clamp(820px, 80vw, 1280px);
-    margin: 0 auto;
-    padding: 0 clamp(24px, 5vw, 80px);
-    width: 100%;
-  }
-
-  section.hero { padding: 64px 0 40px; }
-
-  .doc-logo, .doc-logo-dark { height: clamp(40px, 4vw, 72px); margin-bottom: 36px; }
-
-
-  h1 {
-    font-family: var(--font-display);
-    font-size: clamp(2.2rem, 4.6vw, 3.4rem);
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.05;
-    color: var(--text);
-    margin-bottom: 16px;
-  }
-  p.subtitle {
-    font-size: 1.1rem;
-    color: var(--text-mute);
-    font-weight: 300;
-    line-height: 1.55;
-    max-width: 64ch;
-    margin: 0;
-  }
-
-
-  /* Sections */
-  section.section {
-    padding: 40px 0;
-    border-top: 1px solid var(--line);
-  }
-  .section-head { margin-bottom: 28px; }
-  .section-head h2 {
-    font-family: var(--font-display);
-    font-size: clamp(1.6rem, 2.6vw, 2.1rem);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    color: var(--text);
-    margin-bottom: 12px;
-  }
-  .section-head p {
-    color: var(--text-mute);
-    max-width: 70ch;
-    line-height: 1.55;
-  }
-
   /* MIP cards */
   .mips {
     display: grid;
@@ -70,14 +18,14 @@
   }
   .mip-card {
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 12px;
     padding: 22px 24px;
     background: var(--bg);
     transition: border-color .15s ease, background .15s ease;
     scroll-margin-top: 90px;
   }
   .mip-card:target {
-    border-color: var(--iog-infared);
+    border-color: var(--brand-accent);
     background: var(--bg-soft);
   }
   .mip-head {
@@ -91,7 +39,7 @@
     font-family: var(--font-mono);
     font-size: 0.86rem;
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     letter-spacing: 0.06em;
   }
   .mip-prereq-badge {
@@ -133,7 +81,7 @@
   }
   .mip-meta {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
     gap: 10px 18px;
     border-top: 1px dashed var(--line);
     padding-top: 12px;
@@ -153,14 +101,14 @@
     color: var(--text);
     line-height: 1.5;
   }
-  .mip-meta a { color: var(--iog-infared); text-decoration: none; }
+  .mip-meta a { color: var(--brand-accent); text-decoration: none; }
   .mip-meta a:hover { text-decoration: underline; }
 
   /* Reviews */
   .reviews-table-wrap {
     border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
+    border-radius: 12px;
+    overflow-x: auto;
   }
   .reviews-table {
     width: 100%;
@@ -190,7 +138,7 @@
   .reviews-id {
     font-family: var(--font-mono);
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     text-decoration: none;
   }
   .reviews-id:hover { text-decoration: underline; }
@@ -223,12 +171,12 @@
   /* Promise → MIP map */
   .promise-map {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
     gap: 14px;
   }
   .promise-map-card {
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 12px;
     padding: 18px 20px;
     background: var(--bg);
   }
@@ -245,12 +193,12 @@
     transition: background .12s ease;
   }
   .promise-map-head:hover { background: var(--bg-soft); }
-  .promise-map-head:hover .promise-map-id { color: var(--iog-dawn); }
+  .promise-map-head:hover .promise-map-id { color: var(--brand-accent); }
   .promise-map-id {
     font-family: var(--font-mono);
     font-size: 0.78rem;
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     letter-spacing: 0.04em;
   }
   .promise-map-name {
@@ -268,15 +216,15 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     font-weight: 600;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     border: 1px solid var(--line);
     border-radius: 4px;
     padding: 2px 8px;
     text-decoration: none;
   }
   .map-chip:hover {
-    border-color: var(--iog-infared);
-    background: var(--bad-soft);
+    border-color: var(--brand-accent);
+    background: var(--info-soft);
   }
   .map-empty {
     font-family: var(--font-mono);
@@ -288,8 +236,8 @@
   /* Implementer quick-start */
   .implementers-box {
     border: 1px solid var(--line);
-    border-left: 3px solid var(--iog-infared);
-    border-radius: 8px;
+    border-left: 3px solid var(--brand-accent);
+    border-radius: 12px;
     background: var(--bg);
     padding: 22px 26px;
   }
@@ -312,8 +260,8 @@
     line-height: 1.55;
   }
   .implementers-box li b { color: var(--text); }
-  .implementers-box a { color: var(--iog-infared); text-decoration: none; border-bottom: 1px solid var(--line); }
-  .implementers-box a:hover { border-bottom-color: var(--iog-infared); }
+  .implementers-box a { color: var(--brand-accent); text-decoration: none; border-bottom: 1px solid var(--line); }
+  .implementers-box a:hover { border-bottom-color: var(--brand-accent); }
   .implementers-note {
     font-size: 0.88rem;
     color: var(--text-faint);
@@ -343,7 +291,7 @@
     font-family: var(--font-mono);
     font-size: 0.72rem;
     font-weight: 600;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     border: 1px solid var(--line);
     border-radius: 4px;
     padding: 2px 8px;
@@ -351,13 +299,13 @@
     margin: 0 4px 4px 0;
     transition: border-color .12s ease, background .12s ease;
   }
-  .evi-chip:hover { border-color: var(--iog-infared); background: var(--bad-soft); }
+  .evi-chip:hover { border-color: var(--brand-accent); background: var(--info-soft); }
 
   /* Engage block */
   .engage {
     border: 1px solid var(--line);
-    border-left: 3px solid var(--iog-infared);
-    border-radius: 8px;
+    border-left: 3px solid var(--brand-accent);
+    border-radius: 12px;
     background: var(--bg);
     padding: 22px 26px;
   }
@@ -377,24 +325,24 @@
     font-family: var(--font-mono);
     font-size: 0.78rem;
     font-weight: 600;
-    color: var(--iog-infared);
-    border: 1px solid var(--iog-infared);
+    color: var(--brand-accent);
+    border: 1px solid var(--brand-accent);
     border-radius: 6px;
     padding: 8px 14px;
     text-decoration: none;
     transition: background .12s ease;
   }
-  .engage-links a:hover { background: var(--bad-soft); }
+  .engage-links a:hover { background: var(--info-soft); }
 
   /* Crossovers (shared story — this page owns it) */
   .crossovers-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
     gap: 16px;
   }
   .crossover-card {
     border: 1px dashed var(--line-strong);
-    border-radius: 8px;
+    border-radius: 12px;
     padding: 20px 22px;
     background: var(--bg-soft);
   }
@@ -420,15 +368,15 @@
     font-family: var(--font-mono);
     font-size: 0.74rem;
     font-weight: 600;
-    color: var(--iog-infared);
-    border: 1px solid var(--iog-infared);
+    color: var(--brand-accent);
+    border: 1px solid var(--brand-accent);
     border-radius: 4px;
     padding: 3px 9px;
     text-decoration: none;
     background: transparent;
     transition: background .12s ease;
   }
-  .cx-chip:hover { background: var(--bad-soft); }
+  .cx-chip:hover { background: var(--info-soft); }
 
 </style>
 </head>
@@ -439,7 +387,7 @@
   <div class="navbar-links">
     <a href="index.html">Overview</a>
     <a href="index.html#start">Start here</a>
-    <a href="standards.html" class="active">Standards</a>
+    <a href="standards.html" class="active" aria-current="page">Standards</a>
     <a href="architecture.html">Architecture</a>
     <a href="plan.html">Plan</a>
   </div>
@@ -456,17 +404,10 @@
 </button>
 
 <main>
-  <p class="documentation-scope" style="margin: 1rem 0; padding: 1rem; border: 1px solid currentColor;">
-    Reference reconciliation 2026/11/06 against Passport main fc19e47 and standards 02fce36.
-    The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-    records pinned lifecycle observations; the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-    separates implementation, dated evidence and remaining conformance work.
-  </p>
-
   <section class="hero">
     <div class="container">
-      <img class="doc-logo" src="../assets/logos/Full Logo/Input Output_Full Logo_RGB_Red POS.png" alt="Input Output">
-      <img class="doc-logo-dark" src="../assets/logos/Full Logo/Input Output_Full Logo_RGB_Red NEG.png" alt="Input Output">
+      <img class="doc-logo" src="../assets/midnight-logo-light.png" alt="Midnight">
+      <img class="doc-logo-dark" src="../assets/midnight-logo-dark.png" alt="Midnight">
 
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <a href="index.html">Midnight Passport</a>
@@ -474,13 +415,20 @@
         <span>Standards &amp; v1.0</span>
       </nav>
 
-      <div class="kind">ARC · Delivery · Continuous</div>
+      <div class="kind">Standards register</div>
       <h1>Standards &amp; feature-complete v1.0</h1>
       <p class="subtitle">The published standards include MIP-0012 (custody), MIP-0013 (account authorisation), MIP-0020 (prover-key regeneration), MIP-0022 (recovery), and MIP-0030 (ECDSA authorisation). MIP-0030 is Draft; the other four are Proposed. The MIP-0013/0022 recovery-retirement amendment is merged. Publication, implementation evidence, and acceptance remain distinct milestones.</p>
 
       <div class="symbiosis-banner">
         The demo and the standards are one body of work at two speeds — the demo side lives at <a href="demo.html#demo">The October demo →</a>
       </div>
+
+      <p class="documentation-scope">
+        Reference reconciliation 2026/11/06 against Passport main fc19e47 and standards 02fce36.
+        The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
+        records pinned lifecycle observations; the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
+        separates implementation, dated evidence and remaining conformance work.
+      </p>
     </div>
   </section>
 
@@ -586,7 +534,7 @@
 </aside>
 
 <footer class="landing-footer">
-  <span>ARC (Advanced Research and Creativity) · Input Output Global · Midnight Passport · <a href="index.html">overview</a> · <a href="demo.html">demo</a></span>
+  <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="demo.html">demo</a></span>
   <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/01<!--/DEPLOY--></span>
 </footer>
 

@@ -3,69 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23E52321'/><text x='50' y='74' font-size='68' font-weight='700' font-family='Arial,Helvetica,sans-serif' fill='%23FFFFFF' text-anchor='middle'>P</text></svg>">
+<link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
 <meta name="description" content="How a Midnight Passport account works: the whole system on one screen, the six-step lifecycle, the evidence, and the October 2026 demo plan.">
 <title>Midnight Passport — How it works</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600;700&family=Bricolage+Grotesque:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Barlow:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="shared.css">
 <style>
-  .container {
-    max-width: clamp(820px, 80vw, 1280px);
-    margin: 0 auto;
-    padding: 0 clamp(24px, 5vw, 80px);
-    width: 100%;
-  }
-
-  section.hero { padding: 64px 0 40px; }
-
-  .doc-logo, .doc-logo-dark { height: clamp(40px, 4vw, 72px); margin-bottom: 36px; }
-
-
-  h1 {
-    font-family: var(--font-display);
-    font-size: clamp(2.2rem, 4.6vw, 3.4rem);
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.05;
-    color: var(--text);
-    margin-bottom: 16px;
-  }
-  p.subtitle {
-    font-size: 1.1rem;
-    color: var(--text-mute);
-    font-weight: 300;
-    line-height: 1.55;
-    max-width: 66ch;
-    margin: 0;
-  }
-
-
-  /* Sections */
-  section.section {
-    padding: 40px 0;
-    border-top: 1px solid var(--line);
-  }
-  .section-head { margin-bottom: 28px; }
-  .section-head h2 {
-    font-family: var(--font-display);
-    font-size: clamp(1.6rem, 2.6vw, 2.1rem);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    color: var(--text);
-    margin-bottom: 12px;
-  }
-  .section-head p {
-    color: var(--text-mute);
-    max-width: 74ch;
-    line-height: 1.55;
-  }
-
   /* ─────────────── The picture: static two-zone stage ─────────────── */
 
-  .stage-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+  .stage-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); }
   .stage {
     display: grid; grid-template-columns: 1fr 1.15fr;
     min-width: 860px;
@@ -78,12 +26,12 @@
   }
   .zone-off { border-right: 2px dashed var(--line-strong); }
   .zone-off .zone-label { color: var(--info); }
-  .zone-on  .zone-label { color: var(--iog-infared); }
+  .zone-on  .zone-label { color: var(--brand-accent); }
   .zone-label .sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text-faint); }
 
   .actors { display: grid; gap: 12px; }
   .actor {
-    border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
     padding: 12px 14px;
   }
   .actor-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -102,7 +50,7 @@
 
   /* Contract ledger card */
   .contract {
-    border: 1.5px solid var(--card-stroke); border-radius: 10px; background: var(--card-fill);
+    border: 1.5px solid var(--card-stroke); border-radius: 12px; background: var(--card-fill);
     overflow: hidden;
   }
   .contract-head {
@@ -124,23 +72,23 @@
   @media (max-width: 980px) { .lrow .why { padding-left: 0; } }
 
   .golden-rule {
-    margin-top: 16px; border: 1px solid var(--line); border-left: 3px solid var(--iog-infared);
-    border-radius: 8px; padding: 14px 20px; background: var(--bg);
+    margin-top: 16px; border: 1px solid var(--line); border-left: 3px solid var(--brand-accent);
+    border-radius: 12px; padding: 14px 20px; background: var(--bg);
     font-size: 0.95rem; color: var(--text); max-width: none;
   }
-  .golden-rule b { color: var(--iog-infared); }
+  .golden-rule b { color: var(--brand-accent); }
 
   /* ─────────────── Lifecycle steps ─────────────── */
 
   .steps { display: grid; gap: 14px; }
   .step {
     display: grid; grid-template-columns: 56px 1fr; gap: 18px;
-    border: 1px solid var(--line); border-radius: 8px; padding: 18px 22px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px; background: var(--bg);
   }
   @media (max-width: 640px) { .step { grid-template-columns: 1fr; gap: 8px; } }
   .step-n {
     font-family: var(--font-mono); font-size: 1.4rem; font-weight: 600;
-    color: var(--iog-infared); line-height: 1;
+    color: var(--brand-accent); line-height: 1;
   }
   .step h3 { font-family: var(--font-display); font-size: 1.1rem; font-weight: 600; color: var(--text); margin-bottom: 6px; }
   .step p { font-size: 0.94rem; color: var(--text-mute); line-height: 1.6; margin-bottom: 10px; }
@@ -148,7 +96,7 @@
     font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-faint);
     padding-top: 8px; border-top: 1px dashed var(--line);
   }
-  .step .crosses b { color: var(--iog-infared); font-weight: 600; margin-right: 6px; }
+  .step .crosses b { color: var(--brand-accent); font-weight: 600; margin-right: 6px; }
   .step .rule-note {
     margin-top: 10px; padding: 10px 14px; border-radius: 6px; background: var(--warn-soft);
     color: var(--text); font-size: 0.88rem; border: 1px solid var(--warn);
@@ -160,17 +108,17 @@
   .evidence { display: grid; gap: 12px; }
   .evi {
     display: grid; grid-template-columns: 200px 1fr; gap: 18px;
-    border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px 22px; background: var(--bg);
   }
   @media (max-width: 720px) { .evi { grid-template-columns: 1fr; gap: 6px; } }
   .evi .ek {
     font-family: var(--font-mono); font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.1em; color: var(--iog-infared);
+    letter-spacing: 0.1em; color: var(--brand-accent);
   }
   .evi p { font-size: 0.92rem; color: var(--text-mute); line-height: 1.55; margin: 0; }
   .evi .links { margin-top: 6px; font-size: 0.8rem; font-family: var(--font-mono); display: flex; flex-wrap: wrap; gap: 12px; }
   .evi .links a { color: var(--text-mute); text-decoration: none; border-bottom: 1px solid var(--line); }
-  .evi .links a:hover { color: var(--iog-infared); border-bottom-color: var(--iog-infared); }
+  .evi .links a:hover { color: var(--brand-accent); border-bottom-color: var(--brand-accent); }
 
   /* ─────────────── Demo: what ships ─────────────── */
 
@@ -179,12 +127,12 @@
     padding: 0;
     margin: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
     gap: 16px;
   }
   .ships-list li {
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 12px;
     padding: 18px 22px;
     background: var(--bg);
   }
@@ -209,7 +157,7 @@
     grid-template-columns: 100px 1fr;
     gap: 22px;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 12px;
     padding: 20px 24px;
     background: var(--bg);
   }
@@ -222,7 +170,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.12em;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
   }
   .phase-window {
     color: var(--text-faint);
@@ -252,7 +200,7 @@
     font-family: var(--font-mono);
     font-size: 0.7rem;
     font-weight: 600;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 1px 8px;
@@ -261,8 +209,8 @@
     transition: border-color .12s ease, background .12s ease;
   }
   .comp-chip:hover {
-    border-color: var(--iog-infared);
-    background: var(--bad-soft);
+    border-color: var(--brand-accent);
+    background: var(--info-soft);
   }
   .phase-artefact {
     font-family: var(--font-mono);
@@ -273,7 +221,7 @@
     padding-top: 8px;
     border-top: 1px dashed var(--line);
   }
-  .phase-artefact b { color: var(--iog-infared); margin-right: 6px; }
+  .phase-artefact b { color: var(--brand-accent); margin-right: 6px; }
   .phase-status {
     display: inline-block;
     font-family: var(--font-mono);
@@ -287,7 +235,7 @@
     white-space: nowrap;
   }
   .phase-status.done    { color: var(--good); background: var(--good-soft); border: 1px solid var(--good); }
-  .phase-status.current { color: var(--iog-infared); background: var(--bad-soft); border: 1px solid var(--iog-infared); }
+  .phase-status.current { color: var(--brand-accent); background: var(--info-soft); border: 1px solid var(--brand-accent); }
   .phase-status.planned { color: var(--text-faint); background: var(--bg-soft); border: 1px solid var(--line-strong); }
 
   /* MVP-shortcut markers */
@@ -324,8 +272,8 @@
   /* Picks table */
   .picks-table-wrap {
     border: 1px solid var(--line);
-    border-radius: 8px;
-    overflow: hidden;
+    border-radius: 12px;
+    overflow-x: auto;
   }
   .picks-table {
     width: 100%;
@@ -355,7 +303,7 @@
   .picks-id {
     font-family: var(--font-mono);
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     text-decoration: none;
   }
   .picks-id:hover { text-decoration: underline; }
@@ -393,18 +341,10 @@
 </button>
 
 <main>
-  <p class="documentation-scope" style="margin: 1rem 0; padding: 1rem; border: 1px solid currentColor;">
-    Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
-    October 2026 remains a recorded milestone, not a delivery confirmation.
-    Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-    and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-    for current publication observations and this checkout's implementation limits.
-  </p>
-
   <section class="hero">
     <div class="container">
-      <img class="doc-logo" src="../assets/logos/Full Logo/Input Output_Full Logo_RGB_Red POS.png" alt="Input Output">
-      <img class="doc-logo-dark" src="../assets/logos/Full Logo/Input Output_Full Logo_RGB_Red NEG.png" alt="Input Output">
+      <img class="doc-logo" src="../assets/midnight-logo-light.png" alt="Midnight">
+      <img class="doc-logo-dark" src="../assets/midnight-logo-dark.png" alt="Midnight">
 
       <nav class="breadcrumb" aria-label="Breadcrumb">
         <a href="index.html">Midnight Passport</a>
@@ -419,6 +359,14 @@
       <div class="symbiosis-banner">
         The demo and the standards are one body of work at two speeds — the standards side lives at <a href="standards.html">Standards &amp; v1.0 →</a>
       </div>
+
+      <p class="documentation-scope">
+        Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
+        October 2026 remains a recorded milestone, not a delivery confirmation.
+        Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
+        and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
+        for current publication observations and this checkout's implementation limits.
+      </p>
     </div>
   </section>
 
@@ -686,7 +634,7 @@
 </aside>
 
 <footer class="landing-footer">
-  <span>ARC (Advanced Research and Creativity) · Input Output Global · Midnight Passport · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
+  <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
   <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/01<!--/DEPLOY--></span>
 </footer>
 
