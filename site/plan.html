@@ -3,38 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23E52321'/><text x='50' y='74' font-size='68' font-weight='700' font-family='Arial,Helvetica,sans-serif' fill='%23FFFFFF' text-anchor='middle'>P</text></svg>">
+<link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
 <title>Midnight Passport — The Plan</title>
 <meta name="description" content="The Midnight Passport working surface: the original ten promises, twenty-six component canvases, the dependency graph, the open decisions, and the parallelisation map.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600;700&family=Bricolage+Grotesque:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Barlow:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="shared.css">
 <style>
-
-  .container {
-    max-width: clamp(820px, 76vw, 1280px);
-    margin: 0 auto;
-    padding: 0 clamp(24px, 5vw, 80px);
-    width: 100%;
-  }
   .container.wide { max-width: clamp(820px, 92vw, 1600px); }
 
-  /* ---------- Hero ---------- */
-
-  section.hero { padding: 56px 0 40px; }
-
-  .doc-logo, .doc-logo-dark { height: clamp(40px, 4vw, 64px); margin-bottom: 32px; }
-
-  h1 {
-    font-family: var(--font-display);
-    font-size: clamp(2.2rem, 4.6vw, 3.4rem);
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.05;
-    margin-bottom: 18px;
-    color: var(--text);
-  }
   .plan-jump {
     display: flex;
     flex-wrap: wrap;
@@ -59,40 +37,9 @@
     border-bottom: 1px solid var(--line);
     transition: color .12s ease, border-color .12s ease;
   }
-  .plan-jump a:hover { color: var(--iog-infared); border-bottom-color: var(--iog-infared); }
-
-  p.subtitle {
-    font-size: 1.1rem;
-    color: var(--text-mute);
-    font-weight: 300;
-    line-height: 1.55;
-    max-width: 66ch;
-    margin-bottom: 0;
-  }
-
-  /* ---------- Section heads ---------- */
-
-  .section-head { margin-bottom: 32px; }
-  .section-head h2 {
-    font-family: var(--font-display);
-    font-size: clamp(1.7rem, 3vw, 2.4rem);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-    line-height: 1.1;
-    color: var(--text);
-    margin-bottom: 12px;
-  }
-  .section-head p {
-    color: var(--text-mute);
-    max-width: 70ch;
-  }
+  .plan-jump a:hover { color: var(--brand-accent); border-bottom-color: var(--brand-accent); }
 
   /* ---------- Promises ---------- */
-
-  section.promises {
-    padding: 48px 0;
-    border-top: 1px solid var(--line);
-  }
 
   .promises-grid {
     display: grid;
@@ -115,12 +62,12 @@
     transition: border-color .15s ease, background .15s ease, transform .15s ease;
   }
   .promise-card:hover {
-    border-color: var(--iog-infared);
+    border-color: var(--brand-accent);
     background: var(--bg-soft);
     transform: translateY(-1px);
   }
   .promise-card:focus-visible {
-    outline: 2px solid var(--iog-infared);
+    outline: 2px solid var(--brand-accent);
     outline-offset: 2px;
   }
 
@@ -133,7 +80,7 @@
     font-family: var(--font-mono);
     font-size: 0.78rem;
     font-weight: 600;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     letter-spacing: 0.06em;
   }
   .promise-name {
@@ -164,7 +111,7 @@
     letter-spacing: 0.08em;
     font-weight: 600;
   }
-  .promise-card:hover .promise-card-foot { color: var(--iog-infared); }
+  .promise-card:hover .promise-card-foot { color: var(--brand-accent); }
   .promise-arrow { transition: transform .12s ease; }
   .promise-card:hover .promise-arrow { transform: translateX(2px); }
 
@@ -191,7 +138,7 @@
     transition: border-color .12s ease, color .12s ease;
   }
   details.history-details > summary::-webkit-details-marker { display: none; }
-  details.history-details > summary:hover { border-color: var(--iog-infared); color: var(--iog-infared); }
+  details.history-details > summary:hover { border-color: var(--brand-accent); color: var(--brand-accent); }
   .principle-history {
     margin-top: 24px;
   }
@@ -248,7 +195,7 @@
   .mapping-table .op-id {
     font-family: var(--font-mono);
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     margin-right: 6px;
   }
   .disp {
@@ -261,8 +208,8 @@
     font-family: var(--font-mono);
     font-size: 0.74rem;
     font-weight: 600;
-    color: var(--iog-infared);
-    border: 1px solid var(--iog-infared);
+    color: var(--brand-accent);
+    border: 1px solid var(--brand-accent);
     border-radius: 4px;
     padding: 1px 7px;
     text-decoration: none;
@@ -271,7 +218,7 @@
     background: transparent;
     cursor: pointer;
   }
-  .map-pill:hover { background: var(--bad-soft); }
+  .map-pill:hover { background: var(--info-soft); }
   .map-note {
     font-size: 0.86rem;
     color: var(--text-mute);
@@ -337,11 +284,6 @@
 
   /* ---------- Components table ---------- */
 
-  section.components-table {
-    padding: 48px 0 56px;
-    border-top: 1px solid var(--line);
-  }
-
   .table-controls {
     display: flex;
     flex-direction: column;
@@ -370,7 +312,7 @@
   .search-input::placeholder { color: var(--text-faint); }
   .search-input:focus {
     outline: none;
-    border-color: var(--iog-infared);
+    border-color: var(--brand-accent);
   }
 
   .filter-group {
@@ -404,13 +346,13 @@
     letter-spacing: 0.04em;
   }
   .filter-pill:hover {
-    border-color: var(--iog-infared);
-    color: var(--iog-infared);
+    border-color: var(--brand-accent);
+    color: var(--brand-accent);
   }
   .filter-pill[aria-pressed="true"] {
-    background: var(--bad-soft);
-    border-color: var(--iog-infared);
-    color: var(--iog-infared);
+    background: var(--info-soft);
+    border-color: var(--brand-accent);
+    color: var(--brand-accent);
   }
 
   .category-select {
@@ -423,7 +365,7 @@
     border-radius: 4px;
     cursor: pointer;
   }
-  .category-select:focus { outline: none; border-color: var(--iog-infared); }
+  .category-select:focus { outline: none; border-color: var(--brand-accent); }
 
   .clear-filters {
     background: transparent;
@@ -437,7 +379,7 @@
     cursor: pointer;
     padding: 4px 4px;
   }
-  .clear-filters:hover { color: var(--iog-infared); }
+  .clear-filters:hover { color: var(--brand-accent); }
 
   .result-count {
     margin-left: auto;
@@ -482,7 +424,7 @@
   }
   .comp-row:hover { background: var(--bg-soft); }
   .comp-row:focus-visible {
-    outline: 2px solid var(--iog-infared);
+    outline: 2px solid var(--brand-accent);
     outline-offset: -2px;
   }
   .comp-row.is-empty td {
@@ -507,7 +449,7 @@
     font-family: var(--font-mono);
     font-size: 0.84rem;
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     letter-spacing: 0.04em;
   }
   .comp-name {
@@ -539,7 +481,7 @@
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 600;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 1px 7px;
@@ -589,11 +531,6 @@
   }
 
   /* ---------- Dependency graph ---------- */
-
-  section.graph {
-    padding: 56px 0;
-    border-top: 1px solid var(--line);
-  }
 
   .graph-shell {
     position: relative;
@@ -648,13 +585,13 @@
     transition: border-color .12s ease, color .12s ease, background .12s ease;
   }
   .graph-toggle:hover {
-    border-color: var(--iog-infared);
-    color: var(--iog-infared);
+    border-color: var(--brand-accent);
+    color: var(--brand-accent);
   }
   .graph-toggle[aria-pressed="true"] {
-    background: var(--bad-soft);
-    border-color: var(--iog-infared);
-    color: var(--iog-infared);
+    background: var(--info-soft);
+    border-color: var(--brand-accent);
+    color: var(--brand-accent);
   }
 
   .graph-legend {
@@ -700,10 +637,6 @@
 
   /* ---------- Decision cards ---------- */
 
-  section.decisions {
-    padding: 48px 0 56px;
-    border-top: 1px solid var(--line);
-  }
   .decision-cards {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
@@ -724,12 +657,12 @@
     transition: border-color .15s ease, background .15s ease, transform .15s ease;
   }
   .decision-card:hover {
-    border-color: var(--iog-infared);
+    border-color: var(--brand-accent);
     background: var(--bg-soft);
     transform: translateY(-1px);
   }
   .decision-card:focus-visible {
-    outline: 2px solid var(--iog-infared);
+    outline: 2px solid var(--brand-accent);
     outline-offset: 2px;
   }
   .decision-card-head {
@@ -742,7 +675,7 @@
     font-family: var(--font-mono);
     font-size: 0.8rem;
     font-weight: 700;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
     letter-spacing: 0.04em;
   }
   .decision-ws {
@@ -804,10 +737,6 @@
 
   /* ---------- What remains ---------- */
 
-  section.what-remains {
-    padding: 48px 0 56px;
-    border-top: 1px solid var(--line);
-  }
   .waiting-on-block { margin-bottom: 32px; }
   .waiting-on-head {
     font-family: var(--font-display);
@@ -837,7 +766,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
   }
   .waiting-item {
     font-size: 0.92rem;
@@ -869,7 +798,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.12em;
-    color: var(--iog-infared);
+    color: var(--brand-accent);
   }
   .next-title {
     font-family: var(--font-display);
@@ -898,16 +827,11 @@
     transition: border-color .15s ease, color .15s ease;
   }
   .next-chip:hover {
-    border-color: var(--iog-infared);
+    border-color: var(--brand-accent);
     color: var(--text);
   }
 
   /* ---------- Parallelisation (streams × sequence) ---------- */
-
-  section.chart-section {
-    padding: 48px 0 64px;
-    border-top: 1px solid var(--line);
-  }
 
   .legend {
     display: flex;
@@ -978,7 +902,7 @@
   svg.streams.has-selection .stream-edge:not(.path-active) { opacity: 0.04; }
   svg.streams.has-selection .stream-edge.path-active { opacity: 0.85; stroke-width: 1.5; }
   svg.streams.has-selection .critical-path-line { opacity: 0.08; }
-  svg.streams .stream-node.selected .node { stroke: var(--iog-infared); stroke-width: 2.5; }
+  svg.streams .stream-node.selected .node { stroke: var(--brand-accent); stroke-width: 2.5; }
   .stream-node .node { stroke: var(--card-stroke); stroke-width: 1; }
   .stream-node.pivot .node { stroke: var(--iog-infared); stroke-width: 2.5; }
   /* Specified / decided components are settled — dim them so the
@@ -1017,7 +941,7 @@
     pointer-events: none;
   }
   svg.streams.has-selection .demo-phase:not(.selected) { opacity: 0.16; }
-  svg.streams .demo-phase.selected rect { stroke: var(--iog-infared); stroke-width: 2.5; }
+  svg.streams .demo-phase.selected rect { stroke: var(--brand-accent); stroke-width: 2.5; }
 
   .footnote {
     color: var(--text-mute);
@@ -1033,9 +957,6 @@
     border-radius: 3px;
   }
 
-  /* ---------- Footer (wide container override) ---------- */
-
-  footer.landing-footer { max-width: clamp(820px, 92vw, 1600px); }
 </style>
 </head>
 <body>
@@ -1047,7 +968,7 @@
     <a href="index.html#start">Start here</a>
     <a href="standards.html">Standards</a>
     <a href="architecture.html">Architecture</a>
-    <a href="plan.html" class="active">Plan</a>
+    <a href="plan.html" class="active" aria-current="page">Plan</a>
   </div>
 </nav>
 
@@ -1062,20 +983,12 @@
 </button>
 
 <main>
-  <p class="documentation-scope" style="margin: 1rem 0; padding: 1rem; border: 1px solid currentColor;">
-    Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
-    October 2026 remains a recorded milestone, not a delivery confirmation.
-    Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-    and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-    for current publication observations and this checkout's implementation limits.
-  </p>
-
   <section class="hero">
     <div class="container">
-      <img class="doc-logo" src="../assets/logos/Full Logo/Input Output_Full Logo_RGB_Red POS.png" alt="Input Output">
-      <img class="doc-logo-dark" src="../assets/logos/Full Logo/Input Output_Full Logo_RGB_Red NEG.png" alt="Input Output">
+      <img class="doc-logo" src="../assets/midnight-logo-light.png" alt="Midnight">
+      <img class="doc-logo-dark" src="../assets/midnight-logo-dark.png" alt="Midnight">
 
-      <div class="kind">ARC · Working surface</div>
+      <div class="kind">Delivery plan</div>
       <h1>The plan</h1>
       <p class="subtitle">The full requirements now also include P5′ and P11–P16 security properties in <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/PROMISES.md">PROMISES.md</a>; the cards below remain the original P1–P10 presentation. The working surface behind the site: the original ten user-facing promises, the twenty-six component canvases that keep them, the dependency structure between them, the decision spaces still open, and how the work splits across teams. Newcomers should start at the <a href="index.html">overview</a>; this page is for working the plan.</p>
 
@@ -1088,13 +1001,20 @@
         <a href="#what-remains">What remains</a>
         <a href="#parallelisation">Parallelisation</a>
       </nav>
+
+      <p class="documentation-scope">
+        Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
+        October 2026 remains a recorded milestone, not a delivery confirmation.
+        Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
+        and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
+        for current publication observations and this checkout's implementation limits.
+      </p>
     </div>
   </section>
 
-  <section class="promises" id="promises">
+  <section class="section" id="promises">
     <div class="container wide">
       <header class="section-head">
-        <div class="section-kind">Section 1</div>
         <h2>The promises</h2>
         <p>Ten user-facing invariants that v1.0 must hold. Each is stated as something a user (or ecosystem partner) can rely on, with falsifiable invariants underneath. Click any card to see its full statement, the testable invariants, and the components that serve it.</p>
       </header>
@@ -1183,10 +1103,9 @@
     </div>
   </section>
 
-  <section class="components-table" id="components">
+  <section class="section" id="components">
     <div class="container wide">
       <header class="section-head">
-        <div class="section-kind">Section 2</div>
         <h2>The components</h2>
         <p>Every functional surface Passport needs to deliver, in a single searchable list. Filter by promise, category, or open-decision status. Click any row to open the component's full canvas — outcome, dependencies, alternatives, open questions, failure modes.</p>
       </header>
@@ -1234,10 +1153,9 @@
     </div>
   </section>
 
-  <section class="graph" id="dependencies-graph">
+  <section class="section" id="dependencies-graph">
     <div class="container wide">
       <header class="section-head">
-        <div class="section-kind">Section 3</div>
         <h2>The dependency graph</h2>
         <p>Hard-precedence edges between components (B must be settled before A); the identity-and-account core is collapsed into one super-node — click it to see what it contains. Click any other node to open its design space. Toggle the associations to see softer "interacts-with" edges.</p>
       </header>
@@ -1267,10 +1185,9 @@
     </div>
   </section>
 
-  <section class="decisions" id="decisions">
+  <section class="section" id="decisions">
     <div class="container wide">
       <header class="section-head">
-        <div class="section-kind">Section 4</div>
         <h2>The decision spaces</h2>
         <p>Five decision spaces whose answers cascade into multiple component canvases — one resolved, one partially resolved (the fee mechanism is settled, the operator model is open), three open. Each open card names where the decision actually gets made. The bigger the fan-out, the more downstream design unlocks once the question is answered. Click a card for the full framing, its cascade, and its cross-couplings.</p>
       </header>
@@ -1279,10 +1196,9 @@
     </div>
   </section>
 
-  <section class="what-remains" id="what-remains">
+  <section class="section" id="what-remains">
     <div class="container wide">
       <header class="section-head">
-        <div class="section-kind">Section 5</div>
         <h2>What remains, by lane</h2>
         <p>Everything still between here and a ratified, feature-complete v1.0 — standards to draft, reviews commissioned as acceptance criteria, evidence still to gather, client policies to pin down, and the workstreams that remain open decision spaces. Component chips open the canvas in place.</p>
       </header>
@@ -1296,10 +1212,9 @@
     </div>
   </section>
 
-  <section class="chart-section" id="parallelisation">
+  <section class="section" id="parallelisation">
     <div class="container wide">
       <header class="section-head">
-        <div class="section-kind">Section 6</div>
         <h2>Parallelisation — streams &times; sequence</h2>
         <p>How v1.0 work splits across teams: six streams plus a discovery lane, laid out left-to-right by global dep-depth (longest chain to each component, computed from <code>data.js</code>). Streams are not synchronised — gaps are real, indicating where a stream is idle waiting on something elsewhere. The thick red ribbon traces the longest dependency chain (the critical path); whatever sits on it sets the project's minimum duration. Two pivots are flagged: <strong>C1</strong> (the bidirectional core that everything identity-shaped flows through) and <strong>C8</strong> (the cross-cutting hash-discipline gate). Specified and decided components render dimmed, so the bright band is the staffable frontier. Below the streams sits the <strong>Demo phases</strong> lane; click a phase bar to spotlight its components.</p>
       </header>
@@ -1336,7 +1251,7 @@
 </aside>
 
 <footer class="landing-footer">
-  <span>ARC (Advanced Research and Creativity) · Input Output Global · Midnight Passport · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
+  <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
   <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/01<!--/DEPLOY--></span>
 </footer>
 

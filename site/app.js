@@ -469,15 +469,15 @@
       { selector: '.edge-hidden', style: { 'display': 'none' } },
       {
         selector: 'node:active, node:selected',
-        style: { 'border-color': cssVar('--iog-infared'), 'border-width': 3 },
+        style: { 'border-color': cssVar('--brand-accent'), 'border-width': 3 },
       },
       { selector: 'node.faded', style: { 'opacity': 0.25 } },
       { selector: 'edge.faded', style: { 'opacity': 0.1 } },
       {
         selector: 'edge.highlight',
         style: {
-          'line-color': cssVar('--iog-infared'),
-          'target-arrow-color': cssVar('--iog-infared'),
+          'line-color': cssVar('--brand-accent'),
+          'target-arrow-color': cssVar('--brand-accent'),
           'opacity': 1,
           'width': 2.2,
           'z-index': 20,
