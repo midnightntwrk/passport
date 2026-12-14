@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
 <title>Midnight Passport</title>
-<meta name="description" content="Midnight Passport: own it, prove it, delegate it. One place for your identity, your value and your data. Show the answer, not the document. Let apps and agents act for you inside limits you set. Open to builders now; launch in Q1 2027.">
+<meta name="description" content="Midnight Passport: own it, prove it, delegate it. One place for your identity, your value and your data. Show the answer, not the document. Let apps and agents act for you inside limits you set. Open to builders now, with a public launch targeted for Q1 2027.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Barlow:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -129,7 +129,6 @@
     letter-spacing: 0.12em;
     color: var(--good);
   }
-  .fact-kicker.plan { color: var(--brand-accent); }
   .fact h3 {
     font-family: var(--font-display);
     font-size: 1.08rem;
@@ -647,7 +646,7 @@
         <div class="trio-card">
           <div class="trio-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.5"/></svg></div>
           <h3>Data</h3>
-          <p>Your private history, encrypted on your phone and backed up to a drive you already use.</p>
+          <p>The design keeps your private history encrypted on your device and lets you choose where to back it up.</p>
           <ul class="traits"><li>Encrypted on device</li><li>Backed up where you choose</li><li>Recovery, not just locks</li></ul>
         </div>
       </div>
@@ -683,7 +682,7 @@
             <div class="grant-row"><span>Pay $50</span><span class="verdict ok">Allowed</span></div>
             <div class="grant-row"><span>Take everything</span><span class="verdict no">Blocked</span></div>
           </div>
-          <p class="pair-caption">Hand over the valet key, not your house keys. The limit lives in your Passport, not in a promise the app makes, and it travels with you to other chains. Take it back in one tap.</p>
+          <p class="pair-caption">In this example, your Passport account enforces Lendo&rsquo;s spending limit. You can revoke the grant. Extending allowances to other chains is part of the longer-term rollout.</p>
         </div>
       </div>
     </div>
@@ -723,12 +722,12 @@
           <span class="now-pill">Now</span>
           <div class="step-when">December 2026</div>
           <h3>Open to builders</h3>
-          <p>Developers, creators and partners start building Passport into their apps.</p>
+          <p>Explore account creation and payments in the SDK development branch. The SDK roadmap tracks the work towards beta.</p>
         </div>
         <div class="step">
           <div class="step-when">Q1 2027</div>
-          <h3>Launch</h3>
-          <p>People start using Passport, with apps ready for them on day one.</p>
+          <h3>Public launch target</h3>
+          <p>The rollout plan targets Q1 for people to start using Passport with participating apps.</p>
         </div>
         <div class="step">
           <div class="step-when">Next</div>
@@ -749,15 +748,15 @@
       <header class="section-head">
         <div class="section-kind">Start here</div>
         <h2>Three doors, by role</h2>
-        <p>Builders: get started with Midnight Passport now. Everyone else: see you at launch in Q1 2027.</p>
+        <p>Start with the SDK examples to build an app, or follow the reference contract and standards to review the protocol.</p>
       </header>
       <div class="router">
         <div class="route lead">
           <h3>dApp and agent builders</h3>
           <ul>
-            <li><a href="https://github.com/midnightntwrk/midnight-passport-sdk" target="_blank" rel="noopener">The Passport SDK repository ↗</a>: start with the README.</li>
-            <li><a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/main/docs/architecture.md" target="_blank" rel="noopener">Architecture ↗</a>: <code>mn-passport-connect</code> for dApps, <code>mn-passport-agent</code> for agents.</li>
-            <li><a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/main/docs/roadmap/roadmap.md" target="_blank" rel="noopener">The SDK roadmap ↗</a>: milestones, epics and stories, each a GitHub issue.</li>
+            <li>Explore the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/tree/develop/examples/passport-page" target="_blank" rel="noopener">account creation example on the SDK development branch ↗</a>.</li>
+            <li>Read the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/architecture.md" target="_blank" rel="noopener">SDK architecture ↗</a> for the dApp connector and agent interfaces.</li>
+            <li>Find the milestones and their implementation issues in the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/roadmap/roadmap.md" target="_blank" rel="noopener">SDK roadmap ↗</a>.</li>
           </ul>
         </div>
         <div class="route">
@@ -785,23 +784,39 @@
       <header class="section-head">
         <div class="section-kind">Status</div>
         <h2>Where the work stands</h2>
-        <p>A component is <b>specified</b> when a standard or draft documents its design, <b>decided</b> when a choice is recorded, an <b>open decision</b> when the design space is still live, and <b>in design</b> otherwise. These labels do not imply implementation, release or completed review; the linked evidence and upstream lifecycle record those separately.</p>
+        <p>A component is <b>specified</b> when a standard or draft documents its design, <b>decided</b> when a choice is recorded, an <b>open decision</b> when the design space is still live, and <b>in design</b> otherwise. For implementation and review status, follow the test records below and the canonical proposals in the standards register.</p>
         <p class="status-updated" id="statusUpdated"></p>
-        <p><a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">19 October standards reconciliation and dated release evidence ↗</a></p>
+        <p><a href="https://github.com/midnightntwrk/passport/blob/main/docs/README.md" target="_blank" rel="noopener">Project documentation ↗</a> · <a href="standards.html">Standards register</a> · <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">October status report with 2 November addendum ↗</a></p>
       </header>
 
       <div class="facts">
-        <a class="fact" href="https://github.com/midnightntwrk/passport/pull/174" target="_blank" rel="noopener"><span class="fact-kicker">Merged</span><h3>Compact 0.35 baseline</h3><p>Recovery, unshielded grant evidence and key-regeneration drafts are also on main. Deployment waves retain the 15,000-byte verifier budget.</p></a>
-        <a class="fact" href="https://github.com/midnightntwrk/passport/pull/175" target="_blank" rel="noopener"><span class="fact-kicker plan">Merged PR #175</span><h3>Real passkey account control</h3><p>A Safari passkey approved an account-key rotation on localnet under the bounded WebAuthn profile. Broader browser and PRF support remain.</p></a>
-        <a class="fact" href="https://github.com/midnightntwrk/passport/pull/176" target="_blank" rel="noopener"><span class="fact-kicker plan">Merged PR #176</span><h3>Caller-bound grants</h3><p>Immediate-caller pins passed on-node checks, including refusal of a fabricated-caller proof. Fresh combined-build/client-ABI/P-256 caller validation remains.</p></a>
-        <a class="fact" href="https://github.com/midnightntwrk/passport/pull/177" target="_blank" rel="noopener"><span class="fact-kicker plan">Merged PR #177</span><h3>Viewing-key sharing</h3><p>192-byte inbox envelopes restored test devices that spent before and after rotation. Automated PASS with software credentials and synthetic PRF. Real authenticator PRF and the dApp/grant journey remain follow-up work.</p></a>
+        <a class="fact" href="https://github.com/midnightntwrk/passport/blob/d17902e/experiments/wide-signatures/COMPARISON.md" target="_blank" rel="noopener">
+          <span class="fact-kicker">8 Dec · benchmark merged</span>
+          <h3>Signature verification costs</h3>
+          <p>The 4 December measurements compare P-384, P-521, Ed448 and ML-DSA circuits using Compact 0.37.0, runtime 0.22.0 and bundled ZKIR 3.2.0. They measure circuit size. Proof times for the larger circuits are estimates.</p>
+        </a>
+        <a class="fact" href="https://github.com/midnightntwrk/passport/blob/9aed517/contract/GRANT-AUTHENTICATION.md#recorded-evidence" target="_blank" rel="noopener">
+          <span class="fact-kicker">4 Dec · reference implementation</span>
+          <h3>Grants can authorise app actions</h3>
+          <p>A grantee key updated a name resolver through a schema-6 account. The proof server proved 52 calls across 28 transactions. Ledger v9 verified them in memory with fees disabled.</p>
+        </a>
+        <a class="fact" href="https://github.com/midnightntwrk/passport/pull/232" target="_blank" rel="noopener">
+          <span class="fact-kicker">2 Dec · funded localnet</span>
+          <h3>Account-to-account payments</h3>
+          <p>Two funded schema-5 accounts settled unshielded payments on localnet. The reference wallet combined the payer&rsquo;s withdrawal and the recipient&rsquo;s deposit in one transaction.</p>
+        </a>
+        <a class="fact" href="https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451" target="_blank" rel="noopener">
+          <span class="fact-kicker">30 Nov · upstream amendment</span>
+          <h3>Register a passkey after deployment</h3>
+          <p>MIP-0013 now allows an account to obtain its address before the user registers a first passkey. The reference flow requires approval from both the temporary key and the new passkey.</p>
+        </a>
       </div>
 
       <div class="status-tiles" id="statusTiles"></div>
       <div class="glance-map" id="glanceMap"></div>
 
       <h3 class="timeline-head">The evidence trail</h3>
-      <p class="timeline-hint">Newest first; every entry is backed by an artefact — an experiment against a real node, a merge in the upstream proposal repository, or a decision record. Component chips open the component&rsquo;s design record (its canvas) in place; experiment links go to the code.</p>
+      <p class="timeline-hint">Follow the dated merges, measurements and decisions behind the rollout, newest first. Open a source for the original record or select a component to read its design notes.</p>
       <ol class="progress-timeline" id="progressTimeline"></ol>
       <details class="timeline-more" id="timelineMore">
         <summary id="timelineMoreLabel">Show the earlier evidence</summary>
@@ -828,13 +843,13 @@
         <div class="ask">
           <span class="ask-who">Everyone</span>
           <h3>Review MIP-0012 and MIP-0013</h3>
-          <p>Both keystone standards are open for comment upstream, with the errata the implementation surfaced already folded in; ecosystem review is what moves them toward acceptance.</p>
+          <p>Both proposals are open for review. The recovery amendment specifies how to retire the previous device set. Individual-device removal still needs review against the reference account.</p>
           <span><a href="standards.html">The register, with upstream links →</a></span>
         </div>
         <div class="ask">
           <span class="ask-who">Partner wallets</span>
           <h3>Build the second implementation</h3>
-          <p>The reference implementation exists and its conformance suites pass. A second, independent implementation by another team is the remaining evidence the standards&rsquo; path to Active calls for.</p>
+          <p>The reference account supplies test vectors and dated implementation evidence. A second team can use them to demonstrate interoperability and contribute evidence for the standards&rsquo; path to Active.</p>
           <span><a href="standards.html#implementers">Start here →</a></span>
         </div>
         <div class="ask">
@@ -864,7 +879,7 @@
 
 <footer class="landing-footer">
   <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output</span>
-  <span class="footer-meta"><!--DEPLOY-->Updated 2026/12/12<!--/DEPLOY--></span>
+  <span class="footer-meta"><!--DEPLOY-->Updated 2026/12/14<!--/DEPLOY--></span>
 </footer>
 
 <script>
@@ -917,19 +932,14 @@
   const tilesHost = document.getElementById('statusTiles');
   if (tilesHost) {
     const mips = data.mips || [];
-    const publishedOurs = mips.filter(m => m.kind === 'mip' && /^Published/.test(m.status || '')).length;
-    const mergedMps = mips.filter(m => (m.upstream || '').includes('/mps/')).length;
-    const adopted = mips.filter(m => m.kind === 'upstream' && !(m.upstream || '').includes('/mps/')).length;
+    const publishedMips = mips.filter(m => (m.upstream || '').includes('/mips/')).length;
+    const publishedMps = mips.filter(m => (m.upstream || '').includes('/mps/')).length;
     const pipeline = mips.filter(m => m.lifecycle === 'Not yet filed').length;
-    const submitted = mips.filter(m => m.lifecycle === 'Submitted draft').length;
     const tiles = [
-      { v: publishedOurs, label: 'MIPs published upstream — ours', dot: 's-specified' },
-      { v: mergedMps,     label: 'Problem statements merged upstream — ours', dot: 's-specified' },
-      { v: adopted,       label: 'Upstream standards adopted', dot: 's-decided' },
-      { v: submitted,     label: 'Open upstream solution submissions', dot: 's-neutral' },
-      { v: pipeline,      label: 'Local drafts / outlines, not yet filed', dot: 's-neutral' },
-      { v: (data.experiments || []).filter(e => /^Complete/.test(e.status || '')).length,
-        label: 'Experiments complete', dot: 's-neutral' },
+      { v: publishedMips, label: 'Published MIPs in the register', dot: 's-specified' },
+      { v: publishedMps, label: 'Published problem statements in the register', dot: 's-specified' },
+      { v: pipeline, label: 'Local drafts and outlines awaiting submission', dot: 's-neutral' },
+      { v: (data.experiments || []).length, label: 'Experiment and reference records', dot: 's-neutral' },
     ];
     tilesHost.innerHTML = tiles.map(t => `
       <div class="stat-tile">
@@ -958,7 +968,7 @@
   }
 
   // ---- Evidence trail: newest first, earlier entries collapsed ----
-  const KIND_LABEL = { validated: 'Validated', upstream: 'Upstream', standard: 'Standard drafted', decided: 'Decided' };
+  const KIND_LABEL = { validated: 'Validated', upstream: 'Upstream', standard: 'Standard drafted', decided: 'Decided', merged: 'Merged', roadmap: 'Roadmap' };
   const compById = Object.fromEntries(comps.map(c => [c.id, c]));
   const expById = Object.fromEntries((data.experiments || []).map(e => [e.id, e]));
   function timelineItem(m) {
@@ -974,6 +984,10 @@
                  title="${esc(ex.summary || ex.name)}">${esc(ex.name)} ↗</a>`;
     });
     const trail = chips.concat(evidence).filter(Boolean);
+    if (m.source) {
+      trail.push(`<a class="progress-chip progress-evi" href="${esc(m.source)}" target="_blank" rel="noopener"
+                     aria-label="Source for ${esc(m.title)}">Source ↗</a>`);
+    }
     return `
       <li class="progress-item kind-${esc(m.kind)}">
         <div class="progress-when">${esc(m.when)}</div>

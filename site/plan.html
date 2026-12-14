@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
 <title>Midnight Passport — The Plan</title>
-<meta name="description" content="The Midnight Passport working surface: the original ten promises, twenty-six component canvases, the dependency graph, the open decisions, and the parallelisation map.">
+<meta name="description" content="Passport’s component design, dependencies and original demo phases, with the December 2026 builder roadmap and Q1 2027 public launch target.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Barlow:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -988,9 +988,9 @@
       <img class="doc-logo" src="../assets/midnight-logo-light.png" alt="Midnight">
       <img class="doc-logo-dark" src="../assets/midnight-logo-dark.png" alt="Midnight">
 
-      <div class="kind">Delivery plan</div>
+      <div class="kind">Design and delivery</div>
       <h1>The plan</h1>
-      <p class="subtitle">The full requirements now also include P5′ and P11–P16 security properties in <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/PROMISES.md">PROMISES.md</a>; the cards below remain the original P1–P10 presentation. The working surface behind the site: the original ten user-facing promises, the twenty-six component canvases that keep them, the dependency structure between them, the decision spaces still open, and how the work splits across teams. Newcomers should start at the <a href="index.html">overview</a>; this page is for working the plan.</p>
+      <p class="subtitle">Follow the ten original user promises through 26 component designs, their dependencies and the decisions they rely on. For the December 2026 builder phase, the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/roadmap/roadmap.md">SDK roadmap</a> tracks implementation work from foundation and account management through recovery and integration.</p>
 
       <nav class="plan-jump" aria-label="On this page">
         <span class="plan-jump-label">On this page</span>
@@ -1003,11 +1003,9 @@
       </nav>
 
       <p class="documentation-scope">
-        Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
-        October 2026 remains a recorded milestone, not a delivery confirmation.
-        Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-        and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-        for current publication observations and this checkout's implementation limits.
+        Public launch is targeted for Q1 2027. Agent allowances and broader wallet and payment-network integrations follow in the <a href="index.html#rollout">product rollout</a>.
+        On the SDK’s <code>develop</code> branch, the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/pull/181">account creation example</a> takes a user through passkey registration and activation, with CI coverage on a simulated chain.
+        The May–October 2026 demo phases below preserve the original design sequence.
       </p>
     </div>
   </section>
@@ -1016,7 +1014,7 @@
     <div class="container wide">
       <header class="section-head">
         <h2>The promises</h2>
-        <p>Ten user-facing invariants that v1.0 must hold. Each is stated as something a user (or ecosystem partner) can rely on, with falsifiable invariants underneath. Click any card to see its full statement, the testable invariants, and the components that serve it.</p>
+        <p>These cards cover the original P1–P10 promises. Open a card for the invariants and components behind it. The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/PROMISES.md">full requirements</a> also cover P5′ and the P11–P16 security properties.</p>
       </header>
       <div id="promisesGrid" class="promises-grid"></div>
 
@@ -1107,7 +1105,7 @@
     <div class="container wide">
       <header class="section-head">
         <h2>The components</h2>
-        <p>Every functional surface Passport needs to deliver, in a single searchable list. Filter by promise, category, or open-decision status. Click any row to open the component's full canvas — outcome, dependencies, alternatives, open questions, failure modes.</p>
+        <p>Each row is a component in the target design. Filter by promise, category or decision status, then open a row to see its dependencies and failure modes. “Decided” records a design choice. “Specified” records a written specification.</p>
       </header>
 
       <div class="table-controls">
@@ -1200,7 +1198,7 @@
     <div class="container wide">
       <header class="section-head">
         <h2>What remains, by lane</h2>
-        <p>Everything still between here and a ratified, feature-complete v1.0 — standards to draft, reviews commissioned as acceptance criteria, evidence still to gather, client policies to pin down, and the workstreams that remain open decision spaces. Component chips open the canvas in place.</p>
+        <p>These lanes group outstanding work in the architecture plan, including standards reviews, implementation evidence and client policy. Select a component for its design record. For the builder backlog and issue dependencies, see the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/roadmap/roadmap.md">SDK roadmap</a>.</p>
       </header>
 
       <div class="waiting-on-block">
@@ -1216,7 +1214,7 @@
     <div class="container wide">
       <header class="section-head">
         <h2>Parallelisation — streams &times; sequence</h2>
-        <p>How v1.0 work splits across teams: six streams plus a discovery lane, laid out left-to-right by global dep-depth (longest chain to each component, computed from <code>data.js</code>). Streams are not synchronised — gaps are real, indicating where a stream is idle waiting on something elsewhere. The thick red ribbon traces the longest dependency chain (the critical path); whatever sits on it sets the project's minimum duration. Two pivots are flagged: <strong>C1</strong> (the bidirectional core that everything identity-shaped flows through) and <strong>C8</strong> (the cross-cutting hash-discipline gate). Specified and decided components render dimmed, so the bright band is the staffable frontier. Below the streams sits the <strong>Demo phases</strong> lane; click a phase bar to spotlight its components.</p>
+        <p>The six workstreams and discovery lane show the order in which component designs depend on one another. Horizontal position counts dependency steps. The red ribbon follows a representative path through C1 (account identity) and C8 (domain separation). Dimmed components have a recorded decision or specification. Select an original demo phase to highlight its components.</p>
       </header>
 
       <div class="legend">
@@ -1229,7 +1227,7 @@
         <span class="legend-item"><span class="legend-swatch s6"></span>6 · Ecosystem</span>
         <span class="legend-item"><span class="legend-swatch critical"></span>Critical path</span>
         <span class="legend-item"><span class="legend-swatch pivot-marker"></span>Pivot</span>
-        <span class="legend-item"><span class="legend-swatch demo-phase"></span>Demo phase</span>
+        <span class="legend-item"><span class="legend-swatch demo-phase"></span>Original demo phase</span>
         <span class="legend-item"><span class="legend-swatch dimmed"></span>Specified / decided (dimmed)</span>
       </div>
 
@@ -1252,7 +1250,7 @@
 
 <footer class="landing-footer">
   <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
-  <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/01<!--/DEPLOY--></span>
+  <span class="footer-meta"><!--DEPLOY-->Updated 2026/12/14<!--/DEPLOY--></span>
 </footer>
 
 <script src="https://unpkg.com/cytoscape@3.30.4/dist/cytoscape.min.js" integrity="sha384-H3uzGzTfGHUAumB8+s4GEdfFwzAceN9wCCndN8AXubWKFIPuBSWKKtWDx7RhSf/z" crossorigin="anonymous"></script>

@@ -24,11 +24,12 @@
     transition: border-color .15s ease, background .15s ease;
     scroll-margin-top: 90px;
   }
-  .mip-card:target {
+  .mip-card:target, .mip-card:has(.mip-head:target) {
     border-color: var(--brand-accent);
     background: var(--bg-soft);
   }
   .mip-head {
+    scroll-margin-top: 90px;
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
@@ -416,18 +417,15 @@
       </nav>
 
       <div class="kind">Standards register</div>
-      <h1>Standards &amp; feature-complete v1.0</h1>
-      <p class="subtitle">The published standards include MIP-0012 (custody), MIP-0013 (account authorisation), MIP-0020 (prover-key regeneration), MIP-0022 (recovery), and MIP-0030 (ECDSA authorisation). MIP-0030 is Draft; the other four are Proposed. The MIP-0013/0022 recovery-retirement amendment is merged. Publication, implementation evidence, and acceptance remain distinct milestones.</p>
+      <h1>Standards for Passport v1.0</h1>
+      <p class="subtitle">Seven proposals behind Passport are published with Proposed status. MIP-0012 covers custody, MIP-0013 account authorisation, MIP-0020 prover keys, MIP-0021 domain separation and MIP-0022 recovery. MIP-0030 adds ECDSA authorisation and MIP-0033 defines scoped grants and dApp connection.</p>
 
       <div class="symbiosis-banner">
-        The demo and the standards are one body of work at two speeds — the demo side lives at <a href="demo.html#demo">The October demo →</a>
+        See how these proposals fit together in <a href="demo.html">the account lifecycle →</a>
       </div>
 
       <p class="documentation-scope">
-        Reference reconciliation 2026/11/06 against Passport main fc19e47 and standards 02fce36.
-        The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-        records pinned lifecycle observations; the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-        separates implementation, dated evidence and remaining conformance work.
+        Lifecycle states checked on 14 December 2026 against the <a href="https://github.com/midnightntwrk/midnight-improvement-proposals/tree/443d8bae9510bd5d22c29a68895167b943feb530/mips">canonical proposals</a>. Each proposal lists its own acceptance work. The <a href="https://github.com/midnightntwrk/passport/blob/c13d35fb64bb30d833388567e3597c457dc06672/contract/README.md">reference account</a> records which operations have been implemented and tested.
       </p>
     </div>
   </section>
@@ -438,11 +436,11 @@
         <h2>For implementers: start here</h2>
         <ol>
           <li><b>Read <a href="#MIP-0012">MIP-0012</a></b> — how a contract holds and releases unshielded and shielded value, with authorisation abstracted to one seam.</li>
-          <li><b>Then <a href="#MIP-0013">MIP-0013</a></b> — the device set, revocation epochs, the bootstrap, and the seam instantiated with in-circuit Schnorr over JubJub.</li>
-          <li><b>Clone the <a href="https://github.com/midnightntwrk/passport/tree/main/contract" target="_blank" rel="noopener">reference implementation</a></b> — both standards in one deployment, with the conformance suites the standards require and an independent bit-exact Rust signer.</li>
-          <li><b>Build your signer first</b> — it needs only JubJub arithmetic and SHA-256, no Midnight stack, so approval is separable from proving from day one.</li>
+          <li><b>Then <a href="#MIP-0013">MIP-0013</a></b> — enrolment, revocation, recovery and the JubJub authorisation profile. The <a href="https://github.com/midnightntwrk/midnight-improvement-proposals/pull/451">30 November amendment</a> allows first-passkey registration after deployment.</li>
+          <li><b>Clone the <a href="https://github.com/midnightntwrk/passport/tree/main/contract" target="_blank" rel="noopener">reference implementation</a></b> — schema 6 includes device authorisation, custody, grants and recovery. Its test records identify the exact source and verifier set exercised in each run.</li>
+          <li><b>Check your signing profile</b> against the reference vectors. MIP-0013 specifies JubJub signing. <a href="#MIP-0030">MIP-0030</a> defines secp256k1 and bounded P-256 WebAuthn authorisation.</li>
         </ol>
-        <p class="implementers-note">A second, independent implementation is the standards&rsquo; remaining path-to-Active evidence — if you build one, say so in the upstream discussions. Toolchain versions are pinned in the reference implementation&rsquo;s manifests; keep the prover and ledger payload formats version-paired, which is the first skew a fresh build hits.</p>
+        <p class="implementers-note">An independent wallet implementation can contribute interoperability evidence. Use each proposal&rsquo;s testing and acceptance criteria to report the cases exercised, and include the reference revision, compiler and SDK versions.</p>
       </div>
     </div>
   </section>
@@ -452,12 +450,12 @@
       <header class="section-head">
         <div class="section-kind">Pipeline</div>
         <h2>The MIP pipeline</h2>
-        <p>Sequenced by dependency. Every MIP names an external co-author or committed reviewer from the start — that is what makes it portable across wallets rather than a Passport-shaped specification. STD-03 is a cryptographic prerequisite that ships before any MIP that hashes user state. Each card carries its upstream lifecycle state and links its evidence.</p>
+        <p>Use the canonical links to read the published text and its lifecycle state. Cards with a local identifier track design or compatibility work in Passport. For example, STD-03 tracks how existing Passport encodings fit the MIP-0021 convention.</p>
       </header>
 
       <div class="mips" id="mipsList"></div>
 
-      <p class="id-footnote">Four-digit identifiers are assigned upstream. Former workspace labels MIP-4, MIP-9 and MIP-KEYGEN now map to MIP-0022, MIP-0030 and MIP-0020. Remaining short labels are local pipeline items. STD-03 tracks local compatibility/catalogue work against the published MIP-0021 convention.</p>
+      <p class="id-footnote">Four-digit identifiers are assigned upstream. Former workspace labels MIP-4, MIP-9, MIP-10 and MIP-KEYGEN now map to MIP-0022, MIP-0030, MIP-0033 and MIP-0020, respectively. Remaining short labels are local pipeline items. STD-03 tracks local compatibility/catalogue work against the published MIP-0021 convention.</p>
     </div>
   </section>
 
@@ -503,7 +501,7 @@
       <header class="section-head">
         <div class="section-kind">Symbiosis</div>
         <h2>Shared with the MVP</h2>
-        <p>The demo consumes pinned contract builds while reference implementation and standards work continue. Use the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">dated development status and 2 November ACC update</a> for merged work, published MIPs, remaining validation and dated release evidence. The <a href="demo.html#picks">original demo picks</a> are retained as planning history.</p>
+        <p>Builders can use the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/roadmap/roadmap.md">SDK roadmap</a> to track integration work during the December builder phase. The <a href="index.html#rollout">rollout timeline</a> gives the Q1 2027 launch target. The <a href="demo.html#picks">October demo choices</a> document the earlier prototype.</p>
       </header>
 
       <div class="crossovers-grid" id="crossovers"></div>
@@ -514,7 +512,7 @@
     <div class="container">
       <div class="engage">
         <h2>Engage</h2>
-        <p>Both keystone MIPs are Proposed upstream and open for review. Three errata the implementation surfaced are merged, and two measured gaps in MIP-0013 (a weak-key rejection, and a device identity so that removal revokes a device) are recorded with a remedy proposed; beyond those, what remains is exactly the ecosystem scrutiny that moves a proposal toward acceptance. Comment where the standards live; file issues where the plan lives.</p>
+        <p>The custody and authorisation proposals are open for ecosystem review. Partner wallets can contribute test vectors and independent implementation results. Reviewers can compare the published <a href="https://github.com/midnightntwrk/midnight-improvement-proposals/blob/443d8bae9510bd5d22c29a68895167b943feb530/mips/mip-0033-scoped-grants.md">MIP-0033 spending grants</a> with the <a href="https://github.com/midnightntwrk/passport/blob/main/contract/GRANT-AUTHENTICATION.md">schema-6 authentication extension</a> implemented in the reference.</p>
         <div class="engage-links">
           <a href="https://github.com/midnightntwrk/midnight-improvement-proposals/discussions" target="_blank" rel="noopener">Upstream discussions ↗</a>
           <a href="https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0012-native-asset-custody.md" target="_blank" rel="noopener">MIP-0012 upstream ↗</a>
@@ -535,7 +533,7 @@
 
 <footer class="landing-footer">
   <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="demo.html">demo</a></span>
-  <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/01<!--/DEPLOY--></span>
+  <span class="footer-meta"><!--DEPLOY-->Updated 2026/12/14<!--/DEPLOY--></span>
 </footer>
 
 <script src="data.js"></script>
@@ -595,7 +593,7 @@
         : '';
       return `
         <div class="mip-card" id="${m.id}">
-          <div class="mip-head">
+          <div class="mip-head"${m.id === 'MIP-0033' ? ' id="MIP-10"' : ''}>
             <span class="mip-id">${m.id}</span>
             ${badge}
             <h3 class="mip-title">${escapeHtml(m.title)}</h3>

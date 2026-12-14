@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
-<meta name="description" content="How a Midnight Passport account works: the whole system on one screen, the six-step lifecycle, the evidence, and the October 2026 demo plan.">
+<meta name="description" content="How a Midnight Passport account works: the whole system on one screen, the six-step lifecycle, reference evidence, December 2026 builder resources and the October demo archive.">
 <title>Midnight Passport — How it works</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -352,20 +352,16 @@
         <span>How it works</span>
       </nav>
 
-      <div class="kind">Explainer · The October demo</div>
+      <div class="kind">Account lifecycle · December 2026</div>
       <h1>How Passport works</h1>
-      <p class="subtitle">One account is one contract on the Midnight ledger. No seed phrase exists anywhere: each device holds a secret derived from its passkey, the chain holds only hashes and proofs, and losing every device does not lose the account. This page shows the whole system on one screen, walks the account lifecycle in six steps, and ends with what the <a href="#demo">October demo</a> puts on a screen.</p>
+      <p class="subtitle">A Passport account is a contract on the Midnight ledger. Follow a payment from a device signature to a contract check, see how a dApp can spend within a grant, and learn how a configured guardian quorum can restore the same account. The <a href="#demo">October demo record</a> documents an earlier app release.</p>
 
       <div class="symbiosis-banner">
-        The demo and the standards are one body of work at two speeds — the standards side lives at <a href="standards.html">Standards &amp; v1.0 →</a>
+        Read the proposals behind these account operations in <a href="standards.html">Standards &amp; v1.0 →</a>
       </div>
 
       <p class="documentation-scope">
-        Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
-        October 2026 remains a recorded milestone, not a delivery confirmation.
-        Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-        and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-        for current publication observations and this checkout's implementation limits.
+        December 2026 is the builder phase. Start with the <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/roadmap/roadmap.md">SDK roadmap</a> for integration work and the <a href="https://github.com/midnightntwrk/passport/blob/c13d35fb64bb30d833388567e3597c457dc06672/contract/README.md">reference contract</a> for implemented operations and test evidence. On 2 December, SDK <a href="https://github.com/midnightntwrk/midnight-passport-sdk/pull/181">account creation</a> and <a href="https://github.com/midnightntwrk/midnight-passport-sdk/pull/188">NIGHT payment by name</a> examples merged into its development branch. The <a href="index.html#rollout">public rollout</a> targets Q1 2027 for launch.
       </p>
     </div>
   </section>
@@ -389,7 +385,7 @@
                   <span class="actor-name">Your devices</span><span class="actor-sub">passkeys · peers</span>
                 </div>
                 <div class="chips"><span class="chip secret">⚿ device secret (one per device)</span></div>
-                <div class="actor-note">Each secret is re-derived from its passkey behind biometrics on every use, and never stored. Devices are peers: any enrolled device can act, enrol another, or revoke one.</div>
+                <div class="actor-note">Each enrolled device authorises an operation with its own signing key. A WebAuthn authenticator keeps its P-256 private key and returns a signature after user verification. Enrolled devices can add or remove entries.</div>
               </div>
               <div class="actor">
                 <div class="actor-head">
@@ -397,7 +393,7 @@
                   <span class="actor-name">A connected dApp</span><span class="actor-sub">scoped, revocable</span>
                 </div>
                 <div class="chips"><span class="chip secret">⚿ grant secret</span></div>
-                <div class="actor-note">Holds its own secret, never your keys. Its scope (one token color, a spending cap) lives on-chain and is enforced by the circuit; revocation makes the secret worthless.</div>
+                <div class="actor-note">The dApp signs with its own key. The account checks the grant&rsquo;s asset, spending limits, expiry and revocation state when it authorises a withdrawal.</div>
               </div>
               <div class="actor">
                 <div class="actor-head">
@@ -427,15 +423,15 @@
               </div>
               <div class="lrow">
                 <div class="lrow-top"><span class="k">devices</span><span class="v"><span class="lchip">phone@e0</span><span class="lchip">laptop@e0</span></span></div>
-                <div class="why">Hashes of device secrets, stamped with the epoch they joined at. The contract can recognise an enrolled device; nothing here identifies you.</div>
+                <div class="why">The ledger stores rolling device-entry commitments. The device labels here are for illustration. A device supplies the signature and opening needed to use its entry.</div>
               </div>
               <div class="lrow">
                 <div class="lrow-top"><span class="k">device_epoch</span><span class="v">0</span></div>
-                <div class="why">Bumping the epoch retires every device and grant in one step. Recovery leans on exactly this.</div>
+                <div class="why">Recovery finalisation clears all prior device entries, installs the successor and advances the epoch. Grants issued under the old epoch cease to authorise calls.</div>
               </div>
               <div class="lrow">
                 <div class="lrow-top"><span class="k">round</span><span class="v">6</span></div>
-                <div class="why">Bumped by every authorised call, so no transaction can be replayed.</div>
+                <div class="why">The shared account round orders custody updates. Device and grant operations also check their own authorisation counters.</div>
               </div>
               <div class="lrow">
                 <div class="lrow-top"><span class="k">night_balances</span><span class="v">NIGHT: 400</span></div>
@@ -446,12 +442,12 @@
                 <div class="why">Shielded holdings are sealed commitments with an encrypted inbox for the owner. Amount and token type are not readable on-chain.</div>
               </div>
               <div class="lrow">
-                <div class="lrow-top"><span class="k">grants</span><span class="v"><span class="lchip">AMBER · cap 300 · spent 250</span></span></div>
-                <div class="why">The scope of each dApp grant: token color, cumulative cap, spend so far. The circuit enforces it, not the dApp&rsquo;s goodwill.</div>
+                <div class="lrow-top"><span class="k">grants</span><span class="v"><span class="lchip">scope commitment · spent commitment</span></span></div>
+                <div class="why">The grantee opens commitments to its scope and spending total. The circuit checks the requested amount against the cap and commits the new total.</div>
               </div>
               <div class="lrow">
-                <div class="lrow-top"><span class="k">recovery</span><span class="v"><span class="lchip">commit(r₁)</span><span class="lchip">φ₁</span><span class="lchip">φ₂</span><span class="lchip">nonce</span></span></div>
-                <div class="why">One hash of the recovery secret plus a few public points, provably useless without a quorum of guardians. Ninety-six bytes covers a three-of-five setup.</div>
+                <div class="lrow-top"><span class="k">recovery</span><span class="v"><span class="lchip">recovery public key</span><span class="lchip">φ₁</span><span class="lchip">φ₂</span><span class="lchip">nonce</span></span></div>
+                <div class="why">The account publishes a recovery verification key, guardian-session data and a wrapped viewing key. Guardians keep their own private keys off-chain.</div>
               </div>
             </div>
           </div>
@@ -459,7 +455,7 @@
       </div>
 
       <div class="golden-rule">
-        <b>The golden rule.</b> The only things that ever cross the dashed line are commitments (hashes of secrets), zero-knowledge proofs about secrets, and public recovery points that leak nothing. No secret crosses, and neither does anything about who you are: no username, no biometrics, no identity.
+        <b>The golden rule.</b> Device private keys and biometric checks stay with the signer. The public ledger records contract calls, public balances, commitments and proofs. A wallet also needs viewing material to read its shielded inbox.
       </div>
     </div>
   </section>
@@ -477,7 +473,7 @@
           <div class="step-n">1</div>
           <div>
             <h3>Create</h3>
-            <p>Your first device establishes a signing key and deploys the account with a bootstrap commitment and public encryption key. The reference supports JubJub and k256; merged PR #175 adds authenticator-held P-256 signing under a bounded WebAuthn profile. Guardian recovery is configured through a separate session ceremony.</p>
+            <p>The reference supports JubJub, secp256k1 and a bounded P-256 WebAuthn profile. Its <a href="https://github.com/midnightntwrk/passport/blob/main/contract/SIGNED-BOOTSTRAP.md">signed bootstrap</a> lets a wallet deploy the account first, register its address with the authenticator and activate the first passkey with both signatures. Guardian recovery requires a separate configuration.</p>
             <div class="crosses"><b>Crosses</b> bootstrap commitment + public encryption key · signing secrets stay off-chain</div>
           </div>
         </div>
@@ -485,7 +481,7 @@
           <div class="step-n">2</div>
           <div>
             <h3>Add a device</h3>
-            <p>A second device makes its own passkey and secret. Any already-enrolled device authorises the addition with a proof, and the newcomer&rsquo;s commitment is enrolled at the current epoch. There is no primary device: all devices are equals.</p>
+            <p>A second device creates its own signing credential. An enrolled device authorises the addition, and the account records the new entry. Removing an entry can leave other entries or grants held by the same key valid.</p>
             <div class="crosses"><b>Crosses</b> one proof + one commitment</div>
           </div>
         </div>
@@ -517,7 +513,7 @@
           <div class="step-n">6</div>
           <div>
             <h3>Recover</h3>
-            <p>Guardians retain their own keys but no per-account shares. A quorum reconstructs the session secret off-chain. In the merged reference tranche, recovery and successor signatures authorise a two-phase flow with a veto window. Finalisation installs a fresh device and advances the epoch, retiring old devices and grants at the same account address. A separate wrapped viewing key restores visibility; wallet transport and multi-session cryptographic review remain.</p>
+            <p>Guardians retain their own keys but no per-account shares. A quorum reconstructs the session secret off-chain. In the reference contract, recovery and successor signatures authorise a two-phase flow with a veto window. Finalisation clears every prior device entry, installs the successor and advances the epoch, invalidating earlier grants at the same account address. A separate wrapped viewing key restores visibility; wallet transport and multi-session cryptographic review remain.</p>
             <div class="crosses"><b>Crosses</b> proofs + recovery state updates · reconstructed secrets are not proof witnesses</div>
             <div class="rule-note"><strong>Load-bearing rule.</strong> Every published backup uses a fresh secret and a fresh session nonce, and any change to the guardian set is a full re-ceremony. Rotation is what makes removing a guardian real.</div>
           </div>
@@ -530,8 +526,8 @@
     <div class="container">
       <header class="section-head">
         <div class="section-kind">Evidence</div>
-        <h2>Why we can claim this works</h2>
-        <p>The <a href="https://github.com/midnightntwrk/passport/tree/main/contract" target="_blank" rel="noopener">reference implementation</a> carries executable custody, authorisation, grant and recovery evidence. The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">dated status report</a> identifies merged work, open feature PRs and remaining integration/review obligations.</p>
+        <h2>What the reference has demonstrated</h2>
+        <p>The <a href="https://github.com/midnightntwrk/passport/tree/main/contract" target="_blank" rel="noopener">reference implementation</a> now has 67 on-chain circuits in schema 6. Each experiment records the source, account version and environment it tested. The <a href="https://github.com/midnightntwrk/passport/blob/main/contract/GRANT-AUTHENTICATION.md">schema-6 grant evidence</a> covers caller-scoped authentication for non-payment operations.</p>
       </header>
 
       <div class="evidence">
@@ -548,7 +544,7 @@
         <div class="evi">
           <div class="ek">One authorisation seam</div>
           <div>
-            <p>Every authorised circuit performs the same check through a single helper circuit, instantiated with in-circuit JubJub Schnorr per MIP-0013. Recovery must atomically retire all prior device entries alongside the epoch change; unchecked opaque entries cannot be retired by an epoch bump alone.</p>
+            <p>The reference has separate verifier circuits for JubJub, secp256k1 and P-256. On 17 November a Ledger Flex credential authorised a five-unit withdrawal from a localnet account as a scoped grantee. The <a href="https://github.com/midnightntwrk/passport/blob/main/experiments/ledger-flex-account/README.md">hardware run</a> records the WebAuthn profile and the remaining device-key coverage.</p>
             <div class="links">
               <a href="standards.html#MIP-0013">MIP-0013</a>
               <a href="architecture.html">architecture</a>
@@ -558,7 +554,7 @@
         <div class="evi">
           <div class="ek">Storage-free recovery</div>
           <div>
-            <p>BUSS guardians derive shares on demand from long-lived keys. The reference adds session artifacts, a wrapped viewing secret and a two-phase signature gate. The contract tranche is merged; the upstream proposal and multi-session review remain open.</p>
+            <p>BUSS guardians derive shares on demand from long-lived keys. The reference adds session artifacts, a wrapped viewing secret and a two-phase signature gate. The <a href="https://github.com/midnightntwrk/passport/blob/main/contract/GRANTS-COMPLETION.md">23 October localnet record</a> includes two recoveries and retirement of earlier grants on that build. MIP-0022 is Proposed. Multi-session cryptographic review and wallet integration remain open.</p>
             <div class="links">
               <a href="https://eprint.iacr.org/2025/551" target="_blank" rel="noopener">ANARKey paper</a>
               <a href="https://github.com/input-output-hk/arc-pleiades" target="_blank" rel="noopener">Pleiades library</a>
@@ -574,17 +570,17 @@
   <section class="section" id="demo">
     <div class="container">
       <header class="section-head">
-        <div class="section-kind">Delivery · October 2026</div>
-        <h2>Demo release status · 1 October</h2>
-        <p>Latest release: <a href="https://github.com/midnightntwrk/passport-demo/releases/tag/v5.2" target="_blank" rel="noopener">v5.2, published 29 September</a>. The app has its own release history and pinned contract builds. The reference lifecycle above and merged #175/#176/#177 are not a claim that every feature is deployed in the demo.</p>
+        <div class="section-kind">Release archive · October 2026</div>
+        <h2>Demo release record · 1 October 2026</h2>
+        <p>The demo&rsquo;s latest tagged release as of 14 December is <a href="https://github.com/midnightntwrk/passport-demo/releases/tag/v5.2" target="_blank" rel="noopener">v5.2, published 29 September</a>. The observations below describe that release at the 1 October review. See the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS-2026-10-01.md">dated audit</a> for its scope.</p>
       </header>
 
       <ul class="ships-list">
         <li><b>Released changes</b><span>v5.2 adds installation guidance across browsers. Its history includes fresh-device recovery, viewing-key persistence with sign-in metadata, chain-derived activity and per-payment passkey approval (demo #111–#114).</span></li>
-        <li><b>Live sites</b><span><a href="https://staging.midnightpassport.com" target="_blank" rel="noopener">Staging</a> and <a href="https://midnightpassport.com" target="_blank" rel="noopener">production</a> both expose service-worker build <code>362ee84c685ebb8b</code>, matching the v5.2 prefix. Release notes say production stays on v5.0; reconcile that discrepancy.</span></li>
-        <li><b>Deployment record</b><span>The <a href="https://github.com/midnightntwrk/passport-demo/actions/runs/36601633455" target="_blank" rel="noopener">v5.2 release workflow</a> failed at Vercel project resolution, before build/test/deploy. <a href="https://github.com/midnightntwrk/passport-demo/issues/125" target="_blank" rel="noopener">Demo #125</a> tracks reconciliation. This audit checked HTTP responses, not a new account journey.</span></li>
-        <li><b>Open delivery work</b><span>Push notifications (#123, off until configured and real delivery untested), provider recovery UX (#121), app builder (#120) and bridge integration. PWA/E2E checks are skipped on #120/#121/#123; bridge #26–#28/#31 have failing typecheck/unit checks.</span></li>
-        <li><b>SDK integration</b><span><a href="https://github.com/midnightntwrk/midnight-passport-sdk/pull/24" target="_blank" rel="noopener">SDK #24</a> proposes realignment and deliverables; review is pending. New reference signing, caller pins and viewing envelopes require explicit integration and release validation.</span></li>
+        <li><b>Sites at review</b><span><a href="https://staging.midnightpassport.com" target="_blank" rel="noopener">Staging</a> and <a href="https://midnightpassport.com" target="_blank" rel="noopener">production</a> both exposed service-worker build <code>362ee84c685ebb8b</code>, matching the v5.2 prefix. The release notes described production as v5.0. The audit recorded the discrepancy.</span></li>
+        <li><b>Deployment record</b><span>The <a href="https://github.com/midnightntwrk/passport-demo/actions/runs/36601633455" target="_blank" rel="noopener">v5.2 release workflow</a> failed at Vercel project resolution, before build/test/deploy. <a href="https://github.com/midnightntwrk/passport-demo/issues/125" target="_blank" rel="noopener">Demo #125</a> tracked reconciliation. The audit sampled HTTP responses.</span></li>
+        <li><b>Open at review</b><span>Push notifications (#123, off until configured and real delivery untested), provider recovery UX (#121), app builder (#120) and bridge integration. The reviewed PWA and bridge PRs had skipped or failing checks.</span></li>
+        <li><b>SDK integration</b><span><a href="https://github.com/midnightntwrk/midnight-passport-sdk/pull/24" target="_blank" rel="noopener">SDK #24</a> was under review at the time. It proposed SDK alignment and a deliverables plan.</span></li>
       </ul>
     </div>
   </section>
@@ -594,7 +590,7 @@
       <header class="section-head">
         <div class="section-kind">Phasing</div>
         <h2>Original six-phase planning baseline</h2>
-        <p>Historical May–October milestones, retained for context. Their dates and earlier completion labels are not a current release checklist; use the release observations above for development status.</p>
+        <p>Historical May–October milestones, retained for context. Their dates and completion labels belong to the original plan. See the <a href="index.html#rollout">rollout timeline</a> for the current builder and launch phases.</p>
       </header>
 
       <div class="phases" id="phases"></div>
@@ -606,7 +602,7 @@
       <header class="section-head">
         <div class="section-kind">Picks</div>
         <h2>Original demo planning picks</h2>
-        <p><b>Historical baseline, not the deployed configuration.</b> These choices document the earlier managed-signing plan and its proposed migration. Current source, release and integration evidence is linked above. <span id="picksCount"></span> Click any ID to open its design space.</p>
+        <p><b>Historical baseline.</b> These choices document the earlier managed-signing plan and its proposed migration. Current source, release and integration evidence is linked above. <span id="picksCount"></span> Click any ID to open its design space.</p>
       </header>
 
       <div class="picks-table-wrap">
@@ -635,7 +631,7 @@
 
 <footer class="landing-footer">
   <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
-  <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/01<!--/DEPLOY--></span>
+  <span class="footer-meta"><!--DEPLOY-->Updated 2026/12/14<!--/DEPLOY--></span>
 </footer>
 
 <script src="data.js"></script>
