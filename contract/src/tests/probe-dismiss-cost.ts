@@ -593,7 +593,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
     (l) => l.device_count === 2n && l.auth_nonce === l0.auth_nonce + 1n,
   );
   console.log(`  ✓ enrolled: ${enrol.txId}`);
-  prerequisites.push({ what: 'add_device_with_k256 (enrol jubjub device)', txId: enrol.txId, outcome: 'accepted' });
+  prerequisites.push({ what: 'add_device_with_k256_target_jubjub (enrol jubjub device)', txId: enrol.txId, outcome: 'accepted' });
 
   step('prerequisite: issue one unshielded spend grant to each grantee arm (coinless)');
   const oh = originHash(CLIENT_ID);

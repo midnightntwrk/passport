@@ -116,7 +116,7 @@ const provider = (fresh: Uint8Array) => software.assertion(fresh, { clientDataJS
 const device = new P256Device(software.pk, TEST_RP, TEST_ORIGIN, provider);
 const delegate = new P256Grantee(software.pk, TEST_RP, TEST_ORIGIN, provider);
 const deviceEntry = device.entryAt(sim.address, 0n, 0n);
-await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, deviceEntry), [deviceEntry]);
+await sim.addDeviceWithJubjub(deviceEntry, device);
 let deviceCounter = 0n;
 for (const shape of [false, true]) {
   grease = shape;
@@ -130,7 +130,10 @@ for (const shape of [false, true]) {
   await sim.call('rotate_enc_key_with_p256', newKey, ...authArgs(auth));
   assert.deepEqual(sim.ledger().enc_key, newKey);
   deviceCounter++;
-  await assert.rejects(() => sim.call('rotate_enc_key_with_p256', newKey, ...authArgs(auth)), /unknown device/);
+  const staleEntryAuth = await device.sign(
+    p256Challenges.rotateEncKey(sim.callContext(), device.pk, newKey), deviceCounter - 1n);
+  await assert.rejects(() => sim.call('rotate_enc_key_with_p256', newKey,
+    ...authArgs(staleEntryAuth)), /unknown device/);
   mark(`compiled ACC device gate: ${shape ? 'Chrome GREASE' : 'normal'} rotation, selector refusal and replay refusal`);
 }
 

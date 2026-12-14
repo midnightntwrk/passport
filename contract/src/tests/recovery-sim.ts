@@ -253,15 +253,9 @@ await runScenario('recovery-sim', async () => {
       'recovery key is the identity',
       'an identity successor key is rejected',
     );
-    // Neither the JS runtime nor the proof system admits a JubJub point
-    // outside the prime-order subgroup: the runtime refuses to construct one
-    // (a torsion point traps before the circuit body runs), and the proving
-    // toolchain constrains every assigned point into the subgroup. So on this
-    // toolchain the in-circuit cofactor check is reachable only through the
-    // identity, which both admit and which the identity assert catches. The
-    // cofactor check stays as defence in depth for a backend that assigns
-    // points as bare coordinates; the drill accepts either refusal.
-    const TORSION_REFUSED = /small order|unreachable/;
+    // The strict cofactor guard rejects torsion in the circuit. Runtime
+    // point decoding may refuse it earlier, so the drill accepts either gate.
+    const TORSION_REFUSED = /small order|unreachable|invalid Jubjub cofactor chain/;
     await rejects(
       () => sim.recoverSubmit(sField, good, goodNext, now, (a) => { a[0] = JUBJUB_ORDER_TWO; return a; }),
       TORSION_REFUSED,
@@ -305,39 +299,16 @@ await runScenario('recovery-sim', async () => {
     );
     assert(sim.ledger().pending_recovery === false, 'no rejected submission wrote pending state');
 
-    step('a weak birth key never opens the gate (§6 step 4, Backwards Compatibility)');
-    {
-      const weak = await AccountSim.create({
-        vetoWindowSeconds: WINDOW,
-        initialRecoveryPk: JUBJUB_IDENTITY,
-        initialWrap: new Uint8Array(64),
-      });
-      // The forgery against P = O: pick k, present R = k·G and s = k; the
-      // verification s·G == R + c·O holds for every challenge. Build raw
-      // arguments so the client constructor's zero-secret check cannot
-      // prevent this test from reaching the contract's recovery-key guard.
-      const successor = JubjubDevice.generate();
-      const nextRecoveryPk = recoveryKey(newRecoverySecret().field).pk;
-      const state = weak.ledger();
-      const now = BigInt(weak.now);
-      const rRecovery = 7n, rSuccessor = 11n;
-      const sigRRecovery = pureCircuits.compute_public_point_with_jubjub(rRecovery);
-      const sigRSuccessor = pureCircuits.compute_public_point_with_jubjub(rSuccessor);
-      const build = recoverSubmitChallenge(
-        weak.callContext(), JUBJUB_IDENTITY, successor.pk, nextRecoveryPk, state.device_epoch + 1n, now,
-      );
-      let grind = 0n;
-      let challenge: bigint;
-      while ((challenge = bytesToBigIntLE(build(sigRRecovery, sigRSuccessor, grind))) >= JUBJUB_R) grind++;
-      const sigSSuccessor = (rSuccessor + challenge * successor.sk) % JUBJUB_R;
-      await rejects(
-        () => weak.call('recover_submit', successor.pk, nextRecoveryPk, state.device_epoch, state.auth_nonce, now,
-          sigRRecovery, rRecovery, sigRSuccessor, sigSSuccessor, grind),
-        'recovery key is the identity',
-        'the forgery is refused at the gate: the stored key is checked before any signature is examined',
-      );
-      assert(weak.ledger().pending_recovery === false, 'the weak-key account wrote no pending state');
+    step('reject weak recovery keys at birth');
+    for (const weak of [JUBJUB_IDENTITY, JUBJUB_ORDER_TWO]) {
+      await rejects(() => AccountSim.createDormant({
+        vetoWindowSeconds: WINDOW, initialRecoveryPk: weak, initialWrap: new Uint8Array(64),
+      }), /identity|small order|unreachable|invalid Jubjub cofactor chain/,
+      'constructor rejects unusable recovery authority');
     }
+    await rejects(() => AccountSim.createDormant({
+      vetoWindowSeconds: 0n, initialRecoveryPk: recoveryKey(birth.field).pk, initialWrap: new Uint8Array(64),
+    }), /veto window/, 'a zero veto window is refused at birth');
 
     step('delegation safety: the submission carries signatures, not secrets (REC-11)');
     const args = sim.recoverSubmitArgs(sField, good, goodNext, now);
@@ -441,6 +412,7 @@ await runScenario('recovery-sim', async () => {
     assert(l.devices.member(successorEntry), 'the sole retained entry is the authorised successor');
     assert(l.pending_recovery === false, 'pending record cleared');
     assert(l.recovery_phi_len === 0n, 'the published vector is retired with its secret');
+    assert(l.recovery_phi.size() === 0n, 'old public recovery slots are cleared');
     assert(eqPoint(l.recovery_pk, successorRecoveryPk), 'the recovery key rotated to the successor');
 
     step('the epoch bump revokes every prior device (AUTH-6)');
@@ -450,13 +422,9 @@ await runScenario('recovery-sim', async () => {
       'unknown device entry',
       'the pre-recovery device is dead at the new epoch',
     );
-    const freshEntry = sim.entryFor(JubjubDevice.generate());
-    await sim.authorised(
-      'add_device',
-      (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, freshEntry),
-      [freshEntry],
-      successor,
-    );
+    const fresh = JubjubDevice.generate();
+    const freshEntry = sim.entryFor(fresh);
+    await sim.addDeviceWithJubjub(freshEntry, fresh, successor);
     assert(sim.ledger().device_count === 2n, 'the successor device authorises at the new epoch (REC-8)');
 
     step('post-recovery: a fresh session closes the exposure (§6 step 7)');

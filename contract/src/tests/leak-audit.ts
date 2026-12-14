@@ -3,8 +3,9 @@
 // Identical lifecycles (deposit 600, partial spend 200, change 400) run
 // through this standard's stateless path and through the public-map
 // control contract; a byte-scan of raw transactions and contract state
-// finds coin material in the control (validating the scanner — the
-// positive control) and none in the conforming path (INV-2).
+// finds coin material in the control and none in the conforming path (INV-2).
+// The control checks aggregate coverage. observer-offline.ts calibrates the
+// scanner on each queried surface and byte representation separately.
 
 import { runScenario, step, waitForLedger, sleep } from './runner.js';
 import { writeEvidence } from './evidence.js';
@@ -63,6 +64,15 @@ await runScenario('leak-audit', async () => {
       'scanner found nothing on the public-map control — the audit method is invalid, not the path clean',
     );
   }
+  const controlCoverage = {
+    nonce: Object.values(controlAudit.leaks).some(hits => hits.nonce),
+    color: Object.values(controlAudit.leaks).some(hits => hits.color),
+    value: Object.values(controlAudit.leaks).some(hits => hits.valueBE || hits.valueLE),
+  };
+  details.controlCoverage = controlCoverage;
+  if (Object.values(controlCoverage).some(found => !found)) {
+    throw new Error(`scanner did not detect every coin field on the public-map control: ${JSON.stringify(controlCoverage)}`);
+  }
   const controlHits = Object.entries(controlAudit.leaks)
     .filter(([, hits]) => anyHit(hits))
     .map(([surface]) => surface);
@@ -102,7 +112,7 @@ await runScenario('leak-audit', async () => {
     name: 'leak-audit',
     description: 'MIP-0012 observer leak audit: conforming path vs public-map control',
     verdict: 'PASS',
-    note: 'Identical lifecycles through both patterns: the public-map control leaks nonce/color/value into observer surfaces (scanner validated); the conforming stateless path shows zero coin artefacts (INV-2).',
+    note: 'The public-map control exposes each coin field in the aggregate audit. Per-surface byte-scan calibration is offline; node evidence covers only the queried surfaces and representations. The conforming path showed no matching coin bytes on those surfaces.',
     details,
   });
 });

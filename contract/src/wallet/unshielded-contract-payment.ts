@@ -71,7 +71,7 @@ export async function requirePaymentOperation(providers: Providers, address: str
     throw new Error(`${reason}: missing or unrecognised ${circuit} at ${address}`);
   }
   const version = readAccountLedger(state.data).spec_version;
-  if (version !== 5n && version !== 6n) throw new Error(`${reason}: schema 5 or 6 required at ${address}`);
+  if (version !== 5n && version !== 6n && version !== 7n) throw new Error(`${reason}: schema 5, 6 or 7 required at ${address}`);
   return operation;
 }
 
@@ -119,8 +119,13 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const bundle = compiledContract ?? await referenceAccount(payerLedger.spec_version, withdrawal, sendOp.verifierKey!, receiveOp.verifierKey!);
   const executable = ContractExecutable.make<CompactContract.Any, any>(bundle);
   const circuits = new Set<string>(executable.getProvableCircuitIds());
-  const version = circuits.has('authenticate_with_grant_jubjub') ? 6n : 5n;
-  if (payerLedger.spec_version !== version || !circuits.has(withdrawal) || !circuits.has('deposit_unshielded') ||
+  // Schemas 6 and 7 publish the same circuit names. Only a caller with
+  // the matching historical executable and pinned verifier can pay from 6.
+  if (payerLedger.spec_version === 6n && !compiledContract) {
+    throw new Error('account_not_capable: schema 6 requires its original compiled payment bundle');
+  }
+  const version = circuits.has('authenticate_with_grant_jubjub') ? payerLedger.spec_version : 5n;
+  if ((version >= 6n) !== circuits.has('authenticate_with_grant_jubjub') || payerLedger.spec_version !== version || !circuits.has(withdrawal) || !circuits.has('deposit_unshielded') ||
       !circuits.has('issue_grant_v3_with_jubjub')) {
     throw new Error('account_not_capable: use the payer account’s matching compiled payment bundle');
   }

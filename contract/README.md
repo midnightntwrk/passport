@@ -18,7 +18,15 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Accounts on schemas 4, 5, and 6 can commit to
+**Schema 7 draft:** the proposed [audit remediation](AUDIT-REMEDIATION.md)
+adds a stable, public, account- and curve-bound device ID. It enforces one
+live entry per device key and removes that identity regardless of its rolling
+counter. It also adds an atomic grant reset for suspected compromise. This
+changes the ledger schema and the device lifecycle ABI. The validation and
+deployment status of this draft are recorded in the remediation note. The
+dated schema-6 evidence and errata below retain their original meaning.
+
+**Signed first-passkey bootstrap.** Accounts on schemas 4 through 7 can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -32,16 +40,19 @@ does not upgrade existing deployments.
 [`contracts/account.compact`](contracts/account.compact) is the compilation
 root. It imports `CompactStandardLibrary`, includes
 [`webauthn.compact`](contracts/webauthn.compact), imports `WebAuthn<21>`, and
-includes [the P-256 owner arm](contracts/account-p256.compact), [signed bootstrap](contracts/account-bootstrap.compact),
+includes [the device index](contracts/account-devices.compact),
+[the P-256 owner arm](contracts/account-p256.compact), [signed bootstrap](contracts/account-bootstrap.compact),
 [authentication-grant issuance](contracts/account-auth-grants.compact), and [authentication-grant use](contracts/account-auth-grant-use.compact).
 Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 6`**. The deployment roster has **67 on-chain circuits**.
-Five are shared, and each owner arm has its own authorisation path. Schema 6 adds three
-`issue_auth_grant_with_<arm>` entry points and the Jubjub and k256 `authenticate_with_grant_<arm>`
-entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
+The draft constructor sets **`spec_version = 7`**. Its deployment roster has
+**73 on-chain circuits**. Nine enrolment paths cover all combinations of the
+three owner and target schemes. Each owner arm retains its own authorisation
+path, and each withdrawal operation retains a `_with_grant_<arm>` entry point.
+The recorded schema-6 roster had 67 circuits, including authentication-grant
+issuance and use.
 [Deployment roster](src/wallet/wave-deploy.ts) · [Grant authentication, wallet integration, and conformance](GRANT-AUTHENTICATION.md)
 
 For an unshielded account payment, call
@@ -49,7 +60,7 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 5 or 6 and the recognised verifier key on both sides. Before requesting approval, it
+schema 5, 6 or 7 and the recognised verifier key on both sides. Before requesting approval, it
 checks that the two accounts are distinct and the payer's mirror covers the amount
 in the selected color. K256 contract payments require envelope 0 whether the
 signer is the owner's device or a grantee. An enrolled K256 device can issue
@@ -91,8 +102,9 @@ Run `npm run test:unshielded-contract-offline` after compiling the runtime. With
 `PASSPORT_PAYMENT_STALE_ONLY=1 npm run test:unshielded-contract-localnet` to reproduce
 the stale-payment case. Successful runs write `localnet.json` and `localnet-stale.json`,
 respectively, under `evidence/unshielded-contract-payments/`. Set `EVIDENCE_DIR` to capture
-a run elsewhere. Each completed run records its Git revision, source hashes, and
-the 62 verifier hashes checked on both deployed accounts at a single indexed block. The
+a run elsewhere. The recorded schema-6 run includes its Git revision, source
+hashes and the 62 verifier hashes checked on both deployed accounts at one
+indexed block. The
 [localnet receipts](evidence/unshielded-contract-payments/localnet.json)
 record twelve transfers on node 2.1.0-rc.4. For each of NIGHT and the faucet token, all six
 combinations of device or grant with Jubjub, K256, or P256 settled, and the payee spent the
@@ -121,11 +133,17 @@ settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
 
-Deploy a fresh schema-6 account to issue authentication grants. Connect to an existing account with its original
-compiled contract. For unshielded contract payments, `CustodyAccount` uses the payer's connected executable.
-When called without an executable, `prepareContractPayment` reads the payer's `spec_version` and selects the
-matching reference runtime. Its proving provider still needs the payer's proving keys. Schema-5 and schema-6
-payees share the same deposit verifier, so either can receive from either payer version.
+The draft deploys a fresh schema-7 account for authentication grants. Connect
+existing accounts with their original compiled contract and verifier keys.
+For unshielded contract payments, `CustodyAccount` uses the payer's connected
+executable. Without one, `prepareContractPayment` uses the packaged schema-5
+runtime for schema-5 payers and the current account runtime for schema-7
+payers. A schema-6 payer must supply its original compiled payment bundle.
+The proving provider needs the payer's proving keys, and both accounts must
+expose the recognised payment verifiers. The recorded schema-5/schema-6
+payment run used a shared deposit verifier and accepted transfers in both
+directions. Cross-version schema-7 payment admission still needs fresh proof
+and node evidence.
 
 The [local schema-5 package](vendor/passport-reference-account-schema5.tgz) contains the compiler-generated
 runtime, declarations, source map, and seven payment verifier keys. Its `contract/index.js` has SHA-256
@@ -187,6 +205,12 @@ an already-derived entry. A removal must leave its authorising entry intact;
 this protects the surviving caller, but does not make an opaque entry a
 unique device identity. Recovery finalisation clears the complete device set
 before installing the successor; finalisation also advances the epoch.
+The schema-7 draft adds `device_index`. New enrolments supply a typed public
+credential, and the contract checks its derived entry, current epoch and
+counter. A stable ID identifies that credential through subsequent entry
+rolls. Removal looks up the active entry by ID and retires it. The ID can be
+tested against a known candidate public key and should be treated as public
+account metadata. See [the schema-7 design and privacy limits](AUDIT-REMEDIATION.md).
 The client default without `opts.recovery` discards the generated birth
 secret. Installed recovery circuits therefore do not by themselves mean an
 account has a usable recovery setup; deployers must supply their recovery
@@ -240,7 +264,7 @@ a delegation from the account. Keep credential changes on the same account
 record throughout its lifetime.
 
 For an action delegated by the account, read the owner ACC from authenticated
-application state. Under the schema-6 authentication API, a request may
+application state. Under the schema-6 and schema-7 authentication API, a request may
 present a grant ID and supported key arm. The ACC checks that the signing
 key derives that ID and has a live grant for the application's caller and
 operation. An application that requires one particular delegate must also
@@ -250,7 +274,7 @@ when the delegate rotates keys.
 
 | Event | What the dApp should do |
 |---|---|
-| The owner replaces an enrolled device | Keep the resource registered to the same ACC. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
+| The owner replaces an enrolled device | Keep the resource registered to the same ACC. In schema 7, `removeDevice(owner, target, 'compromise')` removes the target ID and clears both grant maps in one call. Routine `removeDevice(owner, target, 'retirement')` retains grants, so the owner must revoke affected IDs explicitly. Neither grant record records its issuer. Existing relying-party sessions follow their own session policy; previously shared viewing material needs encryption-key rotation, re-encryption of live holdings and re-sealing for remaining readers. See [the removal flow](AUDIT-REMEDIATION.md) and [grant guidance](GRANT-AUTHENTICATION.md#removing-a-device). |
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
@@ -361,6 +385,18 @@ to choose a destination explicitly; historical receipts are not the default.
 
 ### Device reconnection and counter discovery
 
+On a schema-7 account, `resolveUseCounter(device)` derives the stable device
+ID and reads its indexed current entry and counter. The wallet recomputes the
+entry from the candidate public key, account and epoch before authorising a
+call. `removeDevice(owner, target, reason)` addresses the target ID directly,
+so removal does not depend on finding its counter. Use `retirement` for an
+uncompromised device and `compromise` to invalidate both grant maps in the
+same signed call. The latter still requires a viewing-key response and
+attention to external sign-in sessions. See [schema-7 removal](AUDIT-REMEDIATION.md).
+
+The bounded scan and cursor behavior below describes the historical schema-6
+rolling-entry set. Existing accounts need their matching compiled bundle.
+
 The high-level client's counter hints are scoped to the account, device epoch,
 authorisation arm, public key, and signing profile. The k256 envelope and both
 P-256 policy fields are part of that profile. Every hint is checked against
@@ -414,16 +450,13 @@ snapshot per page. Peer operations can continue between pages. Membership can
 also move behind the cursor, for example after same-epoch re-enrolment; restart
 from zero in that case. No multi-page search proves permanent absence.
 
-`removeDevice(owner, target, { cursor })` supports the same bounded continuation
-for a lost device's target entry. On a fresh client, discover or restore the
-owner's counter first: owner authorisation can also exhaust a page, and that
-error carries an owner-scoped cursor which cannot be used as the target cursor.
-The method still removes one located entry; it does
-not establish complete retirement of every parallel entry for a credential.
-`registerDevice(device)` records the full profile where the epoch is known.
-The legacy `registerDevice(publicKey)` form remains supported by invalidating
-only matching public-key hints, allowing a fresh counter-zero lookup without
-guessing the signing profile.
+The schema-6 target scan could locate one entry but could not establish
+complete retirement of parallel entries. Schema-7 `removeDevice` takes public
+key metadata and resolves the ID directly. `removeDeviceById` accepts an ID
+already read from chain state. Both require an explicit removal reason when
+called at the ID level. `registerDevice(device)` records the full profile and
+initial counter where known. Its legacy public-key form invalidates matching
+wallet hints.
 
 `npm run test:device-reconnection` covers page boundaries, serialised state,
 profile isolation, stale hints, recovery, and removal. It uses generated entry
@@ -569,30 +602,30 @@ whole-wallet recovery.
 
 ## Known issues and remaining validation
 
-1. **Individual-device revocation is incomplete.** `remove_device` removes
-   one rolling entry. A device can enrol another entry for the same key and
-   survive removal; the JubJub probe demonstrates this on-node for both
-   enrolment shapes. The shared lifecycle design affects the account across
-   arms. A contract-maintained device identity is the proposed remedy and
-   changes the ledger schema. The defect remains unresolved in this
-   baseline. See erratum 8 and
-   [`probe-revocation.ts`](src/tests/probe-revocation.ts).
-2. **Key validity at enrolment differs from validity at use.** Opaque device
-   entries/grant IDs can commit unusable keys. The constructor can store an
-   invalid birth recovery key that is refused later. Weak signer-key guards,
+1. **Schema-6 individual-device revocation is incomplete.** `remove_device`
+   removes one rolling entry. A device can enrol another entry for the same
+   key and survive removal; the JubJub probe demonstrates this on-node for
+   both enrolment shapes. The shared lifecycle design affects all arms.
+   Schema 7 introduces a contract-maintained device ID and indexed current
+   entry. The [draft remediation](AUDIT-REMEDIATION.md) records its disclosure,
+   migration and validation requirements. See erratum 8 and the
+   [schema-6 probe](src/tests/probe-revocation.ts).
+2. **Key validity requires separate checks at enrolment and use.** Schema 6
+   accepts opaque device entries and grant IDs that can commit unusable keys.
+   The schema-7 draft verifies device entry openings in the circuit and
+   checks the birth recovery key in its constructor. Weak signer-key guards,
    runtime decoding, and native proof constraints are different layers;
    the [ECC review](../research/passport-ecc-validation.md) maps them.
    JubJub's `[8]pk != O` rejects small-order keys but does not itself prove
    prime-order subgroup membership. K256 checks extracted coordinates,
    not `pk != default<Secp256k1Point>`; the pinned runtime also validates
    foreign points. Accepted runtime inputs are not proof-acceptance evidence.
-3. **Encryption/recovery consistency needs review.** Authorised setup or
-   rotation can install unusable X25519 bytes; a recovery wrap may contain
-   a different secret or become stale after rotation. Invalid setup can
-   impair availability or recovery without bypassing authorisation. The
-   client input checks above do not validate installed encryption keys or
-   prove recovery-wrap consistency. Broader signer-randomness and
-   cryptographic review remain open.
+3. **Encryption/recovery consistency needs review.** The schema-7 draft
+   rejects the known low-order X25519 public encodings at setup and rotation.
+   The reference wallet also checks its deployment key pair. A recovery wrap
+   may contain a different secret or become stale after rotation because the
+   contract cannot inspect its ciphertext. Invalid wraps can impair
+   discovery and recovery. Broader cryptographic review remains open.
 4. **Recovery coverage is not exhaustive.** The reset is implemented and
    exercised on-node. Explicit adversarial retirement combinations,
    guardian transport/interoperability, multi-session review, and the
@@ -610,13 +643,21 @@ whole-wallet recovery.
 6. **Deployment authority is a custody boundary.** Pin the roster and
    maintenance policy with the reviewed revision. A live authority can change
    verification logic; retirement prevents later repairs or arm additions
-   through maintenance. See the deployment section below.
+   through maintenance. The draft deployment helper checks the final chain
+   state when retirement is requested. See the deployment section below.
 
 A reproducible review baseline needs the commit and included arms,
 known-issue dispositions, compiler/dependency pins, clean build/key-generation
 results, and scoped regression receipts.
 
 ## Pinned toolchain and deployment
+
+For new development and measurements, run `compact update` and use the latest
+published stable compiler with its matching runtime and bundled ZKIR. On
+14 December 2026 that reference was compiler **0.37.0**, language **0.29.0**,
+runtime **0.22.0** and bundled ZKIR **3.2.1**. Record exact versions with
+each benchmark result. The [schema-7 draft](AUDIT-REMEDIATION.md) records
+promotion and SDK compatibility requirements.
 
 The checked-in configuration uses Compact **0.35.0**, language **0.27.0**,
 `--feature-zkir-v3` (ZKIR 3.1), compact-runtime **0.20.0**, compact-js
@@ -635,9 +676,10 @@ predates the 67-circuit schema-6 account.
 
 The [planner](src/wallet/wave-deploy.ts) reads actual verifier-key sizes.
 Its default `VERIFIER_BYTE_BUDGET` is **15,000 bytes** per deploy or maintenance
-wave. With the [schema-6 verifier sizes](evidence/grant-authentication/circuit-sizes.json),
-the planner produces **13 waves** for each initial arm. Recompute the plan when
-keys or the roster change. Activation follows key installation. This working budget is not a measurement of an exact node
+wave. With the [recorded schema-6 verifier sizes](evidence/grant-authentication/circuit-sizes.json),
+the planner produced **13 waves** for each initial arm. The schema-7 roster
+requires freshly generated keys and a new wave plan. Activation follows key
+installation. This working budget is not a measurement of an exact node
 limit or of complete transaction size.
 
 ### The maintenance authority sits above the seam, so the last wave retires it

@@ -25,13 +25,6 @@
 //   6. CROSS-ARM, reverse: the jubjub device enrols a k256 device
 
 import {
-  ecMulGenerator,
-  secp256k1MulGenerator,
-  secp256k1PointX,
-  secp256k1ScalarInv,
-  secp256k1ScalarMul,
-} from '@midnight-ntwrk/compact-runtime';
-import {
   ContractOperationVersion,
   ContractOperationVersionedVerifierKey,
   ContractState,
@@ -49,7 +42,7 @@ import { CONFIG } from '../node/wallet.js';
 import { runScenario, step, waitForLedger } from './runner.js';
 import { writeEvidence } from './evidence.js';
 import { standardSetup, expectAbort } from './flow.js';
-import { k256DeviceEntryFixture, k256AddDeviceChallengeFixture } from './k256-fixtures.js';
+import { k256DeviceEntryFixture } from './k256-fixtures.js';
 import { compiledAccountContract } from '../node/setup.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
@@ -57,20 +50,12 @@ import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/c
 import {
   JubjubDevice,
   K256Device,
-  SECP256K1_N,
   jubjubChallenges,
   k256Challenges,
   type JubjubAuthorisation,
   type K256Authorisation,
   K256_ENVELOPE_NONE,
 } from '../wallet/signer.js';
-
-/** The challenge as ECDSA reads it: big-endian integer, reduced mod n. */
-const bytesToScalarBE = (b: Uint8Array): bigint => {
-  let v = 0n;
-  for (const byte of b) v = (v << 8n) | BigInt(byte);
-  return v % SECP256K1_N;
-};
 
 await runScenario('auth-coinless (both arms)', async () => {
   const s = await standardSetup(); // initial device: k256
@@ -111,7 +96,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const auth = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, newEntry), counter);
     const bad: JubjubAuthorisation = { ...auth, sig_s: auth.sig_s + 1n };
     details.tamperedJubjubAbort = await expectAbort('tampered jubjub sig_s', () =>
-      s.account.addDeviceWithAuth(newEntry, bad));
+      s.account.addDeviceWithAuth(newEntry, probe, bad));
     const untouched = await s.account.ledgerState();
     if (untouched.auth_nonce !== l2.auth_nonce) {
       throw new Error('aborted jubjub call changed auth_nonce');
@@ -127,130 +112,46 @@ await runScenario('auth-coinless (both arms)', async () => {
     const auth = s.device.sign(k256Challenges.addDevice(ctx, s.device.pk, newEntry), counter);
     const bad: K256Authorisation = { ...auth, sig: { r: auth.sig.r, s: auth.sig.s + 1n } };
     details.tamperedK256Abort = await expectAbort('tampered k256 sig.s', () =>
-      s.account.addDeviceWithAuth(newEntry, bad));
+      s.account.addDeviceWithAuth(newEntry, probe, bad));
     const untouched = await s.account.ledgerState();
     if (untouched.auth_nonce !== l2.auth_nonce) {
       throw new Error('aborted k256 call changed auth_nonce');
     }
   }
 
-  // ── Seam guards (S12, S13) ────────────────────────────────────────────────
-  //
-  // Two properties the entry-based enrolment ABI makes reachable, and which
-  // the seam must therefore refuse. Both are exercised through the real
-  // attack, not a proxy: the entry is genuinely planted on-ledger first.
-
-  step('S12: the point at infinity is refused as a k256 device key');
+  // The old probe planted weak keys as opaque entries. The wallet now checks
+  // typed keys before submitting either call; the simulator checks the circuit.
+  step('S12: wallet preflight refuses weak device enrolment');
   {
-    // Unguarded ECDSA is forgeable against the identity: verification computes
-    // P = u1·G + u2·pk and tests x(P) == r, so with pk = O the key-dependent
-    // term vanishes and any s yields a passing r = x((z·s⁻¹)·G). Plant the
-    // identity's entry (do_add_device takes an already-derived entry, so this
-    // is permitted), then present that forgery. Use independent byte recipes:
-    // Compact 0.35's generated helpers refuse identity coordinate extraction.
-    const identity: Secp256k1Point = { x: 0n, y: 0n, identity: true };
-    const lPre = await s.account.ledgerState();
-    const identityEntry = k256DeviceEntryFixture(
-      s.account.addressBytes, identity, K256_ENVELOPE_NONE, lPre.device_epoch, 0n,
+    const before = await s.account.ledgerState();
+    const identityK: Secp256k1Point = { x: 0n, y: 0n, identity: true };
+    const kEntry = k256DeviceEntryFixture(
+      s.account.addressBytes, identityK, K256_ENVELOPE_NONE, before.device_epoch, 0n,
     );
-    const planted = await s.account.addDeviceEntry(j1, identityEntry);
-    const lPlanted = await waitForLedger(
-      () => s.account.ledgerState(),
-      'identity entry planted',
-      (l) => l.devices.member(identityEntry),
-    );
-    details.identityEntryPlantedTx = planted.txId;
-
     const ctx = await s.account.callContext();
-    const probe = K256Device.generate();
-    const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
-    const challenge = k256AddDeviceChallengeFixture(ctx.contractAddress, identity, newEntry, ctx.authNonce);
-    // Forge: choose s freely, then derive the r that closes the equation
-    // over the digest the seam verifies (envelope 0: SHA-256(challenge)).
-    const z = bytesToScalarBE(pureCircuits.envelope_digest(K256_ENVELOPE_NONE, challenge));
-    const sForged = 0xdeadbeefn;
-    const w = secp256k1ScalarInv(sForged);
-    const rForged = secp256k1PointX(secp256k1MulGenerator(secp256k1ScalarMul(z, w))) % SECP256K1_N;
-    const forged: K256Authorisation = {
-      arm: 'k256', pk: identity, use_counter: 0n, sig: { r: rForged, s: sForged },
-      envelope: K256_ENVELOPE_NONE,
-    };
-    details.identityForgeryAbort = await expectAbort('forged signature under pk = O', () =>
-      s.account.addDeviceWithAuth(newEntry, forged));
-
-    // The old unflagged twin must also be refused. Both byte recipes name the
-    // same planted entry, but Compact 0.35 rejects {0,0,identity:false} as an
-    // off-curve point at the runtime boundary, before signature verification.
-    const identityUnflagged: Secp256k1Point = { x: 0n, y: 0n, identity: false };
-    const unflaggedEntry = k256DeviceEntryFixture(
-      s.account.addressBytes, identityUnflagged, K256_ENVELOPE_NONE, lPlanted.device_epoch, 0n,
-    );
-    if (Buffer.compare(Buffer.from(unflaggedEntry), Buffer.from(identityEntry)) !== 0) {
-      throw new Error('the two identity encodings no longer share an entry; revisit this test');
-    }
-    const forgedUnflagged: K256Authorisation = { ...forged, pk: identityUnflagged };
-    details.identityUnflaggedForgeryAbort = await expectAbort(
-      'forged signature under the UNFLAGGED twin {0,0,identity:false}', () =>
-        s.account.addDeviceWithAuth(newEntry, forgedUnflagged));
-
-    const untouched = await s.account.ledgerState();
-    if (untouched.auth_nonce !== lPlanted.auth_nonce) {
-      throw new Error('refused identity call changed auth_nonce');
-    }
-    console.log('  ✓ legacy weak-key entry is on-ledger; identity and off-curve twin both refused');
-  }
-
-  step('S12, normative arm: a small-order jubjub key is refused');
-  {
-    // The identical break on the JubJub arm, which is the normative MIP-0013
-    // scheme: the seam asserts s·G == R + c·pk, so at pk = O the check is just
-    // s·G == R and the challenge never matters. JubJub's identity is the plain
-    // affine point (0, 1) — nothing in the type marks it. Plant its entry,
-    // then present R = s·G for a chosen s.
-    const identityJ: JubjubPoint = { x: 0n, y: 1n };
-    const lPre = await s.account.ledgerState();
-    const identityEntry = pureCircuits.derive_device_entry_with_jubjub(
-      { bytes: s.account.addressBytes }, identityJ, lPre.device_epoch, 0n,
-    );
-    const planted = await s.account.addDeviceEntry(j1, identityEntry);
-    const lPlanted = await waitForLedger(
-      () => s.account.ledgerState(),
-      'jubjub identity entry planted',
-      (l) => l.devices.member(identityEntry),
-    );
-    details.jubjubIdentityEntryPlantedTx = planted.txId;
-
-    const probe = JubjubDevice.generate();
-    const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
-    const sForged = 0xfeedfacen;
-    const forged: JubjubAuthorisation = {
-      arm: 'jubjub', pk: identityJ, use_counter: 0n,
-      sig_r: ecMulGenerator(sForged), sig_s: sForged, grind_nonce: 0n,
-    };
-    details.jubjubIdentityForgeryAbort = await expectAbort('forged Schnorr under pk = O', () =>
-      s.account.addDeviceWithAuth(newEntry, forged));
-    const untouched = await s.account.ledgerState();
-    if (untouched.auth_nonce !== lPlanted.auth_nonce) {
-      throw new Error('refused jubjub identity call changed auth_nonce');
-    }
-    console.log('  ✓ s·G == R holds for the forgery; cofactor clearing refuses the key first');
-  }
-
-  step('S13: a device cannot remove the entry it just authorised with (AUTH-5)');
-  {
-    // device_count cannot carry AUTH-5 once entries arrive pre-derived, so the
-    // rule is anchored on the caller. Removing the PRE-roll entry already fails
-    // on membership; the hole was the POST-roll entry, which is live.
-    const l = await s.account.ledgerState();
     const counter = await s.account.resolveUseCounter(j1);
-    const postRoll = j1.entryAt(s.account.addressBytes, l.device_epoch, counter + 1n);
-    details.selfRemovalAbort = await expectAbort('self-removal at the post-roll entry', () =>
-      s.account.removeDeviceEntry(j1, postRoll));
+    const signed = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, kEntry), counter);
+    details.identityForgeryAbort = await expectAbort('K256 identity enrolment', () =>
+      s.account.addDeviceWithAuth(kEntry, { arm: 'k256', pk: identityK, envelope: 0n }, signed));
+    const identityJ: JubjubPoint = { x: 0n, y: 1n };
+    const jEntry = pureCircuits.derive_device_entry_with_jubjub(
+      { bytes: s.account.addressBytes }, identityJ, before.device_epoch, 0n,
+    );
+    const signedJ = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, jEntry), counter);
+    details.jubjubIdentityForgeryAbort = await expectAbort('Jubjub identity enrolment', () =>
+      s.account.addDeviceWithAuth(jEntry, { arm: 'jubjub', pk: identityJ }, signedJ));
     const after = await s.account.ledgerState();
-    if (after.device_count !== l.device_count) {
-      throw new Error('refused self-removal changed device_count');
+    if (after.auth_nonce !== before.auth_nonce || after.device_count !== before.device_count) {
+      throw new Error('refused weak-key enrolment changed account state');
     }
-    console.log('  ✓ the authorising device survives its own removal attempt');
+  }
+
+  step('S13: a device cannot revoke its own stable identity');
+  {
+    const before = await s.account.ledgerState();
+    details.selfRemovalAbort = await expectAbort('self-removal', () => s.account.removeDevice(j1, j1, 'retirement'));
+    const after = await s.account.ledgerState();
+    if (after.device_count !== before.device_count) throw new Error('refused self-removal changed device_count');
   }
 
   step('S14: the retired maintenance authority cannot amend the contract');

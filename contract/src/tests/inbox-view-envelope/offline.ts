@@ -25,14 +25,14 @@ assert.throws(() => readerFromPrf(new Uint8Array(), context), /32 bytes/);
 const view = generateEncKeyPair();
 await sim.authorised('rotate_enc_key', (c, d) => jubjubChallenges.rotateEncKey(c, d.pk, view.publicKey), [view.publicKey]);
 const aEntry = a.device.entryAt(sim.address, 0n, 0n);
-await sim.authorised('add_device', (c, d) => jubjubChallenges.addDevice(c, d.pk, aEntry), [aEntry]);
+await sim.addDeviceWithJubjub(aEntry, a.device);
 let aCounter = 0n;
 async function append(entry: Uint8Array) {
   const auth = await a.device.sign(p256Challenges.appendInbox(sim.callContext(), a.pk, entry), aCounter);
   await sim.call('append_inbox_with_p256', entry, ...authArgs(auth)); aCounter++;
 }
 const bEntry = b.device.entryAt(sim.address, 0n, 0n);
-await sim.call('add_device_with_p256', bEntry, ...authArgs(await a.device.sign(
+await sim.call('add_device_with_p256_target_p256', bEntry, b.pk, b.policy, ...authArgs(await a.device.sign(
   p256Challenges.addDevice(sim.callContext(), a.pk, bEntry), aCounter++)));
 const envelope = await sealViewEnvelope(context, readerB.publicKey, view.secretKey, b.pk);
 assert.equal(envelope.length, ENVELOPE_SIZE);

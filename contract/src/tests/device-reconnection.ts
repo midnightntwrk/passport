@@ -204,49 +204,31 @@ function simulationClient(sim: AccountSim): CustodyAccount {
 
 test('fresh discovery authorises real simulated calls and resynchronises after another client acts', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(19n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const device = new JubjubDevice(20n), entry = device.entryAt(sim.address, 0n, 8193n);
-  await sim.authorised('add_device', (ctx, owner) => jubjubChallenges.addDevice(ctx, owner.pk, entry), [entry]);
+  const device = new JubjubDevice(20n);
   const account = simulationClient(sim);
-  let result = await account.discoverUseCounter(device);
-  while (result.status === 'exhausted') {
-    const key = new Uint8Array(32).fill(8);
-    await sim.authorised('rotate_enc_key', (ctx, owner) => jubjubChallenges.rotateEncKey(ctx, owner.pk, key), [key]);
-    result = await account.discoverUseCounter(device, { cursor: exhausted(result) });
-  }
-  assert.equal(result.counter, 8193n);
+  await account.addDevice(sim.device, device);
   await account.rotateEncKey(device, new Uint8Array(32).fill(1));
-  assert.equal(account.deviceCounterHint(device)?.counter, '8194');
+  const hint = account.deviceCounterHint(device)!;
   const key = new Uint8Array(32).fill(2);
-  const auth = device.sign(jubjubChallenges.rotateEncKey(sim.callContext(), device.pk, key), 8194n);
+  const auth = device.sign(jubjubChallenges.rotateEncKey(sim.callContext(), device.pk, key), 1n);
   await sim.call('rotate_enc_key_with_jubjub', key, ...authArgs(auth));
-  await account.rotateEncKey(device, new Uint8Array(32).fill(3));
-  assert.equal(account.deviceCounterHint(device)?.counter, '8196');
-  assert.ok(sim.ledger().devices.member(device.entryAt(sim.address, 0n, 8196n)));
   const restarted = simulationClient(sim);
-  await restarted.resolveUseCounter(device, { hint: jsonCopy(account.deviceCounterHint(device)!), maxProbes: 1 });
+  assert.equal(await restarted.resolveUseCounter(device, { hint: jsonCopy(hint), maxProbes: 1 }), 2n);
   await restarted.rotateEncKey(device, new Uint8Array(32).fill(4));
-  assert.ok(sim.ledger().devices.member(device.entryAt(sim.address, 0n, 8197n)));
+  assert.ok(sim.ledger().devices.member(device.entryAt(sim.address, 0n, 3n)));
 });
 
-test('lost-device removal works with independently restored high-counter owner and target', async () => {
+test('lost-device removal uses the stable ID without deriving a single target entry', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(21n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const target = new JubjubDevice(22n), entry = target.entryAt(sim.address, 0n, 4096n);
-  await sim.authorised('add_device', (ctx, owner) => jubjubChallenges.addDevice(ctx, owner.pk, entry), [entry]);
-  const owner = new JubjubDevice(26n), ownerEntry = owner.entryAt(sim.address, 0n, 8192n);
-  await sim.authorised('add_device', (ctx, initial) => jubjubChallenges.addDevice(ctx, initial.pk, ownerEntry), [ownerEntry]);
+  const target = new JubjubDevice(22n);
   const account = simulationClient(sim);
-  let ownerPosition = await account.discoverUseCounter(owner);
-  while (ownerPosition.status === 'exhausted') {
-    ownerPosition = await account.discoverUseCounter(owner, { cursor: exhausted(ownerPosition) });
-  }
-  let cursor: DeviceCounterCursor;
-  await assert.rejects(() => account.removeDevice(owner, target), (error: unknown) => {
-    assert.ok(error instanceof DeviceCounterSearchExhaustedError);
-    cursor = exhausted(error.result); return true;
-  });
-  await account.removeDevice(owner, target, { cursor: cursor! });
+  await account.addDevice(sim.device, target);
+  await account.rotateEncKey(target, new Uint8Array(32).fill(7));
+  const entry = target.entryAt(sim.address, 0n, 1n);
+  target.entryAt = () => assert.fail('target counter scan');
+  await simulationClient(sim).removeDevice(sim.device, target, 'compromise');
   assert.equal(sim.ledger().devices.member(entry), false);
-  await account.rotateEncKey(owner, new Uint8Array(32).fill(5));
+  await account.rotateEncKey(sim.device, new Uint8Array(32).fill(5));
 });
 
 test('local and external recovery reset a reused successor in the existing client', async () => {

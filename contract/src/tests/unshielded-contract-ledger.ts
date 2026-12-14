@@ -27,7 +27,7 @@ const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL(
 const historical = process.env.PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS ??
   fileURLToPath(new URL('../', import.meta.resolve('passport-reference-account-schema5')));
 
-async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', payerVersion = 6, payeeVersion = 6) {
+async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', payerVersion = 7, payeeVersion = 7) {
   const payerAssets = payerVersion === 5 ? historical : managed;
   const payeeAssets = payeeVersion === 5 ? historical : managed;
   const getVerifierKey = (id: string) => readFile(join(payerAssets, 'keys', id + '.verifier'));
@@ -71,7 +71,9 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     const context = createCircuitContext({ circuitId: receive, contractAddress: payee.addressHex,
       contractState: state, coinPublicKeyOrZswapState: { bytes: new Uint8Array(32) },
       privateState: emptyCoinStore(), time: Math.floor(Date.now() / 1000), parentBlockHash: blockHash });
-    const result = await new Contract(makeWitnesses()).impureCircuits.deposit_unshielded(context, paymentColor, paymentAmount);
+    const result = payeeVersion === 5
+      ? await new Schema5Contract(makeWitnesses()).impureCircuits.deposit_unshielded(context, paymentColor, paymentAmount)
+      : await new Contract(makeWitnesses()).impureCircuits.deposit_unshielded(context, paymentColor, paymentAmount);
     const [frame] = result.context.callProofDataTrace;
     const query = new QueryContext(ContractState.deserialize(state.serialize()).data, payee.addressHex);
     query.block = frame.initialQueryContext.block;
@@ -481,8 +483,8 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
 test('a device NIGHT payment builds matching roots in one fallible intent', t => exerciseWalletPayment(t, 'device'));
 test('a pinned grant pays the full non-native amount in one fallible intent', t => exerciseWalletPayment(t, 'grant'));
 
-for (const [payerVersion, payeeVersion] of [[5, 5], [5, 6], [6, 5]]) {
+for (const [payerVersion, payeeVersion] of [[5, 5], [5, 7], [7, 5]]) {
   test(`a schema-${payerVersion} grant pays a schema-${payeeVersion} account with the original payer executable`,
     t => exerciseWalletPayment(t, 'grant', payerVersion, payeeVersion));
 }
-test('a schema-5 device pays a schema-6 account', t => exerciseWalletPayment(t, 'device', 5, 6));
+test('a schema-5 device pays a schema-7 account', t => exerciseWalletPayment(t, 'device', 5, 7));

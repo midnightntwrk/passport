@@ -225,7 +225,7 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   deploymentNetwork?: BootstrapNetworkConfig) {
   if (!state) throw new Error('account_not_capable: missing Passport account');
   const snapshot = readAccountLedger(state.data);
-  if (snapshot.spec_version !== 6n) throw new Error('account_not_capable: authentication requires schema 6');
+  if (snapshot.spec_version !== 6n && snapshot.spec_version !== 7n) throw new Error('account_not_capable: authentication requires schema 6 or 7');
   const expected = structuredClone(configuration.network);
   deploymentNetwork = structuredClone(deploymentNetwork);
   let network = assertBootstrapNetwork(expected, await configuration.observeNetwork(expected.anchorHeight));

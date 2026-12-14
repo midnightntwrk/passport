@@ -1,0 +1,121 @@
+// Schema 7. The account and curve scope an ID to one public key. It remains
+// stable across counter rolls, envelope choices and WebAuthn policy changes.
+// This is a PUBLIC index. It permits membership tests for known keys.
+export struct DeviceRecord {
+  active: Boolean;
+  entry: Bytes<32>;
+  counter: Uint<64>;
+}
+
+// A separate target circuit carries each native curve type. This also keeps
+// cross-arm enrolment compatible with the compiler's TypeScript generator.
+circuit require_strict_jubjub_device(pk: JubjubPoint): [] {
+  const checked = auth_grant_jubjub_point(AuthGrantRawPoint {
+    x: jubjubPointX(pk) as Bytes<32>, y: jubjubPointY(pk) as Bytes<32>
+  });
+  assert(checked == pk, "invalid device key");
+}
+
+export pure circuit device_id_with_jubjub(account: ContractAddress, pk: JubjubPoint): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint]>(
+    [pad(32, "passport:device-id:jj:v1"), account, pk]);
+}
+
+export pure circuit device_id_with_k256(account: ContractAddress, pk: Secp256k1Point): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>]>([
+    pad(32, "passport:device-id:k1:v1"), account,
+    secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>]);
+}
+
+export pure circuit device_id_with_p256(account: ContractAddress, pk: Secp256r1Point): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>]>([
+    pad(32, "passport:device-id:r1:v1"), account,
+    secp256r1PointX(pk) as Bytes<32>, secp256r1PointY(pk) as Bytes<32>]);
+}
+
+export pure circuit removal_intent(id: Bytes<32>, compromise: Boolean): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Boolean]>(
+    [pad(32, "passport:remove-device:v1"), id, compromise]);
+}
+
+circuit register_device(id: Bytes<32>, entry: Bytes<32>, counter: Uint<64>): [] {
+  const e = disclose(entry);
+  assert(device_count < 255, "device capacity reached");
+  assert(!devices.member(e), "device entry already present");
+  devices.insert(e);
+  device_index.insert(disclose(id), DeviceRecord { active: true, entry: e, counter: disclose(counter) });
+  device_count = (device_count + 1) as Uint<8>;
+}
+
+circuit roll_device(id: Bytes<32>, entry: Bytes<32>, counter: Uint<64>, successor: Bytes<32>): [] {
+  const key = disclose(id);
+  const current = disclose(entry);
+  const next = disclose(successor);
+  assert(devices.member(current) && device_index.member(key), "unknown device entry");
+  const record = device_index.lookup(key);
+  assert(record.active && record.entry == current && record.counter == counter, "unknown device entry");
+  devices.remove(current);
+  devices.insert(next);
+  device_index.insert(key, DeviceRecord {
+    active: true, entry: next, counter: (record.counter + 1) as Uint<64>
+  });
+}
+
+// Only the contract selects the initial counter. Re-enrolment resumes past
+// the last live value, even when the policy or envelope has changed.
+circuit enrolment_counter(id: Bytes<32>): Uint<64> {
+  const key = disclose(id);
+  if (device_index.member(key)) {
+    const prior = device_index.lookup(key);
+    assert(!prior.active, "device key already enrolled");
+    return (prior.counter + 1) as Uint<64>;
+  }
+  return 0;
+}
+
+circuit do_add_device_jubjub(entry: Bytes<32>, pk: JubjubPoint): [] {
+  require_strict_jubjub_device(pk);
+  const id = device_id_with_jubjub(kernel.self(), pk);
+  const counter = enrolment_counter(id);
+  assert(entry == derive_device_entry_with_jubjub(kernel.self(), pk, device_epoch, counter),
+         "invalid device enrolment");
+  register_device(id, entry, counter);
+}
+
+circuit do_add_device_k256(entry: Bytes<32>, pk: Secp256k1Point, envelope: Uint<8>): [] {
+  require_live_k256_key(pk);
+  assert(envelope <= 1, "unsupported device envelope");
+  const id = device_id_with_k256(kernel.self(), pk);
+  const counter = enrolment_counter(id);
+  assert(entry == derive_device_entry_with_k256(kernel.self(), pk, envelope, device_epoch, counter),
+         "invalid device enrolment");
+  register_device(id, entry, counter);
+}
+
+circuit do_add_device_p256(entry: Bytes<32>, pk: Secp256r1Point, policy: WebAuthnPolicy): [] {
+  for (const byte of policy.origin) {
+    assert(byte >= 33 && byte <= 126 && byte != 34 && byte != 92, "invalid origin bytes");
+  }
+  const id = device_id_with_p256(kernel.self(), pk);
+  const counter = enrolment_counter(id);
+  assert(entry == derive_device_entry_with_p256(kernel.self(), pk, policy, device_epoch, counter),
+         "invalid device enrolment");
+  register_device(id, entry, counter);
+}
+
+circuit do_remove_device(id: Bytes<32>, caller: Bytes<32>, compromise: Boolean): [] {
+  const key = disclose(id);
+  assert(device_count > 1, "cannot remove last device");
+  assert(key != caller, "cannot remove the authorising device");
+  assert(device_index.member(key), "unknown device entry");
+  const record = device_index.lookup(key);
+  assert(record.active && devices.member(record.entry), "unknown device entry");
+  devices.remove(record.entry);
+  device_index.insert(key, DeviceRecord {
+    active: false, entry: pad(32, ""), counter: record.counter
+  });
+  device_count = (device_count - 1) as Uint<8>;
+  if (disclose(compromise)) {
+    do_revoke_all_grants();
+  }
+}

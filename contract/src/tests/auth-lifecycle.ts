@@ -37,17 +37,8 @@ await runScenario('auth-lifecycle', async () => {
 
   // ── Test 6: lifecycle ─────────────────────────────────────────────────────
 
-  // Note on what 6a does and does not prove. Since enrolment became
-  // entry-typed (the client derives the entry and the contract stores it
-  // verbatim, which is what makes cross-arm enrolment possible), the
-  // assertion below checks insertion and the count, NOT that the contract
-  // and the client agree on the derivation: entryAt calls the contract's own
-  // exported pure circuit, so both sides of the comparison come from the same
-  // place. The agreement is proven where it is observable \u2014 on-node at 6c,
-  // where the seam recomputes the entry in-circuit from the device's key and
-  // has to find it in the set, and offline in unit-offline and
-  // crossimpl-offline against the independent Rust signer. What nothing here
-  // constrains is the entry's epoch and counter: see README erratum 8.
+  // The circuit checks the selected public key, current epoch and initial
+  // counter against the committed entry. The stable ID rejects duplicates.
   step('test 6a: add_device inserts the new key\u2019s entry at use counter 0');
   const second = K256Device.generate();
   const addTx = await s.account.addDevice(s.device, second);
@@ -76,8 +67,8 @@ await runScenario('auth-lifecycle', async () => {
   if (!afterUse.devices.member(entry1)) throw new Error('successor entry missing (AUTH-9)');
   console.log('  \u2713 entry at counter 0 consumed, successor at counter 1 inserted (AUTH-9)');
 
-  step('test 6d: remove the second device (by its current entry); its authority ends');
-  const rm = await s.account.removeDevice(s.device, second);
+  step('test 6d: remove the second device by its stable ID; its authority ends');
+  const rm = await s.account.removeDevice(s.device, second, 'retirement');
   details.removeDeviceTx = rm.txId;
   await waitForLedger(
     () => s.account.ledgerState(),
@@ -89,8 +80,8 @@ await runScenario('auth-lifecycle', async () => {
 
   step('test 6e: the last device cannot be removed (AUTH-5)');
   await expectAbort('last-device removal', () =>
-    s.account.removeDevice(s.device, s.device));
-  details.epochBumpLeg = 'N/A — recovery seam (MIP-0013 §8) awaits the recovery-paths MIP; device_epoch checks exercised at epoch 0';
+    s.account.removeDevice(s.device, s.device, 'retirement'));
+  details.epochBumpLeg = 'Recovery finalisation and epoch retirement are covered by recovery-bootstrap.';
 
   // ── Test 9: non-exfiltration audit (AUTH-4) ───────────────────────────────
 

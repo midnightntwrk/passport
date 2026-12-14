@@ -183,7 +183,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
   assert.equal(ledger, generatedLedger);
   const current = { ...ledger(sim.state) };
-  assert.equal(current.spec_version, 6n);
+  assert.equal(current.spec_version, 7n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
   // The serialised verifier must be valid for the ledger codec. Use a committed
@@ -281,7 +281,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   const sign = t.mock.method(sim.device, 'sign');
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
     confirm: async consent => {
-      await wallet.addDeviceEntry(sim.device, connector.entryAt(sim.address, sim.ledger().device_epoch, 0n));
+      await wallet.addDevice(sim.device, connector);
       return consent.scope;
     } }, trusted), /known device key/);
 

@@ -1,3 +1,4 @@
+import { deviceId } from '../wallet/device-identity.js';
 // Real generated state transitions; only indexer transport and persistence are
 // mocked. History contains each action's state, as the SDK's `all` stream does.
 import assert from 'node:assert/strict';
@@ -43,7 +44,7 @@ async function fixture() {
   const addDevice = async () => {
     const second = JubjubDevice.generate(), entry = second.entryAt(sim.address, 0n, 0n);
     const auth = await passkey.device.sign(p256Challenges.addDevice(sim.callContext(), passkey.pk, entry), useCounter++);
-    await call('add_device_with_p256', entry, ...authArgs(auth)); return second;
+    await call('add_device_with_p256_target_jubjub', entry, second.pk, ...authArgs(auth)); return second;
   };
   const withdraw = async () => {
     const color = bytes(), recipient = bytes();
@@ -403,8 +404,9 @@ for (const activity of ['withdrawal', 'device enrolment'] as const) {
 
 test('historical completion survives removal of the initial device and grants no live authority', async () => {
   const f = await fixture(); await f.activate(); const second = await f.addDevice();
-  const entry = f.passkey.device.entryAt(f.sim.address, 0n, 1n);
-  await f.sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, entry), [entry], second);
+  const id = deviceId(f.sim.address, f.passkey.device);
+  const intent = pureCircuits.removal_intent(id, false);
+  await f.sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, intent), [id, false], second);
   f.history.push({ data: f.sim.state });
   const r = f.resume(); assert.equal(await r.session.inspect(), true);
   assert.equal(r.seen.registered, 1);
@@ -432,7 +434,7 @@ test('the first activated state must contain the intended key, even if a later s
   const f = await fixture(), other = await f.activateDifferentTarget();
   const entry = f.passkey.device.entryAt(f.sim.address, 0n, 0n);
   const auth = await other.device.sign(p256Challenges.addDevice(f.sim.callContext(), other.pk, entry), 0n);
-  await f.call('add_device_with_p256', entry, ...authArgs(auth));
+  await f.call('add_device_with_p256_target_p256', entry, f.passkey.pk, f.passkey.policy, ...authArgs(auth));
   assert.equal(f.sim.ledger().devices.member(entry), true);
   const r = f.resume();
   await assert.rejects(() => r.session.inspect(), /unexpected initial device/);
