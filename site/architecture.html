@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="../assets/midnight-passport.svg" type="image/svg+xml">
-<meta name="description" content="The Midnight Passport architecture map: trust zones, where the 25 runtime components live, and who they talk to.">
+<meta name="description" content="Passport’s target architecture and its implementation boundaries: the account contract, SDK, proving, wallets and ecosystem integrations.">
 <title>Midnight Passport — Architecture</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -424,16 +424,14 @@
         <span>Architecture</span>
       </nav>
 
-      <div class="kind">Architecture · Discussion draft</div>
+      <div class="kind">Target architecture</div>
       <h1>Architecture context</h1>
-      <p class="subtitle">Where the 25 runtime components live, who they talk to, and what shape Passport's identity surface takes across the stack. Click any component for its canvas (its design record); click an actor for its role in the system. Use the category pills to focus one slice of the stack.</p>
+      <p class="subtitle">Explore the 25 runtime components in the Passport design. Select a component for its design record or an actor for its role. The map includes the account contract, wallet, proving and ecosystem integrations.</p>
 
       <p class="documentation-scope">
-        Reference reconciliation 2026/11/06 against Passport main fc19e47. This site presents the v1.0 target and dated evidence;
-        October 2026 remains a recorded milestone, not a delivery confirmation.
-        Start with the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a>
-        and <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>
-        for current publication observations and this checkout's implementation limits.
+        December 2026 is the builder phase, with public launch targeted for Q1 2027.
+        The <a href="https://github.com/midnightntwrk/midnight-passport-sdk/blob/develop/docs/architecture.md">SDK architecture</a> describes the Passport app, dApp and agent interfaces.
+        The <a href="https://github.com/midnightntwrk/passport/blob/main/contract/README.md">account reference</a> records which custody operations have been implemented and how each was tested.
       </p>
     </div>
   </section>
@@ -471,7 +469,7 @@
             <div class="arch-zone">
               <div class="arch-zone-head">
                 <span class="arch-zone-label">Prover</span>
-                <span class="arch-zone-sublabel">Browser WASM (in-tab); Rust sidecar self-host</span>
+                <span class="arch-zone-sublabel">Local proving design · SDK beta uses a remote prover</span>
               </div>
               <div class="arch-zone-body" id="zone-prover"></div>
             </div>
@@ -479,7 +477,7 @@
             <div class="arch-zone">
               <div class="arch-zone-head">
                 <span class="arch-zone-label">Wallet local storage</span>
-                <span class="arch-zone-sublabel">TEE-wrapped</span>
+                <span class="arch-zone-sublabel">Device storage · platform dependent</span>
               </div>
               <div class="arch-zone-body" id="zone-storage"></div>
             </div>
@@ -514,7 +512,7 @@
           <div class="arch-zone">
             <div class="arch-zone-head">
               <span class="arch-zone-label">Upstream Midnight ecosystem</span>
-              <span class="arch-zone-sublabel">External · cross-chain</span>
+              <span class="arch-zone-sublabel">Future integrations · cross-chain</span>
             </div>
             <div class="arch-zone-body" id="zone-upstream"></div>
           </div>
@@ -558,14 +556,16 @@
       <div class="notes">
         <h2>Notes for reviewers</h2>
         <ul>
-          <li><strong>This is a context + container view.</strong> It shows where components live and who they talk to, not the data flow for any specific operation. The <a href="demo.html">How it works</a> page walks the account lifecycle end to end.</li>
-          <li><strong>How authority flows.</strong> A device signs a call-bound challenge; the account circuit verifies it against enrolled authority (C1, C5, C9). Main supports JubJub, k256 and profiled passkey P-256 (#175); MIP-0030 is Draft. Local proving keeps witnesses on-device; delegated proving exposes the required witnesses and one-call signature, never the device signing key (C6, C7). Recovery uses the two-phase signature gate, an epoch bump and atomic retirement of prior device entries (#183/#385) (C14, C15). See the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/STATUS.md" target="_blank" rel="noopener">19 October development status</a> for evidence and integration boundaries.</li>
-          <li><strong>Workstreams are explicitly unresolved.</strong> C3 (DID surface), C22 (intent surface), C24 (fee model — mechanism confirmed, sponsor operator open), and C25 (cross-chain interface) are dashed because a live decision remains. C4 (asset custody) has resolved to stateless contract custody, normative in MIP-0012. Placement may shift once a workstream resolves.</li>
+          <li><strong>Reading the map.</strong> The <a href="https://github.com/midnightntwrk/passport/blob/main/docs/arc42.md">architecture reference</a> describes these trust boundaries. <a href="demo.html">How it works</a> follows one account through the original demo design.</li>
+          <li><strong>Account authority.</strong> The schema 6 reference has 67 on-chain circuits. An enrolled Jubjub, k256 or profiled P-256 device can authorise account operations. The account also supports bounded spending grants and separate Jubjub or k256 grants for actions such as updating a name resolver. The <a href="https://github.com/midnightntwrk/passport/blob/main/contract/GRANT-AUTHENTICATION.md">resolver evidence</a> records proofs verified on an in-memory ledger.</li>
+          <li><strong>Paying another account.</strong> The reference wallet pairs an unshielded withdrawal and deposit in one transaction on supported accounts (schemas 5 and 6). The <a href="https://github.com/midnightntwrk/midnight-passport-sdk/pull/188">SDK payment-by-name flow</a> on <code>develop</code> uses two transactions through a temporary wallet and records both steps so an interrupted payment can resume.</li>
+          <li><strong>Recovery and removal.</strong> Recovery advances the device epoch, retires prior device entries and invalidates prior grants. Removing one device entry leaves grants in force on schema 6. The owner must revoke all grants when a compromise is suspected. See the <a href="https://github.com/midnightntwrk/passport/blob/main/contract/GRANT-AUTHENTICATION.md#removing-a-device">reference wallet guidance</a>.</li>
+          <li><strong>Open design decisions.</strong> Dashed outlines flag DID integration (C3), trade intents (C22), sponsor selection (C24) and cross-chain settlement (C25). Sponsored fees have been demonstrated. MIP-0012 describes the chosen asset custody model (C4). See the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/plans/MIPS.md">standards register</a>.</li>
           <li><strong>C3 sits inside the on-chain zone</strong> as the primary architectural element, but the workstream's resolution runs through engagement with the external <em>midnight-did</em> repository — drawn alongside in the external identity ecosystem.</li>
-          <li><strong>C8 (domain separation) is cross-cutting</strong> and shown as an annotation rather than placed in any single zone — every <code>persistentHash</code> use site needs a registered prefix.</li>
-          <li><strong>C6 / C7 / C20 are placed in the proof server</strong> sub-zone for clarity; in practice their orchestration code lives in the wallet runtime. The trust property is what matters: witnesses must not leave the user device.</li>
+          <li><strong>Domain separation (C8).</strong> MIP-0021 defines a decentralised naming convention for hash domains. Changing the bytes used by an existing account can change the resulting commitments. See the <a href="https://github.com/midnightntwrk/passport/blob/main/docs/adrs/0001-domain-separation-registry.md">compatibility decision</a>.</li>
+          <li><strong>Proving boundary.</strong> The local-prover design keeps private inputs on the device. The SDK beta design sends the unproven transaction to a remote prover, which sees private proof inputs, including call-bound signatures. The device signing key stays with the signer. Browser WASM proving is a later SDK milestone.</li>
           <li><strong>C26 (AI agent skills) is omitted</strong> — it is a meta-deliverable about documentation and tooling, not a runtime element.</li>
-          <li><strong>The MVP vs. v1.0 split</strong> is not represented here; this view holds for both readings. <a href="standards.html">Standards</a> and <a href="demo.html">Demo</a> document where they diverge.</li>
+          <li><strong>Later integrations.</strong> The upstream services shown for cross-chain settlement belong to the broader design. The <a href="index.html#rollout">rollout</a> places agent allowances and universal wallet and payment-network access after the public launch target.</li>
         </ul>
       </div>
     </div>
@@ -581,7 +581,7 @@
 
 <footer class="landing-footer">
   <span>Midnight Passport · Midnight Foundation · built with ARC (Advanced Research and Creativity), Input Output · <a href="index.html">overview</a> · <a href="standards.html">standards</a></span>
-  <span class="footer-meta"><!--DEPLOY-->Drafted 2026/05/07<!--/DEPLOY--></span>
+  <span class="footer-meta"><!--DEPLOY-->Updated 2026/12/14<!--/DEPLOY--></span>
 </footer>
 
 <script src="data.js"></script>
@@ -614,7 +614,7 @@
   // ---------- External actors ----------
   const topActors = [
     { id: 'end-user',         label: 'End user',           sub: 'Device · passkey' },
-    { id: 'dapp',             label: 'dApp partner',       sub: 'CAIP-25 · EIP-6963' },
+    { id: 'dapp',             label: 'dApp partner',       sub: 'Scoped grants' },
     { id: 'issuer',           label: 'Credential issuer',  sub: 'e.g. zkMe' },
     { id: 'verifier',         label: 'Credential verifier', sub: 'consumes proofs' },
     { id: 'helper',           label: 'Recovery helper',    sub: 'stateless guardian (BUSS)' },
@@ -643,7 +643,7 @@
     },
     'dapp': {
       label: 'dApp partner',
-      body: 'A third-party application requesting scoped access with its own signing key. Grant scope is enforced in-circuit (C10–C12). Revocation ends that grant authority; separately shared viewing secrets cannot be erased from the reader. The connection ceremony and read handover remain integration work (C23).',
+      body: 'A dApp requests scoped access using its own signing key. The reference account enforces spending and action-authentication grants. Revocation ends the authority granted by that record. A reader can retain a viewing key it already received. The SDK design assigns the connection and private-data handoff to mn-passport-connect (C23).',
     },
     'issuer': {
       label: 'Credential issuer',
@@ -659,7 +659,7 @@
     },
     'sponsor': {
       label: 'Sponsor service',
-      body: 'Pays Dust fees for users who have none, through the confirmed wallet-level fee-splitting mechanism (C24, F1–F6): the sponsor balances only the dust token kind, signs, and submits. Zero-token onboarding is a confirmed capability; the open half of C24 is the substitutable operator model P8 requires.',
+      body: 'In the fee-splitting experiments the user supplied the asset transaction and a sponsor paid DUST fees, signed and submitted. The SDK design assigns fees and submission to the broadcast adapter. Choosing and replacing sponsor operators remains a design question (C24).',
     },
     'indexer-provider': {
       label: 'Indexer provider',
