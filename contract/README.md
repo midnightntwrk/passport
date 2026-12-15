@@ -577,24 +577,26 @@ whole-wallet recovery.
    changes the ledger schema. The defect remains unresolved in this
    baseline. See erratum 8 and
    [`probe-revocation.ts`](src/tests/probe-revocation.ts).
-2. **Key validity at enrolment differs from validity at use.** Opaque device
-   entries/grant IDs can commit unusable keys. The constructor can store an
-   invalid birth recovery key that is refused later. Weak signer-key guards,
+2. **Key validity at enrolment differs from validity at use.** The reference
+   wallet validates supplied public credentials before deriving device entries
+   or grant IDs. The contract still accepts opaque commitments. New deployments
+   apply the recovery gate's JubJub small-order check at birth and require a
+   positive veto window. Operators still choose its duration. Weak signer-key guards,
    runtime decoding, and native proof constraints are different layers;
    the [ECC review](../research/passport-ecc-validation.md) maps them.
    JubJub's `[8]pk != O` rejects small-order keys but does not itself prove
    prime-order subgroup membership. K256 checks extracted coordinates,
    not `pk != default<Secp256k1Point>`; the pinned runtime also validates
    foreign points. Accepted runtime inputs are not proof-acceptance evidence.
-3. **Encryption/recovery consistency needs review.** Authorised setup or
-   rotation can install unusable X25519 bytes; a recovery wrap may contain
-   a different secret or become stale after rotation. Invalid setup can
-   impair availability or recovery without bypassing authorisation. The
-   client input checks above do not validate installed encryption keys or
-   prove recovery-wrap consistency. Broader signer-randomness and
-   cryptographic review remain open.
+3. **Encryption/recovery consistency needs review.** The constructor and
+   rotation circuits reject low-order X25519 inputs. The wallet also checks
+   the deployment key pair. A recovery wrap may still contain a different
+   secret or become stale after rotation. See [viewing recovery](VIEWING-RECOVERY.md)
+   for client checks. Broader cryptographic review remains open.
 4. **Recovery coverage is not exhaustive.** The reset is implemented and
-   exercised on-node. Explicit adversarial retirement combinations,
+   exercised on-node. The generated-runtime [recovery tests](src/tests/recovery-bootstrap.ts)
+   also cover pending enrolment across device profiles with different epochs
+   and counters. Node coverage of those combinations,
    guardian transport/interoperability, multi-session review, and the
    viewing-wrap lifecycle remain review/validation work. The
    [dormant-bootstrap correction](DORMANT-RECOVERY.md) consumes the initial
@@ -608,7 +610,9 @@ whole-wallet recovery.
    remain in the Draft's Path to Active. A profile-specific P-256 run
    does not close these items.
 6. **Deployment authority is a custody boundary.** Pin the roster and
-   maintenance policy with the reviewed revision. A live authority can change
+   maintenance policy with the reviewed revision. When retirement is requested,
+   both deployment and resume check for an empty committee and threshold one
+   before reporting completion. A live authority can change
    verification logic; retirement prevents later repairs or arm additions
    through maintenance. See the deployment section below.
 

@@ -239,3 +239,31 @@ for (const profile of profiles) {
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 1n)]);
   });
 }
+
+for (const authoriser of profiles) {
+  test(`${authoriser.name}: finalisation resets pending enrolments across profiles, epochs and counters`, async () => {
+    const f = await dormant(authoriser.device());
+    const { sim, original, salt, successor } = f;
+    await activate(sim, original, salt);
+    await submit(f);
+    const entries: Uint8Array[] = [];
+    for (const [index, profile] of profiles.entries()) {
+      const target = profile.device();
+      const counter = BigInt(index);
+      const entry = target.entryAt(sim.address, BigInt(index % 2), counter + 1n);
+      const ctx = sim.callContext();
+      const signed = original.arm === 'jubjub'
+        ? original.sign(jubjubChallenges.addDevice(ctx, original.pk, entry), counter)
+        : original.arm === 'k256'
+          ? original.sign(k256Challenges.addDevice(ctx, original.pk, entry), counter)
+          : await original.sign(p256Challenges.addDevice(ctx, original.pk, entry), counter);
+      await sim.call(`add_device_with_${original.arm}`, entry, ...authArgs(signed));
+      entries.push(entry);
+    }
+    assertDevices(sim, [original.entryAt(sim.address, 0n, BigInt(profiles.length)), ...entries]);
+    sim.advanceTime(Number(WINDOW));
+    await sim.call('recover_finalise');
+    assertDevices(sim, [successor.entryAt(sim.address, 1n, 0n)]);
+    await rotate(sim, successor, 0n);
+  });
+}

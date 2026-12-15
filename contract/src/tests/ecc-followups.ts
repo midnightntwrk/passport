@@ -163,7 +163,8 @@ if (stage === 'recovery') {
     assert.notEqual(before, '[object Object]');
     await assert.rejects(() => sim.call('recover_submit', ...args), /identity/);
     assert.equal(sim.state.toString(false), before);
-    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes()), [bytes()]);
+    const key = generateEncKeyPair().publicKey;
+    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, key), [key]);
   });
   await test('dead enrolled entry cannot let authoriser remove itself', async () => {
     const sim = await make();
@@ -188,16 +189,17 @@ if (stage === 'recovery') {
     sim.advanceTime(11);
     await assert.rejects(() => sim.call('recover_finalise'), /no recovery pending/);
   });
-  await test('finalisation retires old device and successor repairs an unusable inbox key', async () => {
+  await test('finalisation retires old device and successor rotates the inbox key', async () => {
     const sim = await make();
-    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes()), [bytes()]);
+    const key = generateEncKeyPair().publicKey;
+    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, key), [key]);
     await sim.recoverSubmit(owner, successor, nextRecovery, BigInt(sim.now));
     await assert.rejects(() => sim.call('recover_finalise'), /veto window/);
     sim.advanceTime(10);
     await sim.call('recover_finalise');
     assert.equal(sim.ledger().device_epoch, 1n);
     assert.equal(sim.ledger().device_count, 1n);
-    await assert.rejects(() => sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes()), [bytes()]), /unknown device/);
+    await assert.rejects(() => sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, key), [key]), /unknown device/);
     sim.adoptRecoveredDevice(successor);
     const pair = generateEncKeyPair();
     await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, pair.publicKey), [pair.publicKey], successor);

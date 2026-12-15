@@ -2,12 +2,27 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { ecAdd, ecMul, ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
+import { validateCredential } from '../wallet/credential-validation.js';
+import { softwarePasskey } from './p256-fixtures.js';
 import {
   JubjubDevice, JubjubGrantee, K256Device, K256Grantee,
   JUBJUB_R, SECP256K1_N, K256_ENVELOPE_CONNECTOR,
 } from '../wallet/signer.js';
 
 const signingSecretError = /signing secret must be greater than zero and less than the curve order/;
+
+test('credential checks accept supported profiles and reject unusable public inputs before enrolment', () => {
+  const passkey = softwarePasskey().device;
+  const k256 = K256Device.generate();
+  for (const credential of [JubjubDevice.generate(), k256, K256Device.generateConnector(), passkey]) {
+    validateCredential(credential);
+  }
+  assert.throws(() => validateCredential({ arm: 'jubjub', pk: { x: 0n, y: 1n } }));
+  assert.throws(() => validateCredential({ arm: 'jubjub', pk: { x: -1n, y: 1n } }), /noncanonical/);
+  assert.throws(() => validateCredential({ arm: 'k256', pk: { ...k256.pk, identity: true }, envelope: 0n }), /invalid K256/);
+  assert.throws(() => validateCredential({ arm: 'p256', pk: passkey.pk,
+    policy: { ...passkey.policy, origin: new Uint8Array(passkey.policy.origin.length) } }), /invalid WebAuthn/);
+});
 
 for (const [Signer, order] of [
   [JubjubDevice, JUBJUB_R], [JubjubGrantee, JUBJUB_R],

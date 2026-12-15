@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
 import { CustodyAccount, BootstrapRecoveryReplacedError, type SignedBootstrapClientOptions } from '../wallet/account.js';
 import { pureCircuits, ledger } from '../wallet/contract.js';
+import { generateEncKeyPair } from '../wallet/inbox.js';
 import { JubjubDevice, authArgs, jubjubChallenges } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
@@ -89,6 +90,18 @@ async function fixture() {
   };
   return { sim, passkey, temporary, history, call, activate, activateDifferentTarget, addDevice, withdraw, recover, resume };
 }
+
+test('both deployment modes reject mismatched viewing keys before contacting providers', async () => {
+  const { publicKey } = generateEncKeyPair(), { secretKey } = generateEncKeyPair();
+  const keys = { publicKey, secretKey };
+  const providers = new Proxy({}, { get: () => assert.fail('provider access before key validation') });
+  const mismatch = /viewing key pair does not match/;
+  await assert.rejects(CustodyAccount.deployDormant(providers, {}, JubjubDevice.generate(), keys), mismatch);
+  const f = await fixture();
+  const options = f.resume().options;
+  options.observeNetwork = async () => assert.fail('network access before key validation');
+  await assert.rejects(CustodyAccount.deployPasskeyDormant(providers, {}, f.temporary, keys, options), mismatch);
+});
 
 for (const [name, reply, expectedId] of [
   ['no reply', undefined, undefined],
@@ -369,6 +382,8 @@ test('a reconnected retained approval uses its supplied provider without prompti
   assert.equal(r.session.device, undefined);
   await r.session.approve(); assert.equal(assertions, 0);
   await f.activate(); await r.session.activate(); assert.ok(r.session.device);
+  await assert.rejects(r.account.rotateEncKey(r.session.device, new Uint8Array(32)), /low-order X25519 viewing key/);
+  assert.equal(assertions, 0, 'a low-order viewing key is rejected before the passkey prompt');
   const viewingKey = bytes(); await r.account.rotateEncKey(r.session.device, viewingKey);
   assert.equal(assertions, 1); assert.deepEqual(f.sim.ledger().enc_key, viewingKey);
 });

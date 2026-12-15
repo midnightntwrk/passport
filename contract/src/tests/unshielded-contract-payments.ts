@@ -151,7 +151,7 @@ test('wallet and issuance circuits report the same first scope violation', async
   }
 });
 
-test('schema-5 custody guards and legacy issuance preserve state on refusal', async () => {
+test('custody guards and legacy issuance preserve state on refusal', async () => {
   const a = await AccountSim.create(birth()), payee = (await AccountSim.createDormant(birth())).address;
   const d = a.device, color = bytes(common.color), salt = bytes(fixtures.scope.scope_salt);
   const grantee = JubjubGrantee.generate(), origin = originHash(TEST_ORIGIN), slot = 0n;
@@ -173,6 +173,17 @@ test('schema-5 custody guards and legacy issuance preserve state on refusal', as
 
   await a.call('deposit_unshielded', color, amount);
   const initial = a.state.state.encode();
+  const recipient = bytes(common.recipient);
+  await assert.rejects(() => a.authorised('withdraw_unshielded',
+    ctx => jubjubChallenges.withdrawUnshielded(ctx, d.pk, color, 0n, recipient),
+    [color, 0n, { bytes: recipient }]), /withdrawal amount must be positive/);
+  const zeroWithdrawal = grantee.sign(jubjubGrantChallenges.withdrawUnshielded({
+    contractAddress: a.address, grantId: id, issuedAt: g.issued_at, grantNonce: g.nonce,
+  }, grantee.pk, color, 0n, recipient));
+  await assert.rejects(() => a.call('withdraw_unshielded_with_grant_jubjub', color, 0n,
+    { bytes: recipient }, ...grantAuthArgs(opening, zeroWithdrawal)), /withdrawal amount must be positive/);
+  assert.deepEqual(a.state.state.encode(), initial);
+
   const release = (value: bigint, destination: Uint8Array) => a.authorised('withdraw_unshielded_to_contract',
     ctx => jubjubChallenges.withdrawUnshieldedToContract(ctx, d.pk, color, value, destination),
     [color, value, { bytes: destination }]);

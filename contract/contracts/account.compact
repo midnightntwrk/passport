@@ -383,6 +383,9 @@ constructor(
     assert(initial_bootstrap_network == initial_network_context, "network context mismatch");
     assert(initial_device_boot != pad(32, ""), "signed boot commitment must be nonzero");
   }
+  assert(veto_window_seconds > 0, "a recovery veto window is required");
+  require_live_jubjub_point(initial_recovery_pk);
+  require_viewing_key(encryption_key);
   round        = 0 as Uint<64>;
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
@@ -399,9 +402,8 @@ constructor(
   // Recovery at birth (recovery MIP, Backwards Compatibility): the deploying
   // client samples a birth secret, publishes its public key P = s·G and the
   // wrap of the encryption secret, and discards or prints the secret. No phi
-  // exists until the first guardian session. The birth key is checked for
-  // small order at the gate (recover_submit) rather than here, so a weak
-  // birth key can never authorise anything.
+  // exists until the first guardian session. The submission gate repeats
+  // the birth-key check independently of this constructor.
   recovery_pk         = disclose(initial_recovery_pk);
   recovery_phi_len    = 0 as Uint<8>;
   recovery_session    = pad(32, "");
@@ -1023,6 +1025,7 @@ circuit do_withdraw_unshielded(
 ): [] {
   const c = disclose(color);
   const a = disclose(amount);
+  assert(a > 0, "withdrawal amount must be positive");
   debit_unshielded(c, a);
   sendUnshielded(c, a, right<ContractAddress, UserAddress>(disclose(recipient)));
 }
@@ -1087,8 +1090,25 @@ circuit do_withdraw_shielded_to_contract(
   return [disclose(result.sent), none<ShieldedCoinInfo>()];
 }
 
+// RFC 7748 §5 decodes u little-endian and ignores bit 255. Exclude the
+// low-order inputs (0, 1, two order-eight u coordinates and p-1) and the
+// noncanonical aliases p and p+1. The ECC suite derives these independently.
+// This cannot establish key possession, ciphertext or wrap consistency.
+export pure circuit require_viewing_key(key: Bytes<32>): [] {
+  const low = slice<16>(key, 0) as Uint<128>;
+  const upper = slice<16>(key, 16) as Uint<128>;
+  const bit = 0x80000000000000000000000000000000;
+  const high = (upper - (upper >= bit ? bit : 0)) as Uint<128>;
+  assert(!(high == 0 && low <= 1)
+      && !(high == 0x00b8495f16056286fdb1329ceb8d09da && low == 0x6ac49ff1fae35616aeb8413b7c7aebe0)
+      && !(high == 0x57119fd0dd4e22d8868e1c58c45c4404 && low == 0x5bef839c55b1d0b1248c50a3bc959c5f)
+      && !(high == 0x7fffffffffffffffffffffffffffffff && low >= 0xffffffffffffffffffffffffffffffec
+           && low <= 0xffffffffffffffffffffffffffffffee), "low-order X25519 viewing key");
+}
+
 // MIP-0012 §6.7: the single enc_key mutation site.
 circuit do_rotate_enc_key(new_key: Bytes<32>): [] {
+  require_viewing_key(new_key);
   enc_key = disclose(new_key);
 }
 
@@ -3306,6 +3326,7 @@ export circuit recover_finalise(): [] {
   booted = true;
   boot = pad(32, "");
   recovery_pk = pending_recovery_pk;
+  recovery_phi.resetToDefault();
   recovery_phi_len = 0 as Uint<8>;
   pending_recovery    = false;
   pending_entry       = pad(32, "");
