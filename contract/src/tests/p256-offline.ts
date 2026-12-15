@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { p256 } from '@noble/curves/nist.js';
 import { pureCircuits as probe } from '../../contracts/managed/probe-p256/contract/index.js';
 import { pureCircuits as c } from '../wallet/contract.js';
-import { assertionMaterial, parseES256Signature, webauthnPolicy } from '../wallet/webauthn.js';
+import { assertionMaterial, clientDataJSON, clientDataJSONChromeGrease, parseES256Signature, webauthnPolicy } from '../wallet/webauthn.js';
 import { p256Challenges, p256GrantChallenges } from '../wallet/signer-p256.js';
 import { AccountSim } from './sim.js';
 import { withCoin, withSelectedCoin } from '../wallet/witnesses.js';
@@ -32,6 +32,14 @@ assertionMaterial(challenge, policy, pk, { authenticatorData: data, clientDataJS
 for (let i = 0; i < 256; i++) {
   const bytes = Uint8Array.from({ length: 32 }, (_, j) => (i + j) % 256);
   assert.equal(Buffer.from(probe.webauthn_challenge_base64(bytes)).toString(), Buffer.from(bytes).toString('base64url'));
+  assert.deepEqual(probe.webauthn_client_data_hash(bytes, policy.origin), sha256(clientDataJSON(bytes, policy.origin)));
+  assert.deepEqual(probe.webauthn_client_data_hash_chrome_grease(bytes, policy.origin), sha256(clientDataJSONChromeGrease(bytes, policy.origin)));
+}
+for (const byte of [32, 34, 92, 127]) {
+  const origin = policy.origin.slice();
+  origin[0] = byte;
+  assert.throws(() => probe.webauthn_client_data_hash(challenge, origin), /invalid origin bytes/);
+  assert.throws(() => probe.webauthn_client_data_hash_chrome_grease(challenge, origin), /invalid origin bytes/);
 }
 assert.throws(() => webauthnPolicy('localhost', 'http://localhost:18973'), /21-byte/);
 assert.throws(() => webauthnPolicy('elsewhere', TEST_ORIGIN), /RP ID/);

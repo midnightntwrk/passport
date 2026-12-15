@@ -18,7 +18,7 @@ jobs:
   reference-regression:
     name: Reference regression
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 40
     env:
       REFERENCE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       REFERENCE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -30,7 +30,7 @@ jobs:
       CI_COMMAND_TIMEOUT_MS: '600000'
       # Fresh compilation of all account arms needs a separate budget.
       # Regression commands retain their ten-minute limit.
-      CI_COMPILE_TIMEOUT_MS: '2700000'
+      CI_COMPILE_TIMEOUT_MS: '1800000'
     defaults:
       run:
         working-directory: contract
@@ -64,25 +64,7 @@ jobs:
           node scripts/ci-run.mjs npm-ci command - -- npm ci --ignore-scripts --no-audit --no-fund
           git diff --exit-code -- package-lock.json
       - name: Generate fresh runtimes and prepare native tests in parallel
-        run: |
-          # Keep the full account compile on one ephemeral Linux runner.
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$RUNNER_OS" = Linux
-          df -h "$RUNNER_TEMP"
-          swapfile=$(sudo mktemp "$RUNNER_TEMP/compact-swap.XXXXXX")
-          sudo fallocate -l 8G "$swapfile"
-          sudo mkswap "$swapfile"
-          sudo swapon "$swapfile"
-          # Keep memory and swap samples in the job log even if the VM stops.
-          stdbuf -oL free -m -s 60 &
-          monitor=$!
-          cleanup_compile_resources() {
-            kill "$monitor" 2>/dev/null || true
-            sudo swapoff "$swapfile"
-            sudo unlink "$swapfile"
-          }
-          trap cleanup_compile_resources EXIT
-          node scripts/ci-prepare.mjs
+        run: node scripts/ci-prepare.mjs
       - name: Build reference TypeScript
         run: node scripts/ci-run.mjs build command - -- npm run build
       - name: Run offline and native reference regressions

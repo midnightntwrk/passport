@@ -69,36 +69,42 @@ module WebAuthn<#originLength> {
     ];
   }
 
-  export pure circuit webauthn_client_data_hash(
-    challenge: Bytes<32>, origin: Bytes<originLength>
+  // Both JSON forms sign the same prefix. Keep its validation and Base64
+  // conversion outside the choice so the compiler emits them only once.
+  circuit client_data_hash(
+    challenge: Bytes<32>, origin: Bytes<originLength>, chrome_grease: Boolean
   ): Bytes<32> {
     // An unescaped quote/backslash must never create another JSON member.
     for (const b of origin) {
       assert(b >= 33 && b <= 126 && b != 34 && b != 92, "invalid origin bytes");
     }
-    return persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Bytes<originLength>, Bytes<22>]>([
-      pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\""),
-      webauthn_challenge_base64(challenge), pad(12, "\",\"origin\":\""),
-      origin, pad(22, "\",\"crossOrigin\":false}")
+    const json_start = pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\"");
+    const encoded = webauthn_challenge_base64(challenge);
+    const separator = pad(12, "\",\"origin\":\"");
+    const standard = persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Bytes<originLength>, Bytes<22>]>([
+      json_start, encoded, separator, origin, pad(22, "\",\"crossOrigin\":false}")
     ]);
+    // Chromium sometimes appends exactly this member. Every byte, including
+    // the extra member and closing brace, belongs to the signed JSON hash.
+    // With a 21-byte origin the complete message is 243 bytes.
+    const chrome = persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Bytes<originLength>, Bytes<21>, Bytes<109>, Bytes<1>]>([
+      json_start, encoded, separator, origin, pad(21, "\",\"crossOrigin\":false"),
+      pad(109, ",\"other_keys_can_be_added_here\":\"do not compare clientDataJSON against a template. See https://goo.gl/yabPex\""),
+      pad(1, "}")
+    ]);
+    return chrome_grease ? chrome : standard;
+  }
+
+  export pure circuit webauthn_client_data_hash(
+    challenge: Bytes<32>, origin: Bytes<originLength>
+  ): Bytes<32> {
+    return client_data_hash(challenge, origin, false);
   }
 
   export pure circuit webauthn_client_data_hash_chrome_grease(
     challenge: Bytes<32>, origin: Bytes<originLength>
   ): Bytes<32> {
-    for (const b of origin) {
-      assert(b >= 33 && b <= 126 && b != 34 && b != 92, "invalid origin bytes");
-    }
-    // Chromium sometimes appends exactly this member. Every byte, including
-    // the extra member and closing brace, belongs to the signed JSON hash.
-    // With a 21-byte origin the complete message is 243 bytes.
-    return persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Bytes<originLength>, Bytes<21>, Bytes<109>, Bytes<1>]>([
-      pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\""),
-      webauthn_challenge_base64(challenge), pad(12, "\",\"origin\":\""),
-      origin, pad(21, "\",\"crossOrigin\":false"),
-      pad(109, ",\"other_keys_can_be_added_here\":\"do not compare clientDataJSON against a template. See https://goo.gl/yabPex\""),
-      pad(1, "}")
-    ]);
+    return client_data_hash(challenge, origin, true);
   }
 
   export pure circuit p256_verify_digest(
@@ -124,9 +130,7 @@ module WebAuthn<#originLength> {
     assert(flags == 5 || flags == 13 || flags == 29, "WebAuthn flags require UP and UV");
     // signCount is signed but deliberately not an anti-replay counter: synced
     // passkeys may return zero. Device/grant nonces carry transaction freshness.
-    const client_hash = chrome_grease
-      ? webauthn_client_data_hash_chrome_grease(challenge, policy.origin)
-      : webauthn_client_data_hash(challenge, policy.origin);
+    const client_hash = client_data_hash(challenge, policy.origin, chrome_grease);
     const digest = persistentHash<[Bytes<37>, Bytes<32>]>([authenticator_data, client_hash]);
     return p256_verify_digest(digest, sig, pk);
   }
