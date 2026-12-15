@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { AccountSimulator } from './simulator.js';
 import { randomBytes32 } from '../src/wallet/hex.js';
 import { recoveryCommitment } from '../src/wallet/contract.js';
-import { newRecoverySecret, newSessionNonce } from '../src/wallet/buss.js';
+import { newRecoverySecret, newSessionNonce, phiFieldFromBytes } from '../src/wallet/buss.js';
 
 const ZERO = new Uint8Array(32);
 
@@ -26,10 +26,10 @@ const publish = (
     'publish_recovery_backup',
     recoveryCommitment(secret),
     nonce,
-    randomBytes32(),
-    randomBytes32(),
-    ZERO,
-    ZERO,
+    phiFieldFromBytes(newRecoverySecret()),
+    phiFieldFromBytes(newRecoverySecret()),
+    0n,
+    0n,
     2n,
   );
 
