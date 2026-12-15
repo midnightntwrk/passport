@@ -74,6 +74,7 @@
     "test:grants-conformance": "tsx src/tests/grants-conformance.ts",
     "test:grants-unshielded": "tsx src/tests/grants-unshielded.ts",
     "test:leak-audit": "tsx src/tests/leak-audit.ts",
+    "test:observer-offline": "node --import tsx --test src/tests/observer-offline.ts",
     "probe:revocation": "tsx src/tests/probe-revocation.ts",
     "probe:block-time": "tsx src/tests/probe-block-time.ts",
     "probe:wave-ceiling": "tsx src/tests/probe-wave-ceiling.ts",
