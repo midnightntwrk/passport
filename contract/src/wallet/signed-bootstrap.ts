@@ -280,10 +280,10 @@ function copyApproval(a: RetainedSignedBootstrapApproval): RetainedSignedBootstr
   };
 }
 function copyDeployment(d: WaveDeploymentCheckpoint, address: Uint8Array): WaveDeploymentCheckpoint {
-  if (d.version !== 1 || !['jubjub', 'k256', 'p256'].includes(d.firstArm) || typeof d.retireAuthority !== 'boolean' ||
+  if ((d.version !== 1 && d.version !== 2) || !['jubjub', 'k256', 'p256'].includes(d.firstArm) || typeof d.retireAuthority !== 'boolean' ||
       typeof d.privateStateId !== 'string' || !d.privateStateId || !(d.initialState instanceof Uint8Array) || !(d.deploymentIntent instanceof Uint8Array) ||
       !equalBytes(hexToBytes(d.address), address)) throw new Error('invalid bootstrap deployment checkpoint');
-  return { version: 1, address: d.address, initialState: new Uint8Array(d.initialState), deploymentIntent: new Uint8Array(d.deploymentIntent), privateStateId: d.privateStateId,
+  return { version: d.version, address: d.address, initialState: new Uint8Array(d.initialState), deploymentIntent: new Uint8Array(d.deploymentIntent), privateStateId: d.privateStateId,
     firstArm: d.firstArm, retireAuthority: d.retireAuthority };
 }
 export function serializeSignedBootstrapRecord(record: SignedBootstrapRecord): string {

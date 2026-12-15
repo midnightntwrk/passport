@@ -151,6 +151,13 @@ export pure circuit challenge_remove_device_with_p256(
     pad(64, "midnight:account:auth:r1:v1:remove_device"), self_addr, pk, entry, nonce_value);
 }
 
+export pure circuit challenge_remove_compromised_device_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<Bytes<32>>(
+    pad(64, "midnight:account:auth:r1:v1:remove_compromised_device"), self_addr, pk, entry, nonce_value);
+}
+
 export pure circuit challenge_issue_grant_with_p256(
   self_addr: ContractAddress, pk: Secp256r1Point, id: Bytes<32>, digest: Bytes<32>, nonce_value: Uint<64>
 ): Bytes<32> {
@@ -249,6 +256,13 @@ export circuit remove_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
   require_authorised_with_p256(auth, challenge_remove_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
   do_remove_device(entry, derive_device_entry_with_p256(
     kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+}
+
+export circuit remove_compromised_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
+  require_authorised_with_p256(auth, challenge_remove_compromised_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
+  do_remove_device(entry, derive_device_entry_with_p256(
+    kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+  do_revoke_all_grants();
 }
 
 export pure circuit challenge_issue_auth_grant_with_p256(

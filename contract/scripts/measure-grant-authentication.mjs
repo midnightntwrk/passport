@@ -60,8 +60,14 @@ for (const name of readdirSync(resolve(managed, 'zkir')).filter(f => f.endsWith(
   circuits.push({ name, k: Number(match[1]), rows: Number(match[2]), assets });
   console.log(`${name}: k=${match[1]}, rows=${match[2]}`);
 }
-if (circuits.length !== 67 || !['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
-  ...['jubjub', 'k256', 'p256'].map(arm => 'issue_auth_grant_with_' + arm)].every(name => circuits.some(c => c.name === name)))
+// The original 67-operation schema-6 inventory predates all three compromise operations.
+const names = new Set(circuits.map(c => c.name));
+const arms = ['jubjub', 'k256', 'p256'];
+const compromise = arms.map(arm => 'remove_compromised_device_with_' + arm);
+const extended = compromise.some(name => names.has(name));
+if (names.size !== (extended ? 70 : 67) || names.size !== Object.keys(expectedVk).length ||
+  !['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
+    ...arms.map(arm => 'issue_auth_grant_with_' + arm), ...(extended ? compromise : [])].every(name => names.has(name)))
   throw new Error('Unexpected schema-6 operation roster');
 const sources = {};
 for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'])

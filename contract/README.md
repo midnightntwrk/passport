@@ -38,7 +38,9 @@ Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 6`**. The deployment roster has **67 on-chain circuits**.
+The constructor sets **`spec_version = 6`**. New deployments have **70 on-chain circuits**,
+including one `remove_compromised_device_with_<arm>` per owner arm. Earlier
+schema-6 deployment checkpoints retain their 67-circuit roster.
 Five are shared, and each owner arm has its own authorisation path. Schema 6 adds three
 `issue_auth_grant_with_<arm>` entry points and the Jubjub and k256 `authenticate_with_grant_<arm>`
 entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
@@ -430,6 +432,22 @@ profile isolation, stale hints, recovery, and removal. It uses generated entry
 derivations, a snapshot membership fixture, and real generated-runtime account
 calls. It does not establish fresh proof or node admission.
 
+### Removing an entry after suspected compromise
+
+Use `removeCompromisedDevice(owner, target, { cursor })` to remove one
+resolved entry and revoke **all** ordinary and authentication grants in a
+single signed call. This also retires grants held by independent grantees.
+Routine `removeDevice` preserves grants. The wallet checks the installed
+verifier before requesting approval. Older deployments without this operation
+require separate removal and grant revocation, with a gap between calls.
+
+This operation cannot retire other entries for the same key (erratum 8,
+[#192](https://github.com/midnightntwrk/passport/issues/192)). Successful
+recovery finalisation resets the roster. A live device can cancel a pending
+recovery. Handle existing sign-in sessions with the relying party. If viewing
+material was shared, rotate it, re-encrypt live holdings, re-seal access for
+remaining readers and refresh the guardian backup.
+
 ### Grant preflight and explicit expiry
 
 `readOnlyScope` and `spendScope` now require an explicit `expiresAt` Uint64
@@ -635,8 +653,8 @@ predates the 67-circuit schema-6 account.
 
 The [planner](src/wallet/wave-deploy.ts) reads actual verifier-key sizes.
 Its default `VERIFIER_BYTE_BUDGET` is **15,000 bytes** per deploy or maintenance
-wave. With the [schema-6 verifier sizes](evidence/grant-authentication/circuit-sizes.json),
-the planner produces **13 waves** for each initial arm. Recompute the plan when
+wave. With the [historical 67-circuit verifier sizes](evidence/grant-authentication/circuit-sizes.json),
+the planner produced **13 waves** for each initial arm. Recompute the plan when
 keys or the roster change. Activation follows key installation. This working budget is not a measurement of an exact node
 limit or of complete transaction size.
 
