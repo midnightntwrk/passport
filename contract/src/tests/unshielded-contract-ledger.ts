@@ -27,10 +27,10 @@ const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL(
 const historical = process.env.PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS ??
   fileURLToPath(new URL('../', import.meta.resolve('passport-reference-account-schema5')));
 
-async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', payerVersion = 6, payeeVersion = 6) {
+async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', payerVersion: 5 | 7 = 7, payeeVersion: 5 | 7 = 7) {
   const payerAssets = payerVersion === 5 ? historical : managed;
   const payeeAssets = payeeVersion === 5 ? historical : managed;
-  const getVerifierKey = (id: string) => readFile(join(payerAssets, 'keys', id + '.verifier'));
+  const getVerifierKey = (id: string) => readFile(join(id === receive ? payeeAssets : payerAssets, 'keys', id + '.verifier'));
   const send = route === 'device' ? 'withdraw_unshielded_to_contract_with_jubjub' : 'withdraw_unshielded_to_contract_with_grant_jubjub';
   setNetworkId('undeployed');
   const birth = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n };
@@ -71,7 +71,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     const context = createCircuitContext({ circuitId: receive, contractAddress: payee.addressHex,
       contractState: state, coinPublicKeyOrZswapState: { bytes: new Uint8Array(32) },
       privateState: emptyCoinStore(), time: Math.floor(Date.now() / 1000), parentBlockHash: blockHash });
-    const result = await new Contract(makeWitnesses()).impureCircuits.deposit_unshielded(context, paymentColor, paymentAmount);
+    const result = await payee.impure.deposit_unshielded(context, paymentColor, paymentAmount);
     const [frame] = result.context.callProofDataTrace;
     const query = new QueryContext(ContractState.deserialize(state.serialize()).data, payee.addressHex);
     query.block = frame.initialQueryContext.block;
@@ -194,12 +194,19 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
   const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
     ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
     : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
+  if (payerVersion !== payeeVersion) {
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    await assert.rejects(payFromWallet, /unsupported_recipient: schema 7/);
+    assert.equal(signer.mock.callCount(), 0);
+    assert.deepEqual(order, []);
+    return;
+  }
   await t.test('the standalone payment helper selects the payer executable from the ledger', async () => {
     const prepared = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
     let args: unknown[];
     if (route === 'device') {
       args = authArgs(payer.device.sign(jubjubChallenges.withdrawUnshieldedToContract(payer.callContext(),
-        payer.device.pk, color, amount, payee.address), 0n));
+        payer.device.pk, color, amount, payee.address), 0n), prepared.payerLedger.spec_version);
     } else {
       const grantId = grantee.grantId(payer.address, opening.originHash, opening.slot);
       const record = prepared.payerLedger.grants.lookup(grantId);
@@ -215,7 +222,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     await t.test('the schema-5 default checks the original verifier even if the provider trusts the replacement', async t => {
       const pinned = states.get(payer.addressHex)!;
       const changed = ContractState.deserialize(pinned.serialize());
-      const replacement = await readFile(join(managed, 'keys', send + '.verifier'));
+      const replacement = await getVerifierKey('withdraw_unshielded_to_contract_with_k256');
       const operation = new ContractOperation();
       operation.verifierKey = replacement;
       changed.setOperation(send, operation);
@@ -249,7 +256,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
   assert.deepEqual(stateReads, [1, 2].flatMap(block =>
     [payer, payee].map(sim => [sim.addressHex, block.toString().padStart(64, '0')])));
   assert.deepEqual(order, ['prove', 'balance', 'submit']);
-  if (payerVersion === 5 || payeeVersion === 5) return;  // Shared assembly checks above cover each historical combination.
+  if (payerVersion === 5) return;
 
   await t.test('self payments and unfunded amounts are refused before approval', async t => {
     const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
@@ -442,7 +449,8 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
   const after = payer.ledger();
   assert.equal(after.auth_nonce, before.auth_nonce + 1n);
   const approvedEntry = payer.device.entryAt(payer.address, before.device_epoch, 1n);
-  assert.ok(before.devices.member(approvedEntry) && after.devices.member(approvedEntry));
+  assert.deepEqual(before.devices.lookup(0n), approvedEntry);
+  assert.deepEqual(after.devices.lookup(0n), approvedEntry);
   for (const stage of ['approval', 'DUST retry'] as const) {
     await t.test(`a changed device auth nonce during ${stage} stops the next proof`, async t => {
       const signer = t.mock.method(payer.device, 'sign');
@@ -481,8 +489,13 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
 test('a device NIGHT payment builds matching roots in one fallible intent', t => exerciseWalletPayment(t, 'device'));
 test('a pinned grant pays the full non-native amount in one fallible intent', t => exerciseWalletPayment(t, 'grant'));
 
-for (const [payerVersion, payeeVersion] of [[5, 5], [5, 6], [6, 5]]) {
-  test(`a schema-${payerVersion} grant pays a schema-${payeeVersion} account with the original payer executable`,
-    t => exerciseWalletPayment(t, 'grant', payerVersion, payeeVersion));
+// Schema 5 is the archived executable. Schema 6 is no longer the generated
+// bundle, so these tests make no claim about execution against a v6 account.
+for (const route of ['device', 'grant'] as const) {
+  test(`a schema-5 ${route} pays a schema-5 account with the original payer executable`,
+    t => exerciseWalletPayment(t, route, 5, 5));
+  for (const [payer, recipient] of [[5, 7], [7, 5]] as const) {
+    test(`a schema-${payer} ${route} payment to schema ${recipient} stops before approval`,
+      t => exerciseWalletPayment(t, route, payer, recipient));
+  }
 }
-test('a schema-5 device pays a schema-6 account', t => exerciseWalletPayment(t, 'device', 5, 6));

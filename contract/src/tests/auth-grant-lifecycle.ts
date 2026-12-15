@@ -1,8 +1,9 @@
-// Execute the schema-6 Compact issuers and revocation paths against local ledger state.
+// Execute the schema-7 Compact issuers and revocation paths against local ledger state.
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
+import { hasLiveGrantIssuer } from '../wallet/account-ledger.js';
 import { pureCircuits as c } from '../wallet/contract.js';
 import { authenticationPolicy, signAuthenticationIssue } from '../wallet/authentication-grant.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
@@ -83,7 +84,8 @@ function ordinarySignIn(sim: AccountSim, id: Uint8Array, incarnation: bigint): b
   const ledger = sim.ledger();
   if (!ledger.grants.member(grantId)) return false;
   const ordinary = ledger.grants.lookup(grantId);
-  const eligible = ordinary.active && ordinary.epoch === ledger.device_epoch && ordinary.gen === ledger.grant_generation
+  const eligible = ordinary.active && hasLiveGrantIssuer(ledger, id)
+    && ordinary.epoch === ledger.device_epoch && ordinary.gen === ledger.grant_generation
     && ordinary.issued_at === BigInt(incarnationLine.slice('Incarnation: '.length))
     && (ordinary.scope.expires_at === 0n || BigInt(sim.now) < ordinary.scope.expires_at);
   if (eligible) usedSignInNonces.add(nonce);
@@ -219,11 +221,11 @@ async function lifecycle(owner: AnyDevice) {
   if (owner.arm !== 'jubjub') return;
   // Exhaustion cannot reset issued_at or reactivate earlier epochs/generations.
   const before = sim.state;
-  sim.setSchema6Counter('auth_nonce', (1n << 64n) - 1n);
+  sim.setCounter('auth_nonce', (1n << 64n) - 1n);
   assert.equal(sim.ledger().auth_nonce, (1n << 64n) - 1n);
   await assert.rejects(() => issueAuth(), /authorisation nonce exhausted/);
   sim.state = before;
-  sim.setSchema6Counter('grant_generation', 0xffff_ffffn);
+  sim.setCounter('grant_generation', 0xffff_ffffn);
   assert.equal(sim.ledger().grant_generation, 0xffff_ffffn);
   const revokeAll = async () => {
     assert.equal(owner.arm, 'jubjub');
@@ -243,7 +245,7 @@ async function lifecycle(owner: AnyDevice) {
   // The reference revoke-all clears both maps. Retain the bytes in this fixture
   // to exercise the §10 predicate on the alternative MIP-permitted stale state.
   const ordinaryState = sim.state, ordinaryCounter = counter;
-  sim.setSchema6Counter('grant_generation', old.gen + 1n);
+  sim.setCounter('grant_generation', old.gen + 1n);
   await issueAuth();
   assert.equal(ordinarySignIn(sim, id, old.issued_at), false);
   assert.equal(ordinarySignIn(sim, id, sim.ledger().auth_grants.lookup(id).issued_at), false);
@@ -253,7 +255,7 @@ async function lifecycle(owner: AnyDevice) {
   await sim.recoverSubmit(birth, successor, JubjubDevice.generate().pk, BigInt(sim.now + 1));
   sim.advanceTime(10);
   const pending = sim.state;
-  sim.setSchema6Counter('device_epoch', 0xffff_ffffn);
+  sim.setCounter('device_epoch', 0xffff_ffffn);
   assert.equal(sim.ledger().device_epoch, 0xffff_ffffn);
   await assert.rejects(() => sim.call('recover_finalise'), /device epoch exhausted/);
   sim.state = pending;
@@ -269,8 +271,8 @@ async function lifecycle(owner: AnyDevice) {
   assert.equal(ordinarySignIn(sim, id, sim.ledger().auth_grants.lookup(id).issued_at), false);
   await revoke();
   assert.equal(sim.ledger().auth_grants.lookup(id).active, false);
-  // The obsolete ordinary record survives at its original epoch and incarnation.
-  assert.deepEqual(sim.ledger().grants.lookup(id), old);
+  // Reassigning the shared issuer index retires the previous epoch's record.
+  assert.equal(sim.ledger().grants.member(id), false);
 }
 
 for (const owner of [JubjubDevice.generate(), K256Device.generate(), softwarePasskey().device]) {

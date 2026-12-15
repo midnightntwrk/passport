@@ -13,7 +13,7 @@ import { pureCircuits as accountCircuits } from '../wallet/contract.js';
 import { assertionMaterial, parseES256Signature, webauthnPolicy,
   type WebAuthnAssertion } from '../wallet/webauthn.js';
 import { P256Device, P256Grantee, p256Challenges, p256GrantChallenges } from '../wallet/signer-p256.js';
-import { JubjubDevice, jubjubChallenges, authArgs, grantAuthArgs, originHash,
+import { deviceAtId, JubjubDevice, jubjubChallenges, authArgs, grantAuthArgs, originHash,
   scopeArgs, scopeDigest, spendScope, openingOf } from '../wallet/signer.js';
 import { AccountSim } from './sim.js';
 import { softwarePasskey, sha256, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
@@ -121,7 +121,7 @@ let deviceCounter = 0n;
 for (const shape of [false, true]) {
   grease = shape;
   const newKey = rnd();
-  const auth = await device.sign(p256Challenges.rotateEncKey(sim.callContext(), device.pk, newKey), deviceCounter);
+  const auth = await deviceAtId(device, 1n).sign(p256Challenges.rotateEncKey(sim.callContext(), device.pk, newKey), deviceCounter);
   assert.equal(auth.chrome_grease, shape);
   const before = sim.state.toString(false);
   await assert.rejects(() => sim.call('rotate_enc_key_with_p256', newKey,

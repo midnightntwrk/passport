@@ -140,7 +140,8 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
 
 test('B01/B07/B08: deploy first, deposit before activation, install exactly one target and preserve unrelated state', async () => {
   const f = await dormant();
-  assert.equal(f.sim.ledger().spec_version, 6n);
+  assert.equal(f.sim.ledger().spec_version, 7n);
+  assert.equal(f.sim.ledger().next_device_id, 0n);
   assert.equal(f.sim.ledger().booted, false);
   assert.equal(f.sim.ledger().devices.size(), 0n);
   const a = await approve(f), competing = await approve(f);
@@ -153,7 +154,8 @@ test('B01/B07/B08: deploy first, deposit before activation, install exactly one 
   assert.equal(l.booted, true); assert.deepEqual(l.boot, zero);
   assert.equal(l.round, round + 1n); assert.equal(l.device_count, 1n);
   assert.equal(l.device_epoch, 0n); assert.equal(l.auth_nonce, 0n);
-  assert.deepEqual([...l.devices], [a.passkey.device.entryAt(f.sim.address, 0n, 0n)]);
+  assert.deepEqual([...l.devices], [[0n, a.passkey.device.entryAt(f.sim.address, 0n, 0n)]]);
+  assert.equal(l.next_device_id, 1n);
   assert.deepEqual(snapshotPreserved(f.sim), before);
   await refuses(f, a.args, /activated/);
   await refuses(f, competing.args, /activated/);
@@ -283,7 +285,7 @@ test('B09: recovery finalised first consumes cached approvals permanently', asyn
   await f.sim.recoverSubmit(f.recovery, f.successor, f.nextRecovery.pk, BigInt(f.sim.now));
   f.sim.advanceTime(10); await f.sim.call('recover_finalise');
   await refuses(f, a.args, /activated/);
-  assert.deepEqual([...f.sim.ledger().devices], [f.successor.entryAt(f.sim.address, 1n, 0n)]);
+  assert.deepEqual([...f.sim.ledger().devices], [[0n, f.successor.entryAt(f.sim.address, 1n, 0n)]]);
   assert.deepEqual(f.sim.ledger().boot, zero);
 });
 
@@ -300,7 +302,7 @@ for (const veto of [false, true]) test(`B09: activation preserves pending recove
     f.sim.advanceTime(10); await assert.rejects(() => f.sim.call('recover_finalise'), /pending/);
   } else {
     f.sim.advanceTime(10); await f.sim.call('recover_finalise');
-    assert.deepEqual([...f.sim.ledger().devices], [f.successor.entryAt(f.sim.address, 1n, 0n)]);
+    assert.deepEqual([...f.sim.ledger().devices], [[0n, f.successor.entryAt(f.sim.address, 1n, 0n)]]);
     const key = bytes(), auth = await a.passkey.device.sign(p256Challenges.rotateEncKey(f.sim.callContext(), a.passkey.pk, key), 0n);
     await assert.rejects(() => f.sim.call('rotate_enc_key_with_p256', key, ...authArgs(auth)), /unknown device/);
   }

@@ -12,6 +12,7 @@
 struct P256Auth {
   pk: Secp256r1Point;
   use_counter: Uint<64>;
+  device_id: Uint<16>;
   policy: WebAuthnPolicy;
   authenticator_data: Bytes<37>;
   sig: Secp256r1EcdsaSignature;
@@ -61,16 +62,11 @@ export circuit activate_initial_device_with_p256(
 }
 
 circuit require_authorised_with_p256(auth: P256Auth, challenge: Bytes<32>): [] {
-  const entry = disclose(derive_device_entry_with_p256(
-    kernel.self(), auth.pk, auth.policy, device_epoch, auth.use_counter
-  ));
-  assert(devices.member(entry), "unknown device entry");
-  assert(webauthn_verify_profiled(challenge, auth.policy, auth.authenticator_data, auth.sig, auth.pk, auth.chrome_grease),
-         "invalid WebAuthn signature");
-  devices.remove(entry);
-  devices.insert(disclose(derive_device_entry_with_p256(
-    kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>
-  )));
+  roll_device(auth.device_id,
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, auth.use_counter),
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+  assert(webauthn_verify_profiled(bind_device_challenge(auth.device_id, challenge), auth.policy,
+         auth.authenticator_data, auth.sig, auth.pk, auth.chrome_grease), "invalid WebAuthn signature");
   advance_auth_nonce();
   bump_round();
 }
@@ -142,6 +138,13 @@ export pure circuit challenge_add_device_with_p256(
 ): Bytes<32> {
   return p256_device_challenge<Bytes<32>>(
     pad(64, "midnight:account:auth:r1:v1:add_device"), self_addr, pk, entry, nonce_value);
+}
+
+export pure circuit challenge_rotate_device_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<Bytes<32>>(
+    pad(64, "midnight:account:auth:r1:v1:rotate_device"), self_addr, pk, entry, nonce_value);
 }
 
 export pure circuit challenge_remove_device_with_p256(
@@ -245,10 +248,15 @@ export circuit add_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
   do_add_device(entry);
 }
 
-export circuit remove_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_remove_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
-  do_remove_device(entry, derive_device_entry_with_p256(
-    kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+export circuit rotate_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
+  require_authorised_with_p256(auth, challenge_rotate_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
+  do_rotate_device(auth.device_id, entry);
+}
+
+export circuit remove_device_with_p256(target_id: Uint<16>, auth: P256Auth): [] {
+  require_authorised_with_p256(auth, challenge_remove_device_with_p256(
+    kernel.self(), auth.pk, device_removal_intent(target_id), auth_nonce));
+  do_remove_device(target_id, auth.device_id);
 }
 
 export pure circuit challenge_issue_auth_grant_with_p256(
@@ -270,7 +278,7 @@ export circuit issue_auth_grant_with_p256(
   const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
   const challenge = challenge_issue_auth_grant_with_p256(kernel.self(), auth.pk, grant_id, digest, auth_nonce);
   require_authorised_with_p256(auth, challenge);
-  do_issue_auth_grant(grant_id, expires_at, policy);
+  do_issue_auth_grant(auth.device_id, grant_id, expires_at, policy);
 }
 
 export circuit issue_grant_with_p256(
@@ -287,7 +295,7 @@ export circuit issue_grant_with_p256(
     rp_id_hash, read_pk_hash, window_len, window_cap, caller);
   require_authorised_with_p256(auth, challenge_issue_grant_with_p256(
     kernel.self(), auth.pk, grant_id, digest, auth_nonce));
-  do_issue_grant(grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+  do_issue_grant(auth.device_id, grant_id, op_withdraw_unshielded, op_withdraw_shielded,
     op_withdraw_shielded_to_contract, false, read, color, recipient_kind, recipient, max_coin_value,
     per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap, caller,
     scope_salt);
@@ -307,7 +315,7 @@ export circuit issue_grant_v3_with_p256(
     rp_id_hash, read_pk_hash, window_len, window_cap, caller);
   require_authorised_with_p256(auth, challenge_issue_grant_v3_with_p256(
     kernel.self(), auth.pk, grant_id, digest, auth_nonce));
-  do_issue_grant(grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+  do_issue_grant(auth.device_id, grant_id, op_withdraw_unshielded, op_withdraw_shielded,
     op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient, max_coin_value,
     per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap, caller,
     scope_salt);
@@ -405,6 +413,7 @@ circuit authenticate_grant_with_p256(
   assert(g.active, "grant revoked");
   assert(g.epoch == device_epoch, "grant epoch stale");
   assert(g.gen == grant_generation, "grant generation stale");
+  assert(issuer_is_live(id), "grant issuer removed");
   assert(g.scope.expires_at == 0 || kernel.blockTimeLessThan(g.scope.expires_at), "grant expired");
   assert(derive_grant_rp_commit(scope_salt, auth.policy.rp_id_hash) == g.scope.rp_commit, "grant RP mismatch");
   return [id, g];

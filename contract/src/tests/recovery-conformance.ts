@@ -206,7 +206,7 @@ await runScenario('recovery-conformance', async () => {
     assert(!after.grants.lookup(entries[0].id).active && after.grants.lookup(entries[0].id).nonce === 0n,
       'spending slot 65 does not revive or advance slot 64');
     assert(after.auth_nonce === before.auth_nonce && after.device_count === before.device_count &&
-      after.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(entry => after.devices.member(entry)),
+      after.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(([id, entry]) => Buffer.from(after.devices.lookup(id)).equals(entry)),
       'slot-isolated spending preserves device authority');
     assert(after.unshielded_balances.lookup(color) === before.unshielded_balances.lookup(color) - 5n,
       'the surviving slot releases exactly its authorised amount');
@@ -333,9 +333,9 @@ await runScenario('recovery-conformance', async () => {
 
   const afterFinalise = await account.ledgerState();
   assert(afterFinalise.devices.size() === 1n &&
-    afterFinalise.devices.member(successor.entryAt(account.addressBytes, afterFinalise.device_epoch, 0n)),
+    Buffer.from(afterFinalise.devices.lookup(0n)).equals(successor.entryAt(account.addressBytes, afterFinalise.device_epoch, 0n)),
     'first recovery retains exactly the authorised successor entry');
-  assert([...beforeFinalise.devices].every(entry => !afterFinalise.devices.member(entry)),
+  assert([...beforeFinalise.devices].every(([, entry]) => !Buffer.from(afterFinalise.devices.lookup(0n)).equals(entry)),
     'first recovery removes every prior device entry');
   for (let index = 0; index < grants.length; index++) {
     await refuseGrant(index, `grant ${index} after first recovery`);
@@ -381,7 +381,7 @@ await runScenario('recovery-conformance', async () => {
   account.registerDevice(finalDevice.pk);
   assert(finalState.device_count === 1n && finalState.devices.size() === 1n,
     'second recovery leaves only its authorised successor');
-  assert(finalState.devices.member(finalDevice.entryAt(account.addressBytes, finalState.device_epoch, 0n)),
+  assert(Buffer.from(finalState.devices.lookup(0n)).equals(finalDevice.entryAt(account.addressBytes, finalState.device_epoch, 0n)),
     'the sole remaining device is the second successor');
   for (let index = 0; index < grants.length; index++) {
     await refuseGrant(index, `grant ${index} after later recovery`);
@@ -426,7 +426,7 @@ await runScenario('recovery-conformance', async () => {
         led.unshielded_balances.lookup(color) === before.unshielded_balances.lookup(color) - 5n);
     assert(after.auth_nonce === before.auth_nonce && after.device_count === before.device_count,
       'grant spend preserves the device nonce and count');
-    assert(after.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(entry => after.devices.member(entry)),
+    assert(after.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(([id, entry]) => Buffer.from(after.devices.lookup(id)).equals(entry)),
       'grant spend preserves the device set');
     assert(after.round === before.round + 1n, 'grant spend advances round exactly once');
     (grantEvidence.reissued as unknown[]).push({

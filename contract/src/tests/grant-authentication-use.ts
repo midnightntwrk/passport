@@ -48,6 +48,8 @@ function withNonce(state: ChargedState, id: Uint8Array, value: bigint): ChargedS
     const record = map?.get(key);
     if (!record) return field;
     const encoded = record.asCell();
+    // The issuer index has the same grant ID but stores only the device ID.
+    if (encoded.value.length === 1) return field;
     assert.equal(encoded.value.length, 7);
     const updated = [...encoded.value];
     updated[3] = count.toValue(value)[0];

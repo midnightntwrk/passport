@@ -66,7 +66,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   step('deploy passkey-owned v5 account; fund a real unshielded balance');
   const owner = softwarePasskey(), delegate = softwarePasskey();
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner.device, generateEncKeyPair());
-  assert.equal((await account.ledgerState()).spec_version, 6n);
+  assert.equal((await account.ledgerState()).spec_version, 7n);
   const snapshot = async () => {
     const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
     assert.ok(state);
@@ -150,7 +150,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   assert.equal(ledger.grants.lookup(id).nonce, 1n);
   assert.deepEqual(ledger.grants.lookup(id).spent_commit, pureCircuits.derive_grant_spent_commit(salt, 5n));
   assert.equal(ledger.auth_nonce, originalDeviceNonce);
-  assert.ok(ledger.devices.member(ownerEntry));
+  assert.deepEqual(ledger.devices.lookup(0n), ownerEntry);
   await reject('replay with current spent opening', () => spend(first.auth), /invalid grant signature/);
   await record('pre-grant owner signature still executes', await account.rotateEncKeyWithAuth(nextEnc, pendingOwner));
   const second = await sign();

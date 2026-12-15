@@ -438,7 +438,7 @@ await runScenario('recovery-sim', async () => {
     assert(l.round === roundBeforeFinalise + 1n, 'finalisation advances the round counter');
     assert(l.device_count === 1n, 'exactly one device at the new epoch (MIP-0013 §8c)');
     assert(l.devices.size() === 1n, 'finalisation replaces the whole device set (AUTH-6)');
-    assert(l.devices.member(successorEntry), 'the sole retained entry is the authorised successor');
+    assert(Buffer.from(l.devices.lookup(0n)).equals(successorEntry), 'the sole retained entry is the authorised successor');
     assert(l.pending_recovery === false, 'pending record cleared');
     assert(l.recovery_phi_len === 0n, 'the published vector is retired with its secret');
     assert(eqPoint(l.recovery_pk, successorRecoveryPk), 'the recovery key rotated to the successor');
@@ -552,7 +552,7 @@ await runScenario('recovery-sim', async () => {
       assert(afterSpend.grants.lookup(entries[1].id).nonce === 1n,
         `${grantee.arm}: same key's other slot still spends`);
       assert(afterSpend.auth_nonce === beforeSpend.auth_nonce && afterSpend.device_count === beforeSpend.device_count &&
-        afterSpend.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(entry => afterSpend.devices.member(entry)),
+        afterSpend.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(([id, entry]) => Buffer.from(afterSpend.devices.lookup(id)).equals(entry)),
         `${grantee.arm}: slot-isolated spend preserves device authority`);
     }
 
@@ -664,7 +664,7 @@ await runScenario('recovery-sim', async () => {
     gs.adoptRecoveredDevice(successor);
     assert(gs.ledger().auth_nonce === preFinalise.auth_nonce + 1n, 'recovery advances the device nonce once');
     assert(gs.ledger().device_epoch === originalGrantEpoch + 1n, 'recovery advances the grant-invalidating epoch');
-    assert(originalDeviceEntries.every(entry => !gs.ledger().devices.member(entry)), 'recovery retires every previous device entry');
+    assert(originalDeviceEntries.every(([, entry]) => !Buffer.from(gs.ledger().devices.lookup(0n)).equals(entry)), 'recovery retires every previous device entry');
     for (let i = 0; i < grants.length; i++) await refuse(i, `grant ${i} cannot spend after recovery`);
 
     // A second recovery must not make an un-reissued old record eligible.
@@ -674,7 +674,7 @@ await runScenario('recovery-sim', async () => {
     await gs.call('recover_finalise');
     gs.adoptRecoveredDevice(finalDevice);
     assert(gs.ledger().devices.size() === 1n && gs.ledger().device_count === 1n &&
-      gs.ledger().devices.member(finalDevice.entryAt(gs.address, gs.ledger().device_epoch, 0n)),
+      Buffer.from(gs.ledger().devices.lookup(0n)).equals(finalDevice.entryAt(gs.address, gs.ledger().device_epoch, 0n)),
       'second recovery retains exactly its authorised successor');
     for (let i = 0; i < grants.length; i++) {
       await refuse(i, `grant ${i} cannot revive at a later epoch`);
@@ -701,7 +701,7 @@ await runScenario('recovery-sim', async () => {
       assert(after.grants.lookup(grant.id).nonce === 1n, 'fresh successor-issued grant spends once');
       assert(after.auth_nonce === before.auth_nonce && after.device_count === before.device_count,
         'grant spend preserves the device nonce and count');
-      assert(deviceEntries.length === Number(after.devices.size()) && deviceEntries.every(entry => after.devices.member(entry)),
+      assert(deviceEntries.length === Number(after.devices.size()) && deviceEntries.every(([id, entry]) => Buffer.from(after.devices.lookup(id)).equals(entry)),
         'grant spend preserves every device entry');
       assert(after.round === before.round + 1n && after.unshielded_balances.lookup(color) === before.unshielded_balances.lookup(color) - 5n,
         'fresh grant advances only its spend state and account round');

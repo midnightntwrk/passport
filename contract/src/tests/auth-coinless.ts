@@ -55,6 +55,7 @@ import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/contract.js';
 import {
+  deviceAtId,
   JubjubDevice,
   K256Device,
   SECP256K1_N,
@@ -79,8 +80,9 @@ await runScenario('auth-coinless (both arms)', async () => {
   console.log(`  account ${s.account.address}; auth_nonce ${l0.auth_nonce}; initial arm k256`);
 
   step('cross-arm enrolment: the k256 device adds a jubjub device');
-  const j1 = JubjubDevice.generate();
-  const { txId } = await s.account.addDevice(s.device, j1);
+  const fresh = JubjubDevice.generate();
+  const { txId, deviceId } = await s.account.addDevice(s.device, fresh);
+  const j1 = deviceAtId(fresh, deviceId);
   const l1 = await waitForLedger(
     () => s.account.ledgerState(),
     'auth_nonce advanced',
@@ -136,11 +138,9 @@ await runScenario('auth-coinless (both arms)', async () => {
 
   // ── Seam guards (S12, S13) ────────────────────────────────────────────────
   //
-  // Two properties the entry-based enrolment ABI makes reachable, and which
-  // the seam must therefore refuse. Both are exercised through the real
-  // attack, not a proxy: the entry is genuinely planted on-ledger first.
-
-  step('S12: the point at infinity is refused as a k256 device key');
+  // The historical fixtures predate ID binding. A construction refusal
+  // alone does not establish which authorisation check failed.
+  step('S12: the legacy k256 identity fixture is refused');
   {
     // Unguarded ECDSA is forgeable against the identity: verification computes
     // P = u1·G + u2·pk and tests x(P) == r, so with pk = O the key-dependent
@@ -157,7 +157,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const lPlanted = await waitForLedger(
       () => s.account.ledgerState(),
       'identity entry planted',
-      (l) => l.devices.member(identityEntry),
+      (l) => l.devices.member(planted.deviceId),
     );
     details.identityEntryPlantedTx = planted.txId;
 
@@ -200,7 +200,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     console.log('  ✓ legacy weak-key entry is on-ledger; identity and off-curve twin both refused');
   }
 
-  step('S12, normative arm: a small-order jubjub key is refused');
+  step('S12: the legacy JubJub identity fixture is refused');
   {
     // The identical break on the JubJub arm, which is the normative MIP-0013
     // scheme: the seam asserts s·G == R + c·pk, so at pk = O the check is just
@@ -216,7 +216,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const lPlanted = await waitForLedger(
       () => s.account.ledgerState(),
       'jubjub identity entry planted',
-      (l) => l.devices.member(identityEntry),
+      (l) => l.devices.member(planted.deviceId),
     );
     details.jubjubIdentityEntryPlantedTx = planted.txId;
 
@@ -233,19 +233,14 @@ await runScenario('auth-coinless (both arms)', async () => {
     if (untouched.auth_nonce !== lPlanted.auth_nonce) {
       throw new Error('refused jubjub identity call changed auth_nonce');
     }
-    console.log('  ✓ s·G == R holds for the forgery; cofactor clearing refuses the key first');
+    console.log('  ✓ legacy JubJub fixture refused without a nonce change');
   }
 
-  step('S13: a device cannot remove the entry it just authorised with (AUTH-5)');
+  step('S13: the wallet refuses to remove the authorising device ID (AUTH-5)');
   {
-    // device_count cannot carry AUTH-5 once entries arrive pre-derived, so the
-    // rule is anchored on the caller. Removing the PRE-roll entry already fails
-    // on membership; the hole was the POST-roll entry, which is live.
     const l = await s.account.ledgerState();
-    const counter = await s.account.resolveUseCounter(j1);
-    const postRoll = j1.entryAt(s.account.addressBytes, l.device_epoch, counter + 1n);
-    details.selfRemovalAbort = await expectAbort('self-removal at the post-roll entry', () =>
-      s.account.removeDeviceEntry(j1, postRoll));
+    details.selfRemovalAbort = await expectAbort('self-removal by device ID', () =>
+      s.account.removeDeviceById(j1, j1.deviceId));
     const after = await s.account.ledgerState();
     if (after.device_count !== l.device_count) {
       throw new Error('refused self-removal changed device_count');
@@ -394,9 +389,9 @@ await runScenario('auth-coinless (both arms)', async () => {
     testId: 'AUTH-COINLESS-ARMS',
     name: 'auth-coinless',
     description:
-      'Co-resident arms: k256 and jubjub seams both gate on-node; cross-arm enrolment in both directions; tampered signatures abort per arm; seam guards S12 (identity key) and S13 (self-removal) hold',
+      'Cross-arm enrolment in both directions, local construction refusals and wallet self-removal protection',
     verdict: 'PASS',
-    note: 'Proved calls using both k256 and JubJub authorisation were accepted, including cross-arm enrolment in both directions. Tampered signatures, weak-key forgeries and self-removal aborted during local transaction building; no rejection proof was submitted. Both weak-key entries were first planted by accepted transactions. Compact 0.35 rejects k256 identity coordinate extraction and the off-curve unflagged twin at the runtime boundary; the JubJub identity and self-removal hit contract assertions. S14 uses an on-node positive control: a signed maintenance update removes withdraw_shielded_with_k256 and inserts the permissionless deposit_unshielded verifier key under that operation id. The live-authority account accepts the swap (SucceedEntirely); the retired-authority account refuses it and has an empty maintenance committee at threshold 1. This verifies deployment, valid proofs, authorisation state changes and maintenance retirement on the recorded stack, not a complete accepted-proof public-key admissibility map.',
+    note: 'The node accepted enrolments authorised by k256 and JubJub. The wallet refused self-removal. The negative signature and identity fixtures failed during local construction. No rejection proof was submitted. The legacy identity fixtures predate ID binding and cannot isolate weak-key checks. The maintenance update succeeded with a live authority and failed after retirement.',
     details,
   });
 });

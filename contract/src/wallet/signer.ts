@@ -94,6 +94,7 @@ export interface JubjubAuthorisation {
   /** The device's current use counter — the rolling-entry position
    *  (AUTH-9). Not part of the challenge; bound by entry consumption. */
   use_counter: bigint;
+  device_id?: bigint;
   sig_r: JubjubPoint;
   sig_s: bigint;
   grind_nonce: bigint;
@@ -107,6 +108,7 @@ export interface JubjubAuthorisation {
 export type ChallengeBuilder = (sigR: JubjubPoint, grindNonce: bigint) => Uint8Array;
 
 export class JubjubDevice {
+  declare readonly deviceId?: bigint;
   readonly arm = 'jubjub' as const;
   readonly pk: JubjubPoint;
 
@@ -121,9 +123,9 @@ export class JubjubDevice {
 
   /** The device's rolling entry at a given account/epoch/counter (§3). */
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.derive_device_entry_with_jubjub(
+    return pureCircuits.bind_device_entry(this.deviceId ?? 0n, pureCircuits.derive_device_entry_with_jubjub(
       { bytes: contractAddress }, this.pk, epoch, counter,
-    );
+    ));
   }
 
   /** The MIP-0013 §3 boot commitment for this device's arm. */
@@ -140,7 +142,7 @@ export class JubjubDevice {
     let grindNonce = 0n;
     let c: bigint;
     for (;;) {
-      const h = challenge(sigR, grindNonce);
+      const h = pureCircuits.bind_device_challenge(this.deviceId ?? 0n, challenge(sigR, grindNonce));
       const hInt = bytesToBigIntLE(h);
       if (hInt < JUBJUB_R) {
         c = hInt;
@@ -150,7 +152,7 @@ export class JubjubDevice {
     }
 
     const s = (r + ((c % JUBJUB_R) * this.sk) % JUBJUB_R) % JUBJUB_R;
-    return { arm: 'jubjub', pk: this.pk, use_counter: useCounter, sig_r: sigR, sig_s: s, grind_nonce: grindNonce };
+    return { arm: 'jubjub', pk: this.pk, device_id: this.deviceId ?? 0n, use_counter: useCounter, sig_r: sigR, sig_s: s, grind_nonce: grindNonce };
   }
 }
 
@@ -208,6 +210,11 @@ export const jubjubChallenges = {
     (ctx: CallContext, pk: JubjubPoint, newEntry: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_add_device_with_jubjub(addr(ctx), sigR, pk, newEntry, ctx.authNonce, grind),
+
+  rotateDevice:
+    (ctx: CallContext, pk: JubjubPoint, newEntry: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_rotate_device_with_jubjub(addr(ctx), sigR, pk, newEntry, ctx.authNonce, grind),
 
   removeDevice:
     (ctx: CallContext, pk: JubjubPoint, commitment: Uint8Array): ChallengeBuilder =>
@@ -302,6 +309,7 @@ export interface K256Authorisation {
   /** The device's current use counter — the rolling-entry position
    *  (AUTH-9). Not part of the challenge; bound by entry consumption. */
   use_counter: bigint;
+  device_id?: bigint;
   sig: EcdsaSignature;
   /** The device's envelope id: the signature covers
    *  SHA-256(prefix(envelope) || challenge) (`envelope_digest` in the
@@ -319,6 +327,7 @@ export const K256_ENVELOPE_CONNECTOR = 1n;
 export type K256Envelope = typeof K256_ENVELOPE_NONE | typeof K256_ENVELOPE_CONNECTOR;
 
 export class K256Device {
+  declare readonly deviceId?: bigint;
   readonly arm = 'k256' as const;
   readonly pk: Secp256k1Point;
 
@@ -339,9 +348,9 @@ export class K256Device {
 
   /** The device's rolling entry at a given account/epoch/counter. */
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.derive_device_entry_with_k256(
+    return pureCircuits.bind_device_entry(this.deviceId ?? 0n, pureCircuits.derive_device_entry_with_k256(
       { bytes: contractAddress }, this.pk, this.envelope, epoch, counter,
-    );
+    ));
   }
 
   /** The boot commitment for this device's arm and envelope. */
@@ -354,7 +363,7 @@ export class K256Device {
    *  contract's own exported pure circuit so wallet and circuit can never
    *  disagree. Never the challenge itself. */
   signedDigest(challenge: Uint8Array): Uint8Array {
-    return pureCircuits.envelope_digest(this.envelope, challenge);
+    return pureCircuits.envelope_digest(this.envelope, pureCircuits.bind_device_challenge(this.deviceId ?? 0n, challenge));
   }
 
   /** ECDSA-sign the envelope digest of the 32-byte challenge (passed to
@@ -366,7 +375,7 @@ export class K256Device {
     const sigBytes = secp256k1.sign(digest, scalarToBytesBE(this.sk), { prehash: false });
     const { r, s } = secp256k1.Signature.fromBytes(sigBytes);
     return {
-      arm: 'k256', pk: this.pk, use_counter: useCounter, sig: { r, s },
+      arm: 'k256', pk: this.pk, device_id: this.deviceId ?? 0n, use_counter: useCounter, sig: { r, s },
       envelope: this.envelope,
     };
   }
@@ -405,6 +414,9 @@ export const k256Challenges = {
 
   addDevice: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
     pureCircuits.challenge_add_device_with_k256(addr(ctx), pk, newEntry, ctx.authNonce),
+
+  rotateDevice: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_rotate_device_with_k256(addr(ctx), pk, newEntry, ctx.authNonce),
 
   removeDevice: (ctx: CallContext, pk: Secp256k1Point, commitment: Uint8Array): Uint8Array =>
     pureCircuits.challenge_remove_device_with_k256(addr(ctx), pk, commitment, ctx.authNonce),
@@ -449,16 +461,28 @@ export const k256Challenges = {
 export type AnyDevice = JubjubDevice | K256Device | P256Device;
 export type Authorisation = JubjubAuthorisation | K256Authorisation | P256Authorisation;
 
+/** Bind the same credential to one enrolment without changing other uses of
+ * the signer. The initial device and recovery successor have id zero. */
+export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): D & { readonly deviceId: bigint } {
+  if (typeof deviceId !== 'bigint' || deviceId < 0n || deviceId > 0xffffn) {
+    throw new RangeError('device id must be a Uint16');
+  }
+  return Object.create(device, { deviceId: { value: deviceId, enumerable: true } });
+}
+
 /** The trailing circuit arguments an Authorisation expands to, in the
  *  order the arm's gated circuits declare them. */
-export function authArgs(a: Authorisation): unknown[] {
+export function authArgs(a: Authorisation, specVersion = 7n): unknown[] {
+  const deviceId = a.device_id ?? 0n;
+  if (specVersion < 7n && deviceId !== 0n) throw new Error('account_not_capable: device IDs require schema 7');
   if (a.arm === 'p256') {
-    const { arm, ...auth } = a;
-    return [auth];
+    const { arm, device_id, ...auth } = a;
+    return [specVersion < 7n ? auth : { ...auth, device_id: deviceId }];
   }
-  return a.arm === 'jubjub'
+  const args = a.arm === 'jubjub'
     ? [a.pk, a.use_counter, a.sig_r, a.sig_s, a.grind_nonce]
     : [a.pk, a.use_counter, a.sig, a.envelope];
+  return specVersion < 7n ? args : [...args, deviceId];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

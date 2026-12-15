@@ -343,6 +343,9 @@ struct SignRequest {
     amount: String,
     recipient: String,
     auth_nonce: String,
+    /// Schema 7 enrolment. ID zero retains the initial device's digest.
+    #[serde(default)]
+    device_id: u16,
     /// k256 envelope id (see `envelope_digest`): 0 = no prefix (default),
     /// 1 = the dApp-connector `signData` envelope (the
     /// `ecdsa_secp256k1_sha256` scheme of the connector specification).
@@ -448,6 +451,20 @@ fn jubjub_payment_challenge(
     ])
 }
 
+fn bind_device_challenge(id: u16, inner: [u8; 32]) -> Result<[u8; 32]> {
+    if id == 0 {
+        return Ok(inner);
+    }
+    let mut domain = [0u8; 32];
+    let tag = b"passport:device:approval:v7";
+    domain[..tag.len()].copy_from_slice(tag);
+    persistent_hash(&[
+        el_bytes(32, &domain),
+        el_uint(2, u128::from(id)),
+        el_bytes(32, &inner),
+    ])
+}
+
 fn sign_jubjub(req: &SignRequest) -> Result<serde_json::Value> {
     let p = call_params(req)?;
     let sk = jubjub_secret_from_hex(&req.sk)?;
@@ -460,7 +477,8 @@ fn sign_jubjub(req: &SignRequest) -> Result<serde_json::Value> {
 
     let mut grind_nonce: u64 = 0;
     let challenge_bytes = loop {
-        let h = jubjub_payment_challenge(&dst, &p, &sig_r, &pk, grind_nonce)?;
+        let inner = jubjub_payment_challenge(&dst, &p, &sig_r, &pk, grind_nonce)?;
+        let h = bind_device_challenge(req.device_id, inner)?;
         if hash_below_r(&h) {
             break h;
         }
@@ -512,6 +530,7 @@ fn sign_k256(req: &SignRequest) -> Result<serde_json::Value> {
         el_uint(8, u128::from(p.auth_nonce)),
     ])?;
 
+    let challenge = bind_device_challenge(req.device_id, challenge)?;
     // The signature covers the envelope digest, never the challenge itself.
     let digest = envelope_digest(req.envelope, &challenge)?;
 
@@ -859,6 +878,7 @@ mod tests {
             amount: "500".into(),
             recipient: hex::encode([0x33u8; 32]),
             auth_nonce: "3".into(),
+            device_id: 0,
             envelope: 0,
         };
         let out = sign_jubjub(&req).unwrap();

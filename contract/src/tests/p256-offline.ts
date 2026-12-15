@@ -8,7 +8,7 @@ import { assertionMaterial, parseES256Signature, webauthnPolicy } from '../walle
 import { p256Challenges, p256GrantChallenges } from '../wallet/signer-p256.js';
 import { AccountSim } from './sim.js';
 import { withCoin, withSelectedCoin } from '../wallet/witnesses.js';
-import {
+import { deviceAtId,
   JubjubDevice, K256Device, jubjubChallenges, authArgs, grantAuthArgs,
   originHash, scopeArgs, scopeDigest, spendScope, openingOf,
 } from '../wallet/signer.js';
@@ -102,7 +102,8 @@ const sim = await AccountSim.create({ initialRecoveryPk: birth.pk, initialWrap: 
 const passkeyEntry = f.device.entryAt(sim.address, 0n, 0n);
 await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, passkeyEntry), [passkeyEntry]);
 let counter = 0n;
-const sign = (challenge: Uint8Array) => f.device.sign(challenge, counter);
+const enrolled = deviceAtId(f.device, 1n);
+const sign = (challenge: Uint8Array) => enrolled.sign(challenge, counter);
 const call = async (name: string, challenge: Uint8Array, args: unknown[] = []) => {
   const a = await sign(challenge);
   const result = await sim.call(`${name}_with_p256`, ...args, ...authArgs(a));
@@ -121,21 +122,21 @@ for (const bad of [
   assert.equal(sim.ledger().auth_nonce, 1n);
 }
 await assert.rejects(() => sim.call('add_device_with_p256', rnd(), ...authArgs(addAuth)), /signature/);
-await assert.rejects(() => sim.call('remove_device_with_p256', added, ...authArgs(addAuth)), /signature/);
+await assert.rejects(() => sim.call('remove_device_with_p256', 2n, ...authArgs(addAuth)), /signature/);
 const wrongAccount = await sign(p256Challenges.addDevice({ ...sim.callContext(), contractAddress: rnd() }, f.pk, added));
 await assert.rejects(() => sim.call('add_device_with_p256', added, ...authArgs(wrongAccount)), /signature/);
 await sim.call('add_device_with_p256', added, ...authArgs(addAuth)); counter++;
 await assert.rejects(() => sim.call('add_device_with_p256', added, ...authArgs(addAuth)), /unknown device/);
-assert.ok(sim.ledger().devices.member(f.device.entryAt(sim.address, 0n, counter)));
-await call('remove_device', p256Challenges.removeDevice(sim.callContext(), f.pk, added), [added]);
+assert.deepEqual(sim.ledger().devices.lookup(1n), enrolled.entryAt(sim.address, 0n, counter));
+await call('remove_device', p256Challenges.removeDevice(sim.callContext(), f.pk, c.device_removal_intent(2n)), [2n]);
 const newKey = rnd();
 await call('rotate_enc_key', p256Challenges.rotateEncKey(sim.callContext(), f.pk, newKey), [newKey]);
 assert.deepEqual(sim.ledger().enc_key, newKey);
 const inbox = rnd(192);
 await call('append_inbox', p256Challenges.appendInbox(sim.callContext(), f.pk, inbox), [inbox]);
-const ownSuccessor = f.device.entryAt(sim.address, sim.ledger().device_epoch, counter + 1n);
-const selfRemoval = await sign(p256Challenges.removeDevice(sim.callContext(), f.pk, ownSuccessor));
-await assert.rejects(() => sim.call('remove_device_with_p256', ownSuccessor, ...authArgs(selfRemoval)), /authorising device/);
+const ownId = 1n;
+const selfRemoval = await sign(p256Challenges.removeDevice(sim.callContext(), f.pk, c.device_removal_intent(ownId)));
+await assert.rejects(() => sim.call('remove_device_with_p256', ownId, ...authArgs(selfRemoval)), /authorising device/);
 
 // P-256 owner issues to a separate P-256 grantee. RP commitment and signed
 // origin are checked by the circuit, even when the client adapter is bypassed.

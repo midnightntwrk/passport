@@ -1,0 +1,208 @@
+// Schema 7 enrolments and issuer liveness in the generated Compact runtime.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createCallContext, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
+import { Contract, pureCircuits as c } from '../wallet/contract.js';
+import { bytesToHex } from '../wallet/hex.js';
+import {
+  authArgs, deviceAtId, grantAuthArgs, JubjubDevice, K256Device, K256Grantee,
+  jubjubChallenges, k256Challenges, k256GrantChallenges, openingOf, originHash,
+  p256Challenges, scopeArgs, scopeDigest, spendScope, type AnyDevice,
+} from '../wallet/signer.js';
+import { makeWitnesses } from '../wallet/witnesses.js';
+import { softwarePasskey } from './p256-fixtures.js';
+import { AccountSim } from './sim.js';
+
+const bytes = (value: number) => new Uint8Array(32).fill(value);
+const color = bytes(2);
+const recovery = new JubjubDevice(81n);
+const create = () => AccountSim.create({
+  initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n,
+});
+
+async function enrol<D extends AnyDevice>(sim: AccountSim, device: D, id: bigint) {
+  const epoch = sim.ledger().device_epoch;
+  const inner = device.entryAt(sim.address, epoch, 0n);
+  await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, inner), [inner]);
+  const bound = deviceAtId(device, id);
+  assert.deepEqual(sim.ledger().devices.lookup(id), bound.entryAt(sim.address, epoch, 0n));
+  assert.equal(sim.ledger().next_device_id, id + 1n);
+  return bound;
+}
+
+function remove(sim: AccountSim, id: bigint, owner = sim.device) {
+  return sim.authorised('remove_device',
+    (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(id)), [id], owner);
+}
+
+// Both grant kinds share an ID namespace. Sign each use against the current
+// record so a refusal tests issuer liveness with otherwise valid inputs.
+function grant(sim: AccountSim, slot: bigint) {
+  const grantee = new K256Grantee(72n);
+  const origin = originHash('https://app.example');
+  const id = grantee.grantId(sim.address, origin, slot);
+  const self = { bytes: sim.address };
+  const salt = bytes(20 + Number(slot));
+  const scope = spendScope({ withdrawUnshielded: true, color, cap: 10n, expiresAt: 0n });
+  const network = sim.ledger().network_context;
+  const operation = bytes(3), digest = bytes(4);
+  const opening = { origin_hash: origin, slot, salt, count: 1n, c0: { bytes: bytes(5) }, c1: { bytes: bytes(0) } };
+  const policy = c.derive_auth_grant_policy(self, salt, operation, opening.count, opening.c0, opening.c1);
+  const authScope = c.derive_auth_grant_scope_digest(self, network, policy, 0n);
+  return {
+    id,
+    issueSpend: (issuer: JubjubDevice) => sim.authorised('issue_grant',
+      (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope)),
+      [id, ...scopeArgs(scope), salt], issuer),
+    issueAuth: (issuer: JubjubDevice) => sim.authorised('issue_auth_grant',
+      (ctx, d) => (r, grind) => c.challenge_issue_auth_grant_with_jubjub(
+        self, r, d.pk, id, authScope, ctx.authNonce, grind),
+      [id, operation, opening.count, opening.c0, opening.c1, 0n, salt], issuer),
+    async spend() {
+      const record = sim.ledger().grants.lookup(id);
+      const ctx = { contractAddress: sim.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
+      const recipient = bytes(6);
+      const auth = grantee.sign(k256GrantChallenges.withdrawUnshielded(ctx, grantee.pk, color, 1n, recipient));
+      // Each successful withdrawal in this fixture spends exactly one unit.
+      const args = grantAuthArgs({ ...openingOf(scope, salt, origin, slot), spentPrev: record.nonce }, auth);
+      await sim.call('withdraw_unshielded_with_grant_k256', color, 1n, { bytes: recipient }, ...args);
+      assert.equal(sim.ledger().grants.lookup(id).nonce, record.nonce + 1n);
+    },
+    async authenticate() {
+      const record = sim.ledger().auth_grants.lookup(id);
+      const proof = grantee.sign(c.challenge_auth_grant_use_with_k256(
+        self, grantee.pk, id, record.issued_at, network, opening.c0, operation, digest, record.nonce));
+      const circuit = 'authenticate_with_grant_k256';
+      const context = createCircuitContext({ circuitId: circuit, contractAddress: sim.addressHex,
+        coinPublicKeyOrZswapState: sim.coinPk, contractState: sim.state, privateState: sim.privateState, time: sim.now });
+      context.callContext = createCallContext(circuit, sim.addressHex, sim.coinPk, sim.state, sim.privateState, sim.now,
+        undefined, { tag: 'contract', address: bytesToHex(opening.c0.bytes) });
+      context.queryContexts[sim.addressHex] = context.callContext.currentQueryContext;
+      const contract = new Contract(makeWitnesses({ ...proof, opening }));
+      const result = await contract.provableCircuits[circuit](context, id, operation, digest);
+      sim.state = result.context.callContext.currentQueryContext.state;
+      assert.equal(sim.ledger().auth_grants.lookup(id).nonce, record.nonce + 1n);
+    },
+  };
+}
+
+test('equal keys at equal counters sign both caller and removal target IDs', async () => {
+  const sim = await create();
+  assert.equal(sim.ledger().next_device_id, 1n);
+  await assert.rejects(remove(sim, 0n), /last device/);
+  const key = JubjubDevice.generate();
+  const first = await enrol(sim, key, 1n);
+  const second = await enrol(sim, key, 2n);
+  assert.notDeepEqual(sim.ledger().devices.lookup(1n), sim.ledger().devices.lookup(2n));
+  await assert.rejects(remove(sim, 1n, first), /authorising device/);
+  const signed = first.sign(jubjubChallenges.removeDevice(sim.callContext(), first.pk, c.device_removal_intent(0n)), 0n);
+  const before = sim.state.toString(false);
+  await assert.rejects(sim.call('remove_device_with_jubjub', 0n, ...authArgs({ ...signed, device_id: 2n })),
+    /invalid signature|range error/);
+  await assert.rejects(sim.call('remove_device_with_jubjub', 2n, ...authArgs(signed)), /invalid signature|range error/);
+  assert.equal(sim.state.toString(false), before);
+  await remove(sim, 1n, second);
+  assert.equal(sim.ledger().devices.member(1n), false);
+  assert.deepEqual(sim.ledger().devices.lookup(2n), second.entryAt(sim.address, 0n, 1n));
+  await assert.rejects(remove(sim, 0n, first), /unknown device entry/);
+  await enrol(sim, key, 3n);
+});
+
+test('rotation preserves grants and removing the issuer invalidates only its own grants', async () => {
+  const sim = await create();
+  await sim.call('deposit_unshielded', color, 100n);
+  const issuer = await enrol(sim, sim.device, 1n);
+  const spend = grant(sim, 0n), auth = grant(sim, 1n);
+  const otherSpend = grant(sim, 2n), otherAuth = grant(sim, 3n);
+  await spend.issueSpend(issuer);
+  await auth.issueAuth(issuer);
+  await otherSpend.issueSpend(sim.device);
+  await otherAuth.issueAuth(sim.device);
+  for (const { id } of [spend, auth]) assert.equal(sim.ledger().grant_issuers.lookup(id), 1n);
+  for (const { id } of [otherSpend, otherAuth]) assert.equal(sim.ledger().grant_issuers.lookup(id), 0n);
+
+  const replacement = JubjubDevice.generate();
+  const inner = replacement.entryAt(sim.address, 0n, 0n);
+  await sim.authorised('rotate_device', (ctx, d) => jubjubChallenges.rotateDevice(ctx, d.pk, inner), [inner], issuer);
+  assert.deepEqual(sim.ledger().devices.lookup(1n), deviceAtId(replacement, 1n).entryAt(sim.address, 0n, 0n));
+  assert.equal(sim.ledger().next_device_id, 2n);
+  await assert.rejects(remove(sim, 0n, issuer), /unknown device entry/);
+  await spend.spend();
+  await auth.authenticate();
+  await remove(sim, 1n);
+  assert.equal(sim.ledger().grant_generation, 0n);
+  assert.equal(sim.ledger().grants.lookup(spend.id).active, true);
+  assert.equal(sim.ledger().auth_grants.lookup(auth.id).active, true);
+  const next = await enrol(sim, replacement, 2n);
+  await assert.rejects(spend.spend(), /grant issuer removed/);
+  await assert.rejects(auth.authenticate(), /grant issuer removed/);
+  await otherSpend.spend();
+  await otherAuth.authenticate();
+
+  await spend.issueSpend(next);
+  await auth.issueAuth(next);
+  for (const { id } of [spend, auth]) assert.equal(sim.ledger().grant_issuers.lookup(id), 2n);
+  await spend.spend();
+  await auth.authenticate();
+  await remove(sim, 2n);
+  // Switching kind on reissue must retire the record sharing the issuer link.
+  await spend.issueAuth(sim.device);
+  await auth.issueSpend(sim.device);
+  assert.equal(sim.ledger().grants.member(spend.id), false);
+  assert.equal(sim.ledger().auth_grants.member(auth.id), false);
+  await spend.authenticate();
+  await auth.spend();
+});
+
+test('ID 65535 is usable and removal does not recycle it', async () => {
+  const sim = await create();
+  sim.setCounter('next_device_id', 65535n);
+  const last = await sim.enrolDevice();
+  assert.deepEqual(sim.ledger().devices.lookup(65535n), sim.entryFor(last));
+  assert.equal(sim.ledger().next_device_id, 65536n);
+  await remove(sim, 65535n);
+  const before = sim.state.toString(false);
+  await assert.rejects(sim.enrolDevice(), /device IDs exhausted/);
+  assert.equal(sim.state.toString(false), before);
+});
+
+test('recovery restarts IDs in a fresh epoch with no inherited issuer links', async () => {
+  const sim = await create();
+  const spend = grant(sim, 0n), auth = grant(sim, 1n);
+  await spend.issueSpend(sim.device);
+  await auth.issueAuth(await sim.enrolDevice());
+  const successor = JubjubDevice.generate();
+  await sim.recoverSubmit(recovery, successor, JubjubDevice.generate().pk, BigInt(sim.now));
+  await sim.enrolDevice();
+  sim.advanceTime(1);
+  await sim.call('recover_finalise');
+  const state = sim.ledger();
+  assert.equal(state.device_epoch, 1n);
+  assert.equal(state.device_count, 1n);
+  assert.equal(state.next_device_id, 1n);
+  assert.deepEqual(state.devices.lookup(0n), successor.entryAt(sim.address, 1n, 0n));
+  for (const id of [1n, 2n]) assert.equal(state.devices.member(id), false);
+  for (const { id } of [spend, auth]) assert.equal(state.grant_issuers.member(id), false);
+  await assert.rejects(spend.spend(), /grant epoch stale/);
+  await assert.rejects(auth.authenticate(), /stale authentication grant/);
+  await auth.issueAuth(successor);
+  await auth.authenticate();
+});
+
+for (const key of [K256Device.generate(), K256Device.generateConnector(), softwarePasskey().device]) {
+  const profile = key.arm === 'k256' ? `K256 envelope ${key.envelope}` : 'P256';
+  test(`${profile} rotates its own ID to a JubJub credential`, async () => {
+    const sim = await create();
+    const device = await enrol(sim, key, 1n);
+    const replacement = JubjubDevice.generate();
+    const inner = replacement.entryAt(sim.address, 0n, 0n);
+    const ctx = sim.callContext();
+    const signed = device.arm === 'k256'
+      ? device.sign(k256Challenges.rotateDevice(ctx, device.pk, inner), 0n)
+      : await device.sign(p256Challenges.rotateDevice(ctx, device.pk, inner), 0n);
+    await sim.call(`rotate_device_with_${device.arm}`, inner, ...authArgs(signed));
+    await remove(sim, 0n, deviceAtId(replacement, 1n));
+    assert.equal(sim.ledger().devices.member(0n), false);
+    assert.equal(sim.ledger().device_count, 1n);
+  });
+}

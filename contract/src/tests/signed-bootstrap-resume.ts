@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
 import { CustodyAccount, BootstrapRecoveryReplacedError, type SignedBootstrapClientOptions } from '../wallet/account.js';
 import { pureCircuits, ledger } from '../wallet/contract.js';
-import { JubjubDevice, authArgs, jubjubChallenges } from '../wallet/signer.js';
+import { JubjubDevice, authArgs, deviceAtId, jubjubChallenges } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
 import {
@@ -43,7 +43,9 @@ async function fixture() {
   const addDevice = async () => {
     const second = JubjubDevice.generate(), entry = second.entryAt(sim.address, 0n, 0n);
     const auth = await passkey.device.sign(p256Challenges.addDevice(sim.callContext(), passkey.pk, entry), useCounter++);
-    await call('add_device_with_p256', entry, ...authArgs(auth)); return second;
+    const id = sim.ledger().next_device_id;
+    await call('add_device_with_p256', entry, ...authArgs(auth));
+    return deviceAtId(second, id);
   };
   const withdraw = async () => {
     const color = bytes(), recipient = bytes();
@@ -391,7 +393,7 @@ for (const activity of ['withdrawal', 'device enrolment'] as const) {
     if (activity === 'withdrawal') await f.withdraw(); else await f.addDevice();
     assert.equal(ledger(f.history[1].data).auth_nonce, 0n, 'history retains the original installation');
     assert.equal(f.sim.ledger().auth_nonce, 1n);
-    assert.equal(f.sim.ledger().devices.member(f.passkey.device.entryAt(f.sim.address, 0n, 0n)), false);
+    assert.deepEqual(f.sim.ledger().devices.lookup(0n), f.passkey.device.entryAt(f.sim.address, 0n, 1n));
     const r = f.resume();
     assert.equal(await r.session.inspect(), true);
     assert.equal(await r.session.activate(), r.account);
@@ -403,13 +405,13 @@ for (const activity of ['withdrawal', 'device enrolment'] as const) {
 
 test('historical completion survives removal of the initial device and grants no live authority', async () => {
   const f = await fixture(); await f.activate(); const second = await f.addDevice();
-  const entry = f.passkey.device.entryAt(f.sim.address, 0n, 1n);
-  await f.sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, entry), [entry], second);
+  const intent = pureCircuits.device_removal_intent(0n);
+  await f.sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, intent), [0n], second);
   f.history.push({ data: f.sim.state });
   const r = f.resume(); assert.equal(await r.session.inspect(), true);
   assert.equal(r.seen.registered, 1);
-  const discovery = await r.account.discoverUseCounter(f.passkey.device, { maxProbes: 3 });
-  assert.equal(discovery.status, 'exhausted');
+  assert.equal(f.sim.ledger().devices.member(0n), false);
+  await assert.rejects(r.account.discoverUseCounter(f.passkey.device), /unknown device entry/);
 });
 
 for (const initiallyActivated of [false, true]) test(`recovery replacement has a distinct outcome (initial activation=${initiallyActivated})`, async () => {
@@ -433,7 +435,7 @@ test('the first activated state must contain the intended key, even if a later s
   const entry = f.passkey.device.entryAt(f.sim.address, 0n, 0n);
   const auth = await other.device.sign(p256Challenges.addDevice(f.sim.callContext(), other.pk, entry), 0n);
   await f.call('add_device_with_p256', entry, ...authArgs(auth));
-  assert.equal(f.sim.ledger().devices.member(entry), true);
+  assert.deepEqual(f.sim.ledger().devices.lookup(1n), deviceAtId(f.passkey.device, 1n).entryAt(f.sim.address, 0n, 0n));
   const r = f.resume();
   await assert.rejects(() => r.session.inspect(), /unexpected initial device/);
   assert.equal(r.seen.registered, 0); assert.equal(r.seen.submitted, 0);

@@ -12,7 +12,7 @@ export interface P256GrantAuthorisation {
   /** Selects one of two in-circuit reconstructed JSON shapes, not a digest. */
   chrome_grease: boolean;
 }
-export interface P256Authorisation extends P256GrantAuthorisation { use_counter: bigint }
+export interface P256Authorisation extends P256GrantAuthorisation { use_counter: bigint; device_id?: bigint }
 
 export class P256Grantee {
   readonly arm = 'p256' as const;
@@ -32,6 +32,7 @@ export class P256Grantee {
 }
 
 export class P256Device {
+  declare readonly deviceId?: bigint;
   readonly arm = 'p256' as const;
   private readonly credential: P256Grantee;
   readonly policy: WebAuthnPolicy;
@@ -40,13 +41,14 @@ export class P256Device {
     this.policy = this.credential.policy;
   }
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.derive_device_entry_with_p256({ bytes: contractAddress }, this.pk, this.policy, epoch, counter);
+    return pureCircuits.bind_device_entry(this.deviceId ?? 0n, pureCircuits.derive_device_entry_with_p256({ bytes: contractAddress }, this.pk, this.policy, epoch, counter));
   }
   bootCommitment(salt: Uint8Array): Uint8Array {
     return pureCircuits.derive_boot_commitment_with_p256(salt, this.pk, this.policy);
   }
   async sign(challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation> {
-    return { ...await this.credential.sign(challenge), use_counter: useCounter };
+    const id = this.deviceId ?? 0n;
+    return { ...await this.credential.sign(pureCircuits.bind_device_challenge(id, challenge)), use_counter: useCounter, device_id: id };
   }
 }
 
@@ -66,6 +68,8 @@ export const p256Challenges = {
     pureCircuits.challenge_rotate_enc_key_with_p256(addr(c), pk, key, c.authNonce),
   addDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
     pureCircuits.challenge_add_device_with_p256(addr(c), pk, entry, c.authNonce),
+  rotateDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
+    pureCircuits.challenge_rotate_device_with_p256(addr(c), pk, entry, c.authNonce),
   removeDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
     pureCircuits.challenge_remove_device_with_p256(addr(c), pk, entry, c.authNonce),
   issueGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>

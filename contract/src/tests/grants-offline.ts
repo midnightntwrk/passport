@@ -1,4 +1,4 @@
-// Off-node execution of the scoped-grants seam (`spec_version = 5`) through
+// Off-node execution of the scoped-grants seam (`spec_version = 7`) through
 // the compact-runtime local simulator: no node, no docker, no proof, no
 // zswap. Block time is the simulator's `time` parameter, which is what
 // makes the `expires_at` items expressible here at all.
@@ -399,7 +399,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 6n, `${tag} spec_version is 6`);
+  ok(L().spec_version === 7n, `${tag} spec_version is 7`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();

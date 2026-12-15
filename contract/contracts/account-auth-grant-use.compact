@@ -93,6 +93,7 @@ circuit open_auth_grant(grant_id: Bytes<32>, operation: Bytes<32>, opening: Auth
   const g = auth_grants.lookup(id);
   assert(g.active, "authentication grant revoked");
   assert(g.epoch == device_epoch && g.gen == grant_generation, "stale authentication grant");
+  assert(issuer_is_live(id), "grant issuer removed");
   if (g.expires_at != 0) {
     assert(kernel.blockTimeLessThan(g.expires_at), "authentication grant expired");
   }

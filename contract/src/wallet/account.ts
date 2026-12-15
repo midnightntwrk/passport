@@ -21,7 +21,7 @@ import {
   contractPaymentGrantId, describeContractGrantRecipient, checkContractGrantPayment, CONTRACT_PAYMENT_PERMISSION,
   type ContractPaymentGrantTarget,
 } from './contract-payment-grant.js';
-import { readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
+import { hasLiveGrantIssuer, legacyDevices, readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
@@ -84,6 +84,7 @@ import {
   k256Challenges,
   p256Challenges,
   authArgs,
+  deviceAtId,
   jubjubGrantChallenges,
   k256GrantChallenges,
   p256GrantChallenges,
@@ -194,7 +195,7 @@ export interface RecoveryBirth {
 }
 
 export interface DeployOptions {
-  /** Optional fixed checkpoint and expected chain identity for schema-6 deployment. */
+  /** Optional fixed checkpoint and expected chain identity for account deployment. */
   network?: BootstrapNetworkConfig;
   /** See wave-deploy's authority note; the default retires it. */
   retireAuthority?: boolean;
@@ -281,6 +282,8 @@ export interface DeviceCounterHint {
   version: 1;
   account: string;
   credential: string;
+  /** Absent in historical hints and cursors for the initial device. */
+  deviceId?: string;
   epoch: string;
   counter: string;
 }
@@ -290,6 +293,8 @@ export interface DeviceCounterCursor {
   version: 1;
   account: string;
   credential: string;
+  /** Absent in historical hints and cursors for the initial device. */
+  deviceId?: string;
   epoch: string;
   nextCounter: string;
 }
@@ -389,6 +394,9 @@ export class CustodyAccount {
     durableChanges?: DurableChangesOptions,
     private readonly ledgerReaders?: HistoricalLedgerReaders,
     private readonly storedDeploymentNetwork?: StoredBootstrapNetwork,
+    // Schema 7 added a device ID to the owner ABI. The historical bundles
+    // share the earlier argument layout for operations they implement.
+    private readonly deviceAbi = 7n,
   ) {
     if (durableChanges) {
       if (!durableChanges.networkId?.trim() || !durableChanges.journalStore || !durableChanges.adapter) {
@@ -519,7 +527,7 @@ export class CustodyAccount {
       });
       const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
         opts?.durableChanges, undefined, initialPrivateState.deploymentNetwork);
-      account.registerDevice(initialDevice, 0n);
+      account.registerDevice(deviceAtId(initialDevice, 0n), 0n);
       return { address, salt,
         activate: (device, s) => account.activateInitialDevice(device, s),
         finish: () => account,
@@ -595,7 +603,7 @@ export class CustodyAccount {
       const initialPrivateState = { ...stored, deploymentNetwork: storeBootstrapNetwork(configuration) };
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
       const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
-        options.durableChanges, undefined, initialPrivateState.deploymentNetwork);
+        options.durableChanges, undefined, initialPrivateState.deploymentNetwork, birth.spec_version);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -646,7 +654,7 @@ export class CustodyAccount {
       const initialInstallation = (s: Ledger) => s.booted && s.boot.every(b => b === 0) &&
         s.bootstrap_mode === 1n && equalBytes(s.bootstrap_network, network) &&
         s.device_epoch === 0n && s.auth_nonce === 0n && s.device_count === 1n &&
-        s.devices.size() === 1n && s.devices.member(expected);
+        s.devices.size() === 1n && entryMatcher(s, 0n)?.(expected);
       if (!initialInstallation(state)) {
         // Device use rolls its entry; adding/removing devices changes the live
         // roster. Verify the first consumed-bootstrap state, not today's
@@ -816,7 +824,7 @@ export class CustodyAccount {
         // findDeployedContract seeds private state. Check the preimage before it can write.
         const birth = await providers.publicDataProvider.queryDeployContractState(address);
         const account = birth && readAccountLedger(birth.data);
-        if (account?.spec_version !== 6n || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
+        if ((account?.spec_version !== 6n && account?.spec_version !== 7n) || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
           throw new Error('deployment network context mismatch');
         }
         initialPrivateState.deploymentNetwork = storeBootstrapNetwork(deployment);
@@ -827,9 +835,12 @@ export class CustodyAccount {
         privateStateId,
         initialPrivateState,
       });
+      // The SDK builds callTx from the connected executable's circuit IDs.
+      // Select the calling convention even for a pre-signed first call.
+      const deviceAbi = Object.hasOwn(found.callTx, 'rotate_device_with_jubjub') ? 7n : 6n;
       const { schema3Ledger, schema4Ledger } = options;
       return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges,
-        { schema3Ledger, schema4Ledger }, initialPrivateState.deploymentNetwork);
+        { schema3Ledger, schema4Ledger }, initialPrivateState.deploymentNetwork, deviceAbi);
     });
   }
 
@@ -882,6 +893,7 @@ export class CustodyAccount {
     const epoch = l.device_epoch;
     const account = bytesToHex(this.addressBytes);
     const credential = credentialKey(device);
+    const deviceId = (device.deviceId ?? 0n).toString();
     if (this.counterEpoch !== epoch) {
       this.counters.clear();
       this.counterEpoch = epoch;
@@ -891,18 +903,24 @@ export class CustodyAccount {
     let hint: DeviceCounterHint | undefined;
     if (options.cursor) {
       const cursor = options.cursor;
-      checkCounterScope(cursor, account, credential);
+      checkCounterScope(cursor, account, credential, deviceId);
       if (parseCounterUint(cursor.epoch, 0xffffffffn, 'cursor epoch') !== epoch) {
         throw new DeviceCounterCursorError('device epoch changed; restart device counter discovery');
       }
       fromCounter = parseCounterUint(cursor.nextCounter, MAX_USE_COUNTER, 'next counter');
     } else if (options.hint) {
-      checkCounterScope(options.hint, account, credential);
+      checkCounterScope(options.hint, account, credential, deviceId);
       const hintEpoch = parseCounterUint(options.hint.epoch, 0xffffffffn, 'hint epoch');
       parseCounterUint(options.hint.counter, MAX_USE_COUNTER, 'hint counter');
       if (hintEpoch === epoch) hint = options.hint;
     } else {
       hint = this.counters.get(key);
+    }
+    const matches = entryMatcher(l, device.deviceId ?? 0n);
+    if (!matches) {
+      // A missing public ID rules out every use counter for this epoch.
+      this.forgetDeviceId(device.deviceId ?? 0n);
+      throw new Error('unknown device entry');
     }
     let probes = 0;
     const tried = new Set<bigint>();
@@ -911,7 +929,7 @@ export class CustodyAccount {
       tried.add(counter);
       probes++;
       const entry = device.entryAt(this.addressBytes, epoch, counter);
-      if (!l.devices.member(entry)) return undefined;
+      if (!matches(entry)) return undefined;
       const foundHint = counterHint(this.addressBytes, device, epoch, counter);
       this.counters.set(key, foundHint);
       return { status: 'found', counter, epoch, entry, probes, hint: { ...foundHint } };
@@ -945,7 +963,7 @@ export class CustodyAccount {
     return {
       status: 'exhausted', epoch, fromCounter, toCounter: nextCounter, probes,
       cursor: nextCounter > MAX_USE_COUNTER ? null : {
-        version: 1, account, credential, epoch: epoch.toString(),
+        version: 1, account, credential, deviceId, epoch: epoch.toString(),
         nextCounter: nextCounter.toString(),
       },
     };
@@ -988,7 +1006,8 @@ export class CustodyAccount {
       }
       return;
     }
-    if (epoch !== undefined) {
+    if (epoch !== undefined && (this.counterEpoch === undefined || this.counterEpoch === epoch)) {
+      this.counterEpoch = epoch;
       this.counters.set(counterKey(this.addressBytes, device, epoch), counterHint(this.addressBytes, device, epoch, 0n));
     }
   }
@@ -1175,7 +1194,7 @@ export class CustodyAccount {
         const result = await submitWithDustRetry(name, async () => {
           assertViewingSnapshot(snapshot, viewingSnapshot(this.address, await this.ledgerState()));
           return this.handle.callTx[name](prepared.recoveryPk, prepared.sessionNonce,
-            slots[0], slots[1], slots[2], slots[3], BigInt(prepared.phi.length), wrap, ...authArgs(auth));
+            slots[0], slots[1], slots[2], slots[3], BigInt(prepared.phi.length), wrap, ...authArgs(auth, this.deviceAbi));
         });
         this.advanceCounter(device, counter, epoch);
         const after = viewingSnapshot(this.address, await this.ledgerState());
@@ -1284,7 +1303,7 @@ export class CustodyAccount {
       const auth = device.arm === 'jubjub'
         ? device.sign(jubjubChallenges.appendInbox(ctx, device.pk, entry), counter)
         : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).appendInbox(ctx, device.pk, entry), counter);
-      return this.durableAdapter!.prepare(`append_inbox_with_${auth.arm}`, [entry, ...authArgs(auth)]);
+      return this.durableAdapter!.prepare(`append_inbox_with_${auth.arm}`, [entry, ...authArgs(auth, this.deviceAbi)]);
     };
   }
 
@@ -1400,8 +1419,8 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
         .withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter);
-    const result = await pay.submit(authArgs(auth), async current => {
-      if (current.auth_nonce !== ctx.authNonce || current.device_epoch !== epoch || !current.devices.member(entry)) {
+    const result = await pay.submit(authArgs(auth, pay.payerLedger.spec_version), async current => {
+      if (current.auth_nonce !== ctx.authNonce || current.device_epoch !== epoch || !entryMatcher(current, device.deviceId ?? 0n)?.(entry)) {
         throw new Error('device authorisation changed before payment submission');
       }
     });
@@ -1424,7 +1443,7 @@ export class CustodyAccount {
         ? device.sign(jubjubChallenges.withdrawShielded(ctx, device.pk, recipient, color, amount, coin), counter)
         : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).withdrawShielded(ctx, device.pk, recipient, color, amount, coin), counter);
       const name = `withdraw_shielded_with_${auth.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth, this.deviceAbi)], true);
       this.advanceCounter(device, counter, epoch);
       return { txId: txId(r), change: changeOf(r) };
     }, device);
@@ -1445,7 +1464,7 @@ export class CustodyAccount {
         ? device.sign(jubjubChallenges.withdrawShieldedToContract(ctx, device.pk, recipient, color, amount, coin), counter)
         : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).withdrawShieldedToContract(ctx, device.pk, recipient, color, amount, coin), counter);
       const name = `withdraw_shielded_to_contract_with_${auth.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth, this.deviceAbi)], true);
       this.advanceCounter(device, counter, epoch);
       return { txId: txId(r), ...directOutcomeOf(r, name) };
     }, device);
@@ -1473,55 +1492,93 @@ export class CustodyAccount {
     return r;
   }
 
-  /**
-   * Enrol a new device — of ANY arm; the authorising device's arm and the
-   * new device's arm are independent (this is the migration path between
-   * arms). The new device travels as its derived entry at the CURRENT
-   * epoch and use counter 0, computed with its own arm's derivation
-   * circuit; the challenge binds that entry.
-   */
-  async addDevice(device: AnyDevice, newDevice: AnyDevice): Promise<TxResult> {
-    const l = await this.ledgerState();
-    const newEntry = newDevice.entryAt(this.addressBytes, l.device_epoch, 0n);
-    const r = await this.addDeviceEntry(device, newEntry);
-    this.registerDevice(newDevice, l.device_epoch);
-    return r;
+  /** Use deviceAtId(newDevice, result.deviceId) for subsequent calls.
+   * Enrolment and rotation submit an inner commitment. The circuit binds
+   * it to its assigned ID, independently of any existing enrolment. */
+  async addDevice(device: AnyDevice, newDevice: AnyDevice): Promise<TxResult & { deviceId: bigint }> {
+    const state = await this.ledgerState();
+    const entry = deviceAtId(newDevice, 0n).entryAt(this.addressBytes, state.device_epoch, 0n);
+    const result = await this.enrolDevice(device, entry, state);
+    this.registerDevice(deviceAtId(newDevice, result.deviceId), state.device_epoch);
+    return result;
   }
 
-  /** Enrol a new device by its literal derived entry (the caller derived
-   *  it — for cross-client enrolment where only the entry travels). */
-  async addDeviceEntry(device: AnyDevice, newEntry: Uint8Array): Promise<TxResult> {
-    const ctx = await this.callContext();
-    const { counter, epoch } = await this.requireUseCounter(device);
+  /** Cross-client enrolment takes the inner entry at the current epoch. */
+  async addDeviceEntry(device: AnyDevice, newEntry: Uint8Array): Promise<TxResult & { deviceId: bigint }> {
+    return this.enrolDevice(device, new Uint8Array(newEntry), await this.ledgerState());
+  }
+
+  private async enrolDevice(device: AnyDevice, newEntry: Uint8Array, state: Ledger) {
+    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
+    const deviceId = state.next_device_id;
+    if (deviceId > 0xffffn) throw new RangeError('device IDs exhausted');
+    // Every allocation also advances auth_nonce. A competing enrolment
+    // invalidates this approval before it can allocate a different ID.
+    const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
+    const { counter, epoch } = await this.requireUseCounter(device, {}, state);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.addDevice(ctx, device.pk, newEntry), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).addDevice(ctx, device.pk, newEntry), counter);
     const r = await this.addDeviceWithAuth(newEntry, auth);
     this.advanceCounter(device, counter, epoch);
-    return r;
+    return { ...r, deviceId };
   }
 
-  /** Remove another device by its public key: its current entry is
-   *  resolved from the roster or the S11 rescan (MIP-0013 §6). */
-  async removeDevice(
-    device: AnyDevice,
-    target: AnyDevice,
-    search: DeviceCounterSearchOptions = {},
-  ): Promise<TxResult> {
-    const found = await this.requireUseCounter(target, search);
-    return this.removeDeviceEntry(device, found.entry);
-  }
-
-  /** Remove a device by its literal current set element. */
-  async removeDeviceEntry(device: AnyDevice, entry: Uint8Array): Promise<TxResult> {
-    const ctx = await this.callContext();
-    const { counter, epoch } = await this.requireUseCounter(device);
+  /** Replace this device's credential, retaining the ID and grants. */
+  async rotateDevice(device: AnyDevice, replacement: AnyDevice): Promise<TxResult & { deviceId: bigint }> {
+    const state = await this.ledgerState();
+    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
+    const deviceId = device.deviceId ?? 0n;
+    const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
+    const { counter, epoch } = await this.requireUseCounter(device, {}, state);
+    const entry = deviceAtId(replacement, 0n).entryAt(this.addressBytes, epoch, 0n);
     const auth = device.arm === 'jubjub'
-      ? device.sign(jubjubChallenges.removeDevice(ctx, device.pk, entry), counter)
-      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).removeDevice(ctx, device.pk, entry), counter);
-    const r = await this.removeDeviceEntryWithAuth(entry, auth);
+      ? device.sign(jubjubChallenges.rotateDevice(ctx, device.pk, entry), counter)
+      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).rotateDevice(ctx, device.pk, entry), counter);
+    const result = await this.rotateDeviceWithAuth(entry, auth);
+    this.registerDevice(deviceAtId(replacement, deviceId), epoch);
+    return { ...result, deviceId };
+  }
+
+  /** Remove an enrolment and retire its grants without the target key or counter. */
+  async removeDeviceById(device: AnyDevice, targetId: bigint): Promise<TxResult> {
+    return this.removeSlot(device, targetId, await this.ledgerState());
+  }
+
+  private async removeSlot(device: AnyDevice, targetId: bigint, state: Ledger): Promise<TxResult> {
+    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
+    if (typeof targetId !== 'bigint' || targetId < 0n || targetId > 0xffffn) throw new RangeError('device id must be a Uint16');
+    if (targetId === (device.deviceId ?? 0n)) throw new Error('cannot remove the authorising device');
+    if (!state.devices.member(targetId)) throw new Error('unknown device entry');
+    const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
+    const { counter, epoch } = await this.requireUseCounter(device, {}, state);
+    const intent = pureCircuits.device_removal_intent(targetId);
+    const auth = device.arm === 'jubjub'
+      ? device.sign(jubjubChallenges.removeDevice(ctx, device.pk, intent), counter)
+      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).removeDevice(ctx, device.pk, intent), counter);
+    const result = await this.removeDeviceByIdWithAuth(targetId, auth);
     this.advanceCounter(device, counter, epoch);
-    return r;
+    return result;
+  }
+
+  /** Compatibility helper for callers that also want to verify the current
+   * credential and rolling entry before approving removal. */
+  async removeDevice(device: AnyDevice, target: AnyDevice, search: DeviceCounterSearchOptions = {}): Promise<TxResult> {
+    const state = await this.ledgerState();
+    await this.requireUseCounter(target, search, state);
+    return this.removeSlot(device, target.deviceId ?? 0n, state);
+  }
+
+  /** Resolve a current bound entry on the same snapshot used for signing. */
+  async removeDeviceEntry(device: AnyDevice, entry: Uint8Array): Promise<TxResult> {
+    const state = await this.ledgerState();
+    return this.removeSlot(device, deviceIdForEntry(state, entry), state);
+  }
+
+  private forgetDeviceId(id: bigint): void {
+    for (const [key, hint] of this.counters) {
+      if ((hint.deviceId ?? '0') === id.toString()) this.counters.delete(key);
+    }
   }
 
   // ── Authorised surface (low level: caller supplies the Authorisation) ────
@@ -1537,7 +1594,7 @@ export class CustodyAccount {
   ): Promise<TxResult> {
     const name = `withdraw_unshielded_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name,
-      color, amount, { bytes: recipient }, ...authArgs(a),
+      color, amount, { bytes: recipient }, ...authArgs(a, this.deviceAbi),
     ));
     return { txId: txId(r) };
   }
@@ -1551,7 +1608,7 @@ export class CustodyAccount {
   ): Promise<SpendOutcome> {
     return this.withSelectedSpend(color, expectedCoin, async (_coin, submit) => {
       const name = `withdraw_shielded_with_${a.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a, this.deviceAbi)], true);
       return { txId: txId(r), change: changeOf(r) };
     });
   }
@@ -1565,33 +1622,46 @@ export class CustodyAccount {
   ): Promise<DirectSpendOutcome> {
     return this.withSelectedSpend(color, expectedCoin, async (_coin, submit) => {
       const name = `withdraw_shielded_to_contract_with_${a.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a, this.deviceAbi)], true);
       return { txId: txId(r), ...directOutcomeOf(r, name) };
     });
   }
 
   async appendInboxWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `append_inbox_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a, this.deviceAbi)));
     return { txId: txId(r) };
   }
 
   async rotateEncKeyWithAuth(newKey: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `rotate_enc_key_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, newKey, ...authArgs(a)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newKey, ...authArgs(a, this.deviceAbi)));
     return { txId: txId(r) };
   }
 
   async addDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `add_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a, this.deviceAbi)));
     return { txId: txId(r) };
   }
 
-  async removeDeviceEntryWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    const name = `remove_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a)));
+  async rotateDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
+    const name = `rotate_device_with_${a.arm}`;
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a, this.deviceAbi)));
+    this.forgetDeviceId(a.device_id ?? 0n);
     return { txId: txId(r) };
+  }
+
+  async removeDeviceByIdWithAuth(targetId: bigint, a: Authorisation): Promise<TxResult> {
+    const name = `remove_device_with_${a.arm}`;
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, targetId, ...authArgs(a, this.deviceAbi)));
+    this.forgetDeviceId(targetId);
+    return { txId: txId(r) };
+  }
+
+  /** The supplied signature must cover device_removal_intent(targetId). */
+  async removeDeviceEntryWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
+    return this.removeDeviceByIdWithAuth(deviceIdForEntry(await this.ledgerState(), entry), a);
   }
 
   // ── Recovery (recovery MIP): the session, the gate, the veto ─────────────
@@ -1633,7 +1703,7 @@ export class CustodyAccount {
       this.dispatch(name,
         artefacts.recoveryPk, artefacts.sessionNonce,
         slots[0], slots[1], slots[2], slots[3], phiLen, artefacts.wrap,
-        ...authArgs(auth),
+        ...authArgs(auth, this.deviceAbi),
       ));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r) };
@@ -1683,7 +1753,7 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).recoverCancel(ctx, device.pk), counter);
     const name = `recover_cancel_with_${auth.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(auth)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(auth, this.deviceAbi)));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r) };
   }
@@ -1706,7 +1776,7 @@ export class CustodyAccount {
     if (typeof version !== 'bigint' || version < 3n) {
       throw new Error('account_not_capable: scoped grants require spec_version >= 3');
     }
-    if (version > 6n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
+    if (version > 7n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
   }
 
   /** The record under a grant id, or null when the map has no entry (a
@@ -1735,6 +1805,7 @@ export class CustodyAccount {
     if (!g.active) throw new GrantPreflightError('inactive', 'grant revoked');
     if (g.epoch !== l.device_epoch) throw new GrantPreflightError('stale_epoch', 'grant epoch stale');
     if (g.gen !== l.grant_generation) throw new GrantPreflightError('stale_generation', 'grant generation stale');
+    if (!hasLiveGrantIssuer(l, grantId)) throw new GrantPreflightError('inactive', 'grant issuer removed');
     await checkGrantExpiry(g.scope.expires_at, options);
     return {
       context: { contractAddress: this.addressBytes, grantId, issuedAt: g.issued_at, grantNonce: g.nonce },
@@ -1825,7 +1896,7 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges[issue](ctx, device.pk, grantId, digest), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)[issue](ctx, device.pk, grantId, digest), counter);
     await checkGrantExpiry(scope.expiresAt, options);
-    const submitted = await this.dispatch(name, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(auth));
+    const submitted = await this.dispatch(name, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(auth, this.deviceAbi));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(submitted) };
   }
@@ -1865,7 +1936,7 @@ export class CustodyAccount {
         if (!records.member(id)) continue;
         const g = records.lookup(id);
         // Expiry limits use, while an active id in this epoch/generation still occupies its slot.
-        if (g.active && g.epoch === state.device_epoch && g.gen === state.grant_generation) {
+        if (g.active && g.epoch === state.device_epoch && g.gen === state.grant_generation && hasLiveGrantIssuer(state, id)) {
           throw new Error('grant_occupied: revoke the current grant before reissue');
         }
       }
@@ -1887,7 +1958,7 @@ export class CustodyAccount {
     await checkGrantExpiry(expiresAt, timing);
     const auth = await signAuthenticationIssue(device, this.addressBytes, id, digest, snapshot.auth_nonce, counter);
     await checkGrantExpiry(expiresAt, timing);
-    const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth));
+    const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth, this.deviceAbi));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r), grant_id: bytesToHex(id), scope_salt: bytesToHex(salt), scope };
   }
@@ -1897,28 +1968,31 @@ export class CustodyAccount {
   private isKnownAuthenticationDevice(grantee: AuthenticationCredential, state: Ledger): boolean {
     const { pk } = grantee;
     const epoch = state.device_epoch;
+    const address = { bytes: this.addressBytes };
+    // Snapshot each commitment once. Different enrolments of the same
+    // credential can have different rolling counters and bindings.
+    const slots = state.spec_version === 7n ? Array.from(state.devices) : undefined;
+    const legacy = slots ? undefined : new Set(Array.from(legacyDevices(state), bytesToHex));
+    const matches = (inner: Uint8Array) => slots
+      ? slots.some(([id, stored]) => equalBytes(stored, pureCircuits.bind_device_entry(id, inner)))
+      : legacy!.has(bytesToHex(inner));
+    const knownAt = (counter: bigint) => {
+      if (grantee.arm === 'jubjub') {
+        return matches(pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter));
+      }
+      return [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR].some(envelope =>
+        matches(pureCircuits.derive_device_entry_with_k256(address, grantee.pk, envelope, epoch, counter)));
+    };
+    // A cached credential may have been removed or rotated by another
+    // wallet. Recheck even a high counter against the current ledger.
     const prefix = `${grantee.arm}:${pk.x.toString(16)}:${pk.y.toString(16)}:`;
     for (const hint of this.counters.values()) {
-      if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix)) return true;
+      if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix) && knownAt(BigInt(hint.counter))) return true;
     }
-    // Read the commitments once. A generated member() call re-queries the
-    // ledger for each candidate counter and envelope.
-    const devices = new Set(Array.from(state.devices, bytesToHex));
-    const address = { bytes: this.addressBytes };
-    // Wallet enrolment starts at zero. Each device use also advances the
-    // account nonce, so young accounts can stop before the end of the page.
     const pageEnd = BigInt(COUNTER_PAGE_LIMIT - 1);
     const maxCounter = state.auth_nonce < pageEnd ? state.auth_nonce : pageEnd;
     for (let counter = 0n; counter <= maxCounter; counter++) {
-      if (grantee.arm === 'jubjub') {
-        const entry = pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter);
-        if (devices.has(bytesToHex(entry))) return true;
-      } else {
-        for (const envelope of [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR]) {
-          const entry = pureCircuits.derive_device_entry_with_k256(address, grantee.pk, envelope, epoch, counter);
-          if (devices.has(bytesToHex(entry))) return true;
-        }
-      }
+      if (knownAt(counter)) return true;
     }
     return false;
   }
@@ -1974,20 +2048,20 @@ export class CustodyAccount {
       await this.requireGrantCapability();
     }
     const r = await submitWithDustRetry(name, () => this.dispatch(name,
-      grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(a),
+      grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(a, this.deviceAbi),
     ));
     return { txId: txId(r) };
   }
 
   async revokeGrantWithAuth(grantId: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `revoke_grant_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, grantId, ...authArgs(a)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, grantId, ...authArgs(a, this.deviceAbi)));
     return { txId: txId(r) };
   }
 
   async revokeAllGrantsWithAuth(a: Authorisation): Promise<TxResult> {
     const name = `revoke_all_grants_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(a)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(a, this.deviceAbi)));
     return { txId: txId(r) };
   }
 
@@ -2187,6 +2261,23 @@ function activationArgs(device: AnyDevice, salt: Uint8Array): unknown[] {
   return device.arm === 'k256' ? [device.pk, salt, device.envelope] : [device.pk, salt];
 }
 
+/** Read a schema-7 slot once for an entire counter search. Earlier schemas
+ * expose a set of commitments without IDs. */
+function entryMatcher(state: Ledger, id: bigint): ((candidate: Uint8Array) => boolean) | undefined {
+  if (state.spec_version !== 7n) return entry => id === 0n && legacyDevices(state).member(entry);
+  if (!state.devices.member(id)) return undefined;
+  const current = state.devices.lookup(id);
+  return entry => equalBytes(current, entry);
+}
+
+function deviceIdForEntry(state: Ledger, entry: Uint8Array): bigint {
+  if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
+  for (const [id, current] of state.devices) {
+    if (equalBytes(current, entry)) return id;
+  }
+  throw new Error('unknown device entry');
+}
+
 function credentialKey(device: AnyDevice): string {
   const point = `${device.pk.x.toString(16)}:${device.pk.y.toString(16)}`;
   const profile = device.arm === 'k256' ? device.envelope.toString()
@@ -2196,20 +2287,22 @@ function credentialKey(device: AnyDevice): string {
 }
 
 function counterKey(address: Uint8Array, device: AnyDevice, epoch: bigint): string {
-  return `${bytesToHex(address)}:${epoch}:${credentialKey(device)}`;
+  return `${bytesToHex(address)}:${epoch}:${device.deviceId ?? 0n}:${credentialKey(device)}`;
 }
 
 function counterHint(address: Uint8Array, device: AnyDevice, epoch: bigint, counter: bigint): DeviceCounterHint {
-  return { version: 1, account: bytesToHex(address), credential: credentialKey(device), epoch: epoch.toString(), counter: counter.toString() };
+  return { version: 1, account: bytesToHex(address), credential: credentialKey(device),
+    deviceId: (device.deviceId ?? 0n).toString(), epoch: epoch.toString(), counter: counter.toString() };
 }
 
 function checkCounterScope(
   value: DeviceCounterHint | DeviceCounterCursor,
   account: string,
   credential: string,
+  deviceId: string,
 ): void {
-  if (value.version !== 1 || value.account !== account || value.credential !== credential) {
-    throw new DeviceCounterCursorError('counter cursor or hint belongs to a different account or credential');
+  if (value.version !== 1 || value.account !== account || value.credential !== credential || (value.deviceId ?? '0') !== deviceId) {
+    throw new DeviceCounterCursorError('counter cursor or hint belongs to a different account or credential or device ID');
   }
 }
 

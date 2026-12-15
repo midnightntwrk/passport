@@ -15,7 +15,7 @@ import { CostModel } from '@midnightntwrk/ledger-v9';
 import * as Probe from '../../contracts/managed/probe-p256/contract/index.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { JubjubDevice, K256Device, originHash, readOnlyScope } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, K256Device, originHash, readOnlyScope } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 import { parseES256Signature, webauthnPolicy, WEBAUTHN_PROFILE } from '../wallet/webauthn.js';
 import { queryTxPosition } from '../wallet/capture.js';
@@ -66,7 +66,7 @@ await runScenario('P-256/WebAuthn on-node', async () => {
   step('deploy passkey-first account; activate enrolled RP/origin');
   const f = softwarePasskey();
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), f.device, generateEncKeyPair());
-  const j = JubjubDevice.generate(), k = K256Device.generate();
+  const j = deviceAtId(JubjubDevice.generate(), 1n), k = deviceAtId(K256Device.generate(), 2n);
   label = 'p256 adds jubjub'; await record(label, await account.addDevice(f.device, j));
   label = 'jubjub adds k256'; await record(label, await account.addDevice(j, k));
   const second = softwarePasskey();

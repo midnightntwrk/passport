@@ -7,7 +7,7 @@ import {
   CustodyAccount, DeviceCounterCursorError, DeviceCounterSearchExhaustedError,
   type DeviceCounterCursor, type DeviceCounterHint, type DeviceCounterSearchResult,
 } from '../wallet/account.js';
-import { JubjubDevice, K256Device, P256Device, authArgs, jubjubChallenges, type AnyDevice } from '../wallet/signer.js';
+import { JubjubDevice, K256Device, P256Device, authArgs, deviceAtId, jubjubChallenges, type AnyDevice } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { AccountSim } from './sim.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
@@ -32,7 +32,7 @@ function membership() {
   const entries = new Set<string>();
   const state = () => {
     const snapshot = new Set(entries);
-    return { device_epoch: epoch, auth_nonce: authNonce, devices: {
+    return { spec_version: 6n, device_epoch: epoch, auth_nonce: authNonce, devices: {
       member: (entry: Uint8Array) => { probes++; return snapshot.has(bytesToHex(entry)); },
     } };
   };
@@ -204,8 +204,9 @@ function simulationClient(sim: AccountSim): CustodyAccount {
 
 test('fresh discovery authorises real simulated calls and resynchronises after another client acts', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(19n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const device = new JubjubDevice(20n), entry = device.entryAt(sim.address, 0n, 8193n);
+  const raw = new JubjubDevice(20n), entry = raw.entryAt(sim.address, 0n, 8193n);
   await sim.authorised('add_device', (ctx, owner) => jubjubChallenges.addDevice(ctx, owner.pk, entry), [entry]);
+  const device = deviceAtId(raw, 1n);
   const account = simulationClient(sim);
   let result = await account.discoverUseCounter(device);
   while (result.status === 'exhausted') {
@@ -221,19 +222,40 @@ test('fresh discovery authorises real simulated calls and resynchronises after a
   await sim.call('rotate_enc_key_with_jubjub', key, ...authArgs(auth));
   await account.rotateEncKey(device, new Uint8Array(32).fill(3));
   assert.equal(account.deviceCounterHint(device)?.counter, '8196');
-  assert.ok(sim.ledger().devices.member(device.entryAt(sim.address, 0n, 8196n)));
+  assert.deepEqual(sim.ledger().devices.lookup(device.deviceId), device.entryAt(sim.address, 0n, 8196n));
   const restarted = simulationClient(sim);
   await restarted.resolveUseCounter(device, { hint: jsonCopy(account.deviceCounterHint(device)!), maxProbes: 1 });
   await restarted.rotateEncKey(device, new Uint8Array(32).fill(4));
-  assert.ok(sim.ledger().devices.member(device.entryAt(sim.address, 0n, 8197n)));
+  assert.deepEqual(sim.ledger().devices.lookup(device.deviceId), device.entryAt(sim.address, 0n, 8197n));
+});
+
+test('the same key in two slots has independent hints and supports rotation and removal by ID', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const { deviceId } = await account.addDevice(sim.device, sim.device);
+  assert.equal(deviceId, 1n);
+  const second = deviceAtId(sim.device, deviceId);
+  assert.equal(account.deviceCounterHint(sim.device)?.counter, '1');
+  assert.equal(account.deviceCounterHint(second)?.counter, '0');
+  await assert.rejects(account.discoverUseCounter(second, { hint: account.deviceCounterHint(sim.device) }), DeviceCounterCursorError);
+  const replacement = K256Device.generate();
+  const rotated = await account.rotateDevice(second, replacement);
+  assert.equal(rotated.deviceId, deviceId);
+  await account.rotateEncKey(deviceAtId(replacement, deviceId), new Uint8Array(32).fill(8));
+  // The surviving device needs only the target ID after a key and counter change.
+  await simulationClient(sim).removeDeviceById(sim.device, deviceId);
+  assert.equal(sim.ledger().devices.member(deviceId), false);
+  assert.deepEqual(sim.ledger().devices.lookup(0n), sim.device.entryAt(sim.address, 0n, 2n));
 });
 
 test('lost-device removal works with independently restored high-counter owner and target', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(21n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const target = new JubjubDevice(22n), entry = target.entryAt(sim.address, 0n, 4096n);
+  const targetKey = new JubjubDevice(22n), entry = targetKey.entryAt(sim.address, 0n, 4096n);
   await sim.authorised('add_device', (ctx, owner) => jubjubChallenges.addDevice(ctx, owner.pk, entry), [entry]);
-  const owner = new JubjubDevice(26n), ownerEntry = owner.entryAt(sim.address, 0n, 8192n);
+  const target = deviceAtId(targetKey, 1n);
+  const ownerKey = new JubjubDevice(26n), ownerEntry = ownerKey.entryAt(sim.address, 0n, 8192n);
   await sim.authorised('add_device', (ctx, initial) => jubjubChallenges.addDevice(ctx, initial.pk, ownerEntry), [ownerEntry]);
+  const owner = deviceAtId(ownerKey, 2n);
   const account = simulationClient(sim);
   let ownerPosition = await account.discoverUseCounter(owner);
   while (ownerPosition.status === 'exhausted') {
@@ -245,7 +267,7 @@ test('lost-device removal works with independently restored high-counter owner a
     cursor = exhausted(error.result); return true;
   });
   await account.removeDevice(owner, target, { cursor: cursor! });
-  assert.equal(sim.ledger().devices.member(entry), false);
+  assert.equal(sim.ledger().devices.member(target.deviceId), false);
   await account.rotateEncKey(owner, new Uint8Array(32).fill(5));
 });
 
@@ -262,7 +284,7 @@ test('local and external recovery reset a reused successor in the existing clien
     else await sim.call('recover_finalise');
     await account.rotateEncKey(sim.device, new Uint8Array(32).fill(7));
     assert.equal(sim.ledger().device_epoch, 1n);
-    assert.ok(sim.ledger().devices.member(sim.device.entryAt(sim.address, 1n, 1n)));
+    assert.deepEqual(sim.ledger().devices.lookup(0n), sim.device.entryAt(sim.address, 1n, 1n));
     assert.equal(account.deviceCounterHint(sim.device)?.epoch, '1');
   }
 });

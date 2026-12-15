@@ -366,8 +366,8 @@ test('real pending recovery can rotate encryption and finalise authority without
   assert.equal(final.pending_recovery, false); assert.equal(final.recovery_phi_len, 0n);
   assert.deepEqual(final.recovery_pk, nextRecoveryPk);
   assert.equal(final.devices.size(), 1n);
-  assert.ok(final.devices.member(successor.entryAt(f.sim.address, final.device_epoch, 0n)));
-  assert.ok(oldEntries.every(entry => !final.devices.member(entry)));
+  assert.ok(Buffer.from(final.devices.lookup(0n)).equals(successor.entryAt(f.sim.address, final.device_epoch, 0n)));
+  assert.ok(oldEntries.every(([, entry]) => !Buffer.from(final.devices.lookup(0n)).equals(entry)));
   const result = await f.account.viewingRecoveryStatus();
   assert.equal(result.localKey, 'stale'); assert.equal(result.wrap, 'absent');
   assert.equal(result.pendingRecovery, false);

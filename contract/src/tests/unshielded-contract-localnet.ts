@@ -12,7 +12,7 @@ import { ledger } from '../wallet/contract.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import {
-  JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, k256Challenges, openingOf, originHash, spendScope,
+  JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, deviceAtId, k256Challenges, openingOf, originHash, spendScope,
 } from '../wallet/signer.js';
 import { ContractPaymentStaleState, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
@@ -148,12 +148,12 @@ await runScenario('unshielded-contract-localnet', async () => {
     }
     const jubjub = JubjubDevice.generate(), passkey = softwarePasskey(), passkeyDelegate = softwarePasskey();
     stage = 'enrol payment devices';
-    await a.addDevice(k256, jubjub);
-    await a.addDevice(k256, passkey.device);
+    const jubjubEntry = await a.addDevice(k256, jubjub);
+    const passkeyEntry = await a.addDevice(k256, passkey.device);
     const routes = [
       { device: k256, grantee: K256Grantee.generate() },
-      { device: jubjub, grantee: JubjubGrantee.generate() },
-      { device: passkey.device, grantee: passkeyDelegate.grantee },
+      { device: deviceAtId(jubjub, jubjubEntry.deviceId), grantee: JubjubGrantee.generate() },
+      { device: deviceAtId(passkey.device, passkeyEntry.deviceId), grantee: passkeyDelegate.grantee },
     ];
     const recipient = userAddressBytes(ctx.walletCtx);
     stage = 'mint non-native funding';

@@ -216,7 +216,7 @@ await runScenario('auth-conformance', async () => {
     (l) => l.booted === true && l.device_count === 1n,
   );
   const entry0 = device2.entryAt(account2.addressBytes, booted.device_epoch, 0n);
-  if (!booted.devices.member(entry0)) {
+  if (!Buffer.from(booted.devices.lookup(0n)).equals(entry0)) {
     throw new Error('activation did not install the entry at epoch 0, use counter 0');
   }
   console.log('  ✓ committed (pk, salt) activated; entry at epoch 0, counter 0 installed');

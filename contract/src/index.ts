@@ -1,13 +1,14 @@
 // Public surface of the account-custody reference implementation.
 
 export { Contract, ledger, pureCircuits } from './wallet/contract.js';
-export { readAccountLedger, type HistoricalLedgerReaders } from './wallet/account-ledger.js';
+export { readAccountLedger, hasLiveGrantIssuer, type HistoricalLedgerReaders } from './wallet/account-ledger.js';
 export type { Ledger, JubjubPoint, Secp256k1Point, ShieldedCoin, QualifiedCoin } from './wallet/contract.js';
 
 export {
   JubjubDevice,
   K256Device,
   P256Device,
+  deviceAtId,
   JubjubGrantee,
   K256Grantee,
   jubjubChallenges,

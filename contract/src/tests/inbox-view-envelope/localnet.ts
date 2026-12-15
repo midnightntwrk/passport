@@ -11,6 +11,7 @@ import { setupWallet, compiledAccountContract, deployFaucet } from '../../node/s
 import { CONFIG } from '../../node/wallet.js';
 import { allCircuits, VERIFIER_BYTE_BUDGET } from '../../wallet/wave-deploy.js';
 import { CustodyAccount } from '../../wallet/account.js';
+import { deviceAtId } from '../../wallet/signer.js';
 import { P256Device } from '../../wallet/signer-p256.js';
 import { assertionMaterial } from '../../wallet/webauthn.js';
 import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../../wallet/inbox.js';
@@ -143,7 +144,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       reader.secretKey.fill(0);
       const finalChallenge = random();
       assertionMaterial(finalChallenge, b.policy, recovered.signingKey, await b.assertion(finalChallenge));
-      const restoredDevice = new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion);
+      const restoredDevice = deviceAtId(new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion), 1n);
       await freshProviders.privateStateProvider.set(fresh.privateStateId, emptyCoinStore(recovered.viewSecret));
       const coins = inboxWalk(ledger, recovered.viewSecret); assert.equal(coins.length, 1);
       const history = await enumerateContractActions(account.address);

@@ -71,7 +71,7 @@ export async function requirePaymentOperation(providers: Providers, address: str
     throw new Error(`${reason}: missing or unrecognised ${circuit} at ${address}`);
   }
   const version = readAccountLedger(state.data).spec_version;
-  if (version !== 5n && version !== 6n) throw new Error(`${reason}: schema 5 or 6 required at ${address}`);
+  if (version < 5n || version > 7n) throw new Error(`${reason}: schema 5, 6 or 7 required at ${address}`);
   return operation;
 }
 
@@ -110,22 +110,26 @@ export async function prepareContractPayment(providers: Providers, payer: string
     requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
   ]);
   const payerLedger = readAccountLedger(sender!.data);
+  const recipientLedger = readAccountLedger(receiver!.data);
+  // Schemas 5 and 6 share their deposit verifier and balance/round indices.
+  // Schema 7 has a different ledger layout and needs its own deposit circuit.
+  if ((payerLedger.spec_version === 7n) !== (recipientLedger.spec_version === 7n)) {
+    throw new Error('unsupported_recipient: schema 7 payments require schema 7 on both accounts');
+  }
   const balances = payerLedger.unshielded_balances;
   if (!balances.member(paymentColor)) throw new Error('no balance for color');
   const payerBalance = balances.lookup(paymentColor);
-  const payerRound = payerLedger.round, payeeRound = readAccountLedger(receiver!.data).round;
+  const payerRound = payerLedger.round, payeeRound = recipientLedger.round;
   if (payerBalance < amount) throw new Error('insufficient balance');
   const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
   const bundle = compiledContract ?? await referenceAccount(payerLedger.spec_version, withdrawal, sendOp.verifierKey!, receiveOp.verifierKey!);
   const executable = ContractExecutable.make<CompactContract.Any, any>(bundle);
   const circuits = new Set<string>(executable.getProvableCircuitIds());
-  const version = circuits.has('authenticate_with_grant_jubjub') ? 6n : 5n;
+  const version = circuits.has('rotate_device_with_jubjub') ? 7n : circuits.has('authenticate_with_grant_jubjub') ? 6n : 5n;
   if (payerLedger.spec_version !== version || !circuits.has(withdrawal) || !circuits.has('deposit_unshielded') ||
       !circuits.has('issue_grant_v3_with_jubjub')) {
     throw new Error('account_not_capable: use the payer account’s matching compiled payment bundle');
   }
-  // The two supported recipient schemas have the same deposit verifier and the
-  // same indices for balances and round. The exact trusted VK was checked above.
   async function root(address: string, circuitId: Withdrawal | 'deposit_unshielded', state: RuntimeState,
     operation: typeof sendOp, args: unknown[]) {
     const runtime = makeContractExecutableRuntime(providers.zkConfigProvider, { coinPublicKey: '00'.repeat(32) });

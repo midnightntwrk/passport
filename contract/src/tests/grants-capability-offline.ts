@@ -14,6 +14,7 @@ void runScenario('grants-capability-offline', async () => {
   const scope = readOnlyScope({ expiresAt: 0n, readPkHash: Uint8Array.from({ length: 32 }, () => 1) });
   const auth: Authorisation = device.sign(() => bytes, 0n);
   let signingContexts = 0, submissions = 0;
+  let ownerArgs: unknown[] = [];
   const account = Object.create(CustodyAccount.prototype) as CustodyAccount;
   let privateState: CoinStorePrivateState = emptyCoinStore();
   const schema1 = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url)));
@@ -24,7 +25,8 @@ void runScenario('grants-capability-offline', async () => {
       set: async (_id: string, state: CoinStorePrivateState) => { privateState = structuredClone(state); },
     } },
     callContext: async () => { signingContexts++; throw new Error('unexpected signing context'); },
-    handle: { callTx: { issue_grant_with_jubjub: async () => {
+    handle: { callTx: { issue_grant_with_jubjub: async (...args: unknown[]) => {
+      ownerArgs = args;
       submissions++;
       return { public: { txId: 'accepted' } };
     } } },
@@ -44,10 +46,13 @@ void runScenario('grants-capability-offline', async () => {
   assert.equal(signingContexts, 0);
   assert.equal(submissions, 0);
 
-  step('schemas 3 through 6 permit legacy externally signed grants');
-  for (const version of [3n, 4n, 5n, 6n]) {
-    Object.assign(account, { ledgerState: async () => ({ spec_version: version }) });
+  step('schemas 3 through 7 permit externally signed grants');
+  for (const version of [3n, 4n, 5n, 6n, 7n]) {
+    Object.assign(account, { deviceAbi: version, ledgerState: async () => ({ spec_version: version }) });
     assert.deepEqual(await account.issueGrantWithAuth(bytes, scope, bytes, auth), { txId: 'accepted' });
+    const trailing = [auth.pk, auth.use_counter, auth.sig_r, auth.sig_s, auth.grind_nonce];
+    if (version === 7n) trailing.push(0n);
+    assert.deepEqual(ownerArgs.slice(-trailing.length), trailing);
   }
-  assert.equal(submissions, 4);
+  assert.equal(submissions, 5);
 });

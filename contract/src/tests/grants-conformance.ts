@@ -92,7 +92,7 @@ import {
 } from '../node/setup.js';
 import { CONFIG } from '../node/wallet.js';
 import { CustodyAccount, type SpendOutcome } from '../wallet/account.js';
-import {
+import { deviceAtId,
   JubjubDevice,
   K256Device,
   JubjubGrantee,
@@ -1080,9 +1080,9 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   const l0 = await account.ledgerState();
   deployDetails.specVersion = l0.spec_version.toString();
   deployDetails.initialLedger = await snapshot(account);
-  if (l0.spec_version !== 6n) {
+  if (l0.spec_version !== 7n) {
     setVerdict('deploy', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 6`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 7`);
   }
   deployDetails.specVersion1Control =
     'NOT RUN. Testing item 6 also asks that a spec_version = 1 account be shown unable to gain grants. ' +
@@ -1094,7 +1094,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   // ══ S1 cross-arm enrolment ════════════════════════════════════════════════
 
   step('S1: the k256 owner device enrols a jubjub device (cross-arm)');
-  const jDevice = JubjubDevice.generate();
+  const jDevice = deviceAtId(JubjubDevice.generate(), 1n);
   const addTx = await timed('add_device_with_k256 (enrol jubjub device)', () =>
     account.addDevice(device, jDevice));
   const l1 = await waitForLedger(

@@ -4,7 +4,7 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { ContractState } from '@midnightntwrk/ledger-v9';
 import { pureCircuits, type Ledger } from './contract.js';
-import { readAccountLedger } from './account-ledger.js';
+import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { equalBytes } from './webauthn.js';
 import { originHash, type AnyDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
@@ -225,7 +225,7 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   deploymentNetwork?: BootstrapNetworkConfig) {
   if (!state) throw new Error('account_not_capable: missing Passport account');
   const snapshot = readAccountLedger(state.data);
-  if (snapshot.spec_version !== 6n) throw new Error('account_not_capable: authentication requires schema 6');
+  if (snapshot.spec_version !== 6n && snapshot.spec_version !== 7n) throw new Error('account_not_capable: authentication requires schema 6 or 7');
   const expected = structuredClone(configuration.network);
   deploymentNetwork = structuredClone(deploymentNetwork);
   let network = assertBootstrapNetwork(expected, await configuration.observeNetwork(expected.anchorHeight));
@@ -246,7 +246,7 @@ export async function authenticationCapabilities(state: RuntimeState | null,
     throw new Error('account_not_capable: grant authentication requires a retired maintenance authority');
   }
   const installed = new Set(deployed.operations());
-  const allowed = new Set(allCircuits());
+  const allowed = new Set(allCircuits(snapshot.spec_version));
   // An unexpected operation could write either grant map. Each installed key
   // must match the locally trusted account bundle, including legacy issuers.
   for (const id of installed) {
@@ -290,6 +290,7 @@ export async function confirmAuthenticationGrant(account: Uint8Array, snapshot: 
   if (!snapshot.auth_grants.member(id)) throw new Error('grant_mismatch: authentication grant unconfirmed');
   const record = snapshot.auth_grants.lookup(id);
   if (!record.active || record.epoch !== snapshot.device_epoch || record.gen !== snapshot.grant_generation ||
+      !hasLiveGrantIssuer(snapshot, id) ||
       !equalBytes(record.policy, policy) || record.expires_at !== BigInt(receipt.scope.expires_at)) {
     throw new Error('grant_mismatch: live authentication grant does not match approved scope');
   }

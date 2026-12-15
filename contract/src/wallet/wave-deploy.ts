@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (67 circuits in schema 6):
+// deploys in budgeted waves (70 circuits in schema 7):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -68,6 +68,7 @@ const GATED_BASES = [
   'rotate_enc_key',
   'add_device',
   'remove_device',
+  'rotate_device',
 ] as const;
 
 /** The asset-releasing circuits that have a grantee twin (MIP 6.1). */
@@ -123,17 +124,18 @@ const AUTHENTICATION_CIRCUITS = [
   'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
 ];
 const availableInSchema = (name: string, version: bigint) =>
-  version >= 5n || (!name.startsWith('withdraw_unshielded_to_contract_') && !name.startsWith('issue_grant_v3_'));
+  (version >= 7n || !name.startsWith('rotate_device_')) &&
+  (version >= 5n || (!name.startsWith('withdraw_unshielded_to_contract_') && !name.startsWith('issue_grant_v3_')));
 
 /** Account operation roster for deployment and resumption with matching keys. */
-export const allCircuits = (version = 6n): string[] => [
+export const allCircuits = (version = 7n): string[] => [
   ...SHARED_CIRCUITS,
   ...SIGNED_BOOTSTRAP_CIRCUITS,
   ...ARMS.flatMap(armCircuits),
   ...ARMS.flatMap(arm => [...grantTwins(arm), ...lifecycleCircuits(arm)]),
   ...RECOVERY_SHARED_CIRCUITS,
   ...ARMS.flatMap(recoveryCircuits),
-  ...(version === 6n ? AUTHENTICATION_CIRCUITS : []),
+  ...(version >= 6n ? AUTHENTICATION_CIRCUITS : []),
 ].filter(id => availableInSchema(id, version));
 
 /**
@@ -221,7 +223,7 @@ export function planWaves(
   firstArm: Arm,
   retireAuthority = true,
   bootstrapMode: bigint = 0n,
-  version = 6n,
+  version = 7n,
 ): Wave[] {
   if (bootstrapMode !== 0n && bootstrapMode !== 1n) throw new Error('unsupported bootstrap mode for wave planning');
   const sizeOf = (id: string): number => {
@@ -260,7 +262,7 @@ export function planWaves(
     ...grantTwins(firstArm),
     ...lifecycleCircuits(firstArm),
     ...others.flatMap(arm => [...grantTwins(arm), ...lifecycleCircuits(arm)]),
-    ...(version === 6n ? AUTHENTICATION_CIRCUITS : []),
+    ...(version >= 6n ? AUTHENTICATION_CIRCUITS : []),
     ...deferredActivation,
     // Recovery last: the gate and the first arm's session and cancel, then
     // the other arm's. An account is functional without them; they are the
@@ -431,17 +433,19 @@ export async function deployAccountInWaves(
   // verifier key length, not the measurement table.
   const verifierKeys = new Map<string, Uint8Array>();
   const sizes = new Map<string, number>();
-  for (const id of allCircuits()) {
+  const birth = readAccountLedger(RuntimeContractState.deserialize(full.serialize()).data);
+  if (birth.spec_version < 4n || birth.spec_version > 7n) throw new Error('unsupported deployment schema');
+  const roster = allCircuits(birth.spec_version);
+  for (const id of roster) {
     const vk: Uint8Array = await providers.zkConfigProvider.getVerifierKey(id);
     if (!vk) throw new Error(`compiled contract has no verifier key for '${id}'`);
     verifierKeys.set(id, vk);
     sizes.set(id, vk.length);
   }
   const retire = options.retireAuthority !== false;
-  const waves = planWaves(sizes, options.firstArm, retire,
-    readAccountLedger(RuntimeContractState.deserialize(full.serialize()).data).bootstrap_mode);
+  const waves = planWaves(sizes, options.firstArm, retire, birth.bootstrap_mode, birth.spec_version);
   console.log(
-    `  wave plan: ${waves.length} waves for ${allCircuits().length} circuits ` +
+    `  wave plan: ${waves.length} waves for ${roster.length} circuits ` +
     `(budget ${VERIFIER_BYTE_BUDGET} verifier bytes per wave)`,
   );
   for (const wave of waves) {
@@ -584,7 +588,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
   if (String(deploy.address) !== checkpoint.address) throw new Error('deployment checkpoint address mismatch');
   const birthLedger = readAccountLedger(RuntimeContractState.deserialize(checkpoint.initialState).data);
   const version = birthLedger.spec_version;
-  if (version !== 4n && version !== 5n && version !== 6n) throw new Error('unsupported deployment checkpoint schema');
+  if (version < 4n || version > 7n) throw new Error('unsupported deployment checkpoint schema');
   const keys = new Map<string, Uint8Array>(), sizes = new Map<string, number>();
   for (const id of allCircuits(version)) {
     const vk = await providers.zkConfigProvider.getVerifierKey(id);

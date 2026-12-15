@@ -169,12 +169,10 @@ if (stage === 'recovery') {
     const sim = await make();
     const dead = c.derive_device_entry_with_jubjub({ bytes: sim.address }, { x: 0n, y: 1n }, 0n, 0n);
     await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, dead), [dead]);
-    // Enrolment rolled counter 0 -> 1; removal would roll 1 -> 2 first.
-    const callerAfterRoll = sim.device.entryAt(sim.address, 0n, 2n);
     await assert.rejects(() => sim.authorised('remove_device',
-      (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, callerAfterRoll), [callerAfterRoll]), /authorising device/);
+      (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(0n)), [0n]), /authorising device/);
     assert.equal(sim.ledger().device_count, 2n);
-    await sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, dead), [dead]);
+    await sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(1n)), [1n]);
     assert.equal(sim.ledger().device_count, 1n);
   });
   await test('pending recovery permits encryption rotation and device veto', async () => {

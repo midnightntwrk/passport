@@ -39,6 +39,7 @@ export interface CallParams {
   amount: bigint;
   recipient: Uint8Array;
   authNonce: bigint;
+  deviceId?: bigint;
 }
 
 function signRequest(arm: 'jubjub' | 'k256', req: CallParams, envelope = 0): any {
@@ -54,6 +55,7 @@ function signRequest(arm: 'jubjub' | 'k256', req: CallParams, envelope = 0): any
         amount: req.amount.toString(),
         recipient: bytesToHex(req.recipient),
         auth_nonce: req.authNonce.toString(),
+        device_id: Number(req.deviceId ?? 0n),
         envelope,
       }),
       encoding: 'utf-8',
@@ -282,15 +284,17 @@ if (isMain) {
 
     step('[jubjub] Rust keygen and signature over fixed call parameters');
     const j = rustKeygenJubjub();
+    const deviceId = 0x1234n;
     const jSig = rustSignWithdrawUnshieldedJubjub({
-      sk: j.sk, contractAddress, color, amount, recipient, authNonce,
+      sk: j.sk, contractAddress, color, amount, recipient, authNonce, deviceId,
     });
 
     step('[jubjub] challenge bit-exactness: Rust stack vs the contract’s pure circuit');
-    const jExpected = pureCircuits.challenge_withdraw_unshielded_with_jubjub(
+    const jInner = pureCircuits.challenge_withdraw_unshielded_with_jubjub(
       { bytes: contractAddress }, jSig.sig_r, jSig.pk, color, amount, { bytes: recipient },
       authNonce, jSig.grind_nonce,
     );
+    const jExpected = pureCircuits.bind_device_challenge(deviceId, jInner);
     const jExpectedHex = bytesToHex(jExpected);
     if (jExpectedHex !== jSig.challenge) {
       throw new Error(`challenge mismatch:\n  rust:     ${jSig.challenge}\n  contract: ${jExpectedHex}`);
@@ -311,13 +315,14 @@ if (isMain) {
     step('[k256] Rust keygen and signature over fixed call parameters');
     const k = rustKeygenK256();
     const kSig = rustSignWithdrawUnshieldedK256({
-      sk: k.sk, contractAddress, color, amount, recipient, authNonce,
+      sk: k.sk, contractAddress, color, amount, recipient, authNonce, deviceId,
     });
 
     step('[k256] challenge bit-exactness: Rust stack vs the contract’s pure circuit');
-    const kExpected = pureCircuits.challenge_withdraw_unshielded_with_k256(
+    const kInner = pureCircuits.challenge_withdraw_unshielded_with_k256(
       { bytes: contractAddress }, kSig.pk, color, amount, { bytes: recipient }, authNonce,
     );
+    const kExpected = pureCircuits.bind_device_challenge(deviceId, kInner);
     const kExpectedHex = bytesToHex(kExpected);
     if (kExpectedHex !== kSig.challenge) {
       throw new Error(`challenge mismatch:\n  rust:     ${kSig.challenge}\n  contract: ${kExpectedHex}`);
@@ -343,7 +348,7 @@ if (isMain) {
 
     step('[k256/connector] envelope 1: Rust digest vs the contract pure circuit, and the signature');
     const cOut = signRequest(
-      'k256', { sk: k.sk, contractAddress, color, amount, recipient, authNonce }, 1,
+      'k256', { sk: k.sk, contractAddress, color, amount, recipient, authNonce, deviceId }, 1,
     );
     const cExpectedDigest = pureCircuits.envelope_digest(K256_ENVELOPE_CONNECTOR, kExpected);
     if (cOut.digest !== Buffer.from(cExpectedDigest).toString('hex')) {

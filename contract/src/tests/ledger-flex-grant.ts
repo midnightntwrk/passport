@@ -223,7 +223,7 @@ async function scenario() {
     const after = await account.ledgerState();
     assert.equal(after.unshielded_balances.lookup(color), 95n); assert.equal(after.grants.lookup(id).nonce, 1n);
     assert.deepEqual(after.grants.lookup(id).spent_commit, pureCircuits.derive_grant_spent_commit(salt, 5n));
-    assert.equal(after.auth_nonce, before.auth_nonce); assert.ok(after.devices.member(ownerEntry));
+    assert.equal(after.auth_nonce, before.auth_nonce); assert.deepEqual(after.devices.lookup(0n), ownerEntry);
     await rejects('replay with current spent opening', () => spend(first), /invalid grant signature/);
     state.result = { acceptedSpendTxId: result.txId, remainingAccountBalance: '95', grantNonce: '1' };
     const beforeRevocation = await sign(1n, 'Sign a revocation test: the grant will be revoked before this 1-unit request is attempted');

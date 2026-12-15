@@ -105,6 +105,7 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
       assert.equal(a.ledger().grants.member(id), false);
       await issue(scope);
       const record = a.ledger().grants.lookup(id);
+      assert.equal(a.ledger().grant_issuers.lookup(id), 0n);
       assert.equal(record.issued_at, issueCtx.authNonce + 1n);
       assert.equal(record.scope.op_withdraw_unshielded_to_contract, true);
       const g = { contractAddress: a.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
@@ -151,7 +152,7 @@ test('wallet and issuance circuits report the same first scope violation', async
   }
 });
 
-test('schema-5 custody guards and legacy issuance preserve state on refusal', async () => {
+test('custody guards and legacy issuance preserve state on refusal', async () => {
   const a = await AccountSim.create(birth()), payee = (await AccountSim.createDormant(birth())).address;
   const d = a.device, color = bytes(common.color), salt = bytes(fixtures.scope.scope_salt);
   const grantee = JubjubGrantee.generate(), origin = originHash(TEST_ORIGIN), slot = 0n;

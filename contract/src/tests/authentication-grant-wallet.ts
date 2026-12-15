@@ -16,7 +16,7 @@ import {
 } from '../wallet/authentication-grant.js';
 import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR } from '../wallet/signer.js';
+import { bytesToBigIntLE, deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR } from '../wallet/signer.js';
 
 function vector(name: string) {
   return JSON.parse(readFileSync(new URL(`../../../docs/mps-mip/mips/${name}.json`, import.meta.url), 'utf8'));
@@ -123,9 +123,12 @@ test('response must open the live auth map; both use arms reproduce the publicat
     const receipt = { scope: bounds, grant_id: v.grant_id, scope_salt: scope.scope_salt };
     const record = { active: true, epoch: 2n, gen: 1n, policy: hexToBytes(scope.auth_policy),
       expires_at: BigInt(bounds.expires_at), issued_at: BigInt(fixture.issued_at), nonce: BigInt(fixture.nonce) };
-    const snapshot = { device_epoch: 2n, grant_generation: 1n, auth_grants: {
-      member: (id: Uint8Array) => bytesToHex(id) === v.grant_id, lookup: () => record,
-    } } as unknown as Ledger;
+    const member = (id: Uint8Array) => bytesToHex(id) === v.grant_id;
+    const snapshot = { spec_version: 7n, device_epoch: 2n, grant_generation: 1n,
+      auth_grants: { member, lookup: () => record },
+      grant_issuers: { member, lookup: () => 4n },
+      devices: { member: (id: bigint) => id === 4n },
+    } as unknown as Ledger;
     const checked = await confirmAuthenticationGrant(account, snapshot, grantee, fixture.client_id, element, receipt, timing);
     const caller = hexToBytes(fixture.immediate_caller), argsHash = hexToBytes(fixture.args_hash);
     const invocation = signAuthenticationUse(account, network, grantee, checked, caller, argsHash);
@@ -151,6 +154,8 @@ test('response must open the live auth map; both use arms reproduce the publicat
     }
     const absent = { ...snapshot, grants: snapshot.auth_grants, auth_grants: { member: () => false } } as unknown as Ledger;
     await assert.rejects(confirmAuthenticationGrant(account, absent, grantee, fixture.client_id, element, receipt, timing), /unconfirmed/);
+    const removed = { ...snapshot, devices: { member: () => false } } as unknown as Ledger;
+    await assert.rejects(confirmAuthenticationGrant(account, removed, grantee, fixture.client_id, element, receipt, timing), /grant_mismatch/);
   }
 });
 
@@ -183,7 +188,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
   assert.equal(ledger, generatedLedger);
   const current = { ...ledger(sim.state) };
-  assert.equal(current.spec_version, 6n);
+  assert.equal(current.spec_version, 7n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
   // The serialised verifier must be valid for the ledger codec. Use a committed
@@ -271,7 +276,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
 
   // Simulate lifetime operations from other devices without advancing these
   // devices' own counters. All subsequent wallet calls execute the real circuits.
-  sim.setSchema6Counter('auth_nonce', 8192n);
+  sim.setCounter('auth_nonce', 8192n);
   assert.equal(sim.ledger().auth_nonce, 8192n);
 
   // A key can become a device while consent is open. The second ledger read
@@ -291,10 +296,11 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   // The second device has already signed once. A fresh wallet knows neither
   // the enrolment nor its counter and must check the rolling commitments.
   roster.set('authenticate_with_grant_jubjub', fixtureVK);
-  const other = JubjubDevice.generate();
-  await wallet.addDevice(sim.device, other);
+  const otherKey = JubjubDevice.generate();
+  const { deviceId } = await wallet.addDevice(sim.device, otherKey);
+  const other = deviceAtId(otherKey, deviceId);
   await wallet.rotateEncKey(other, new Uint8Array(32).fill(5));
-  assert.ok(sim.ledger().devices.member(other.entryAt(sim.address, sim.ledger().device_epoch, 1n)));
+  assert.deepEqual(sim.ledger().devices.lookup(deviceId), other.entryAt(sim.address, sim.ledger().device_epoch, 1n));
   const fresh = newWallet();
   for (const enrolled of [other, connectorAsGrantee]) {
     await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: enrolled,
@@ -303,8 +309,18 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
 
   // The same fresh wallet can issue to a distinct key at this high account nonce.
   const novel = new JubjubGrantee(43n);
-  const receipt = await fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel }, trusted);
-  const record = sim.ledger().auth_grants.lookup(hexToBytes(receipt.grant_id));
+  const receipt = await fresh.issueAuthenticationGrant(other, { ...request, grantee: novel }, trusted);
+  const id = hexToBytes(receipt.grant_id);
+  const record = sim.ledger().auth_grants.lookup(id);
   assert.equal(record.issued_at, sim.ledger().auth_nonce);
   assert.ok(record.issued_at > 4096n);
+  assert.equal(sim.ledger().grant_issuers.lookup(id), deviceId);
+  const prepare = () => fresh.prepareGrantAuthentication(novel, fixture.client_id, requested, receipt,
+    hexToBytes(scope.caller1), argsHash, trusted);
+  await prepare();
+  await fresh.removeDeviceById(sim.device, deviceId);
+  await assert.rejects(prepare(), /grant_mismatch/);
+  const reissued = await fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel }, trusted);
+  assert.equal(reissued.grant_id, receipt.grant_id);
+  assert.equal(sim.ledger().grant_issuers.lookup(id), 0n);
 });

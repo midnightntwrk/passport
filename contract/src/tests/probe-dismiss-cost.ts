@@ -87,7 +87,7 @@ import {
 } from '../node/setup.js';
 import { CONFIG, userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
-import {
+import { deviceAtId,
   JubjubDevice,
   JubjubGrantee,
   K256Device,
@@ -584,7 +584,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
   const providersAll = [ctx.providers, faucet.providers];
 
   step('prerequisite: the k256 owner enrols a jubjub device (cross-arm, coinless)');
-  const jDevice = JubjubDevice.generate();
+  const jDevice = deviceAtId(JubjubDevice.generate(), 1n);
   const l0 = await account.ledgerState();
   const enrol = await account.addDevice(device, jDevice);
   await waitForLedger(
