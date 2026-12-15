@@ -14,28 +14,14 @@ module WebAuthn<#originLength> {
     origin: Bytes<originLength>;
   }
 
-  circuit byte_bits(b: Uint<8>): Vector<8, Boolean> {
-    const b7 = b >= 128;
-    const v6 = b7 ? b - 128 : b;
-    const b6 = v6 >= 64;
-    const v5 = b6 ? v6 - 64 : v6;
-    const b5 = v5 >= 32;
-    const v4 = b5 ? v5 - 32 : v5;
-    const b4 = v4 >= 16;
-    const v3 = b4 ? v4 - 16 : v4;
-    const b3 = v3 >= 8;
-    const v2 = b3 ? v3 - 8 : v3;
-    const b2 = v2 >= 4;
-    const v1 = b2 ? v2 - 4 : v2;
-    const b1 = v1 >= 2;
-    const v0 = b1 ? v1 - 2 : v1;
-    return [b7, b6, b5, b4, b3, b2, b1, v0 == 1];
+  // Bytes<2> is little-endian. Multiplying by 64 moves the top six
+  // bits into the high byte, equivalent to an unsigned shift right by two.
+  circuit top_six(b: Uint<8>): Uint<6> {
+    const shifted = (b * 64) as Bytes<2>;
+    return shifted[1] as Uint<6>;
   }
 
-  circuit b64char(a: Boolean, b: Boolean, c: Boolean,
-                  d: Boolean, e: Boolean, f: Boolean): Uint<8> {
-    const index = ((a ? 32 : 0) + (b ? 16 : 0) + (c ? 8 : 0)
-                  + (d ? 4 : 0) + (e ? 2 : 0) + (f ? 1 : 0)) as Uint<6>;
+  circuit b64char(index: Uint<6>): Uint<8> {
     return index < 26 ? ((index + 65) as Uint<8>)
       : index < 52 ? ((index + 71) as Uint<8>)
       : index < 62 ? ((index - 4) as Uint<8>)
@@ -43,29 +29,30 @@ module WebAuthn<#originLength> {
   }
 
   circuit b64three(input: Bytes<3>): Bytes<4> {
-    const a = byte_bits(input[0]);
-    const b = byte_bits(input[1]);
-    const c = byte_bits(input[2]);
+    // Split the three input bytes at the 6/2, 4/4 and 2/6 boundaries.
+    // Each low byte holds the remaining bits shifted left by two extra
+    // places, so top_six aligns them before the next high byte is added.
+    const a = (input[0] * 64) as Bytes<2>;
+    const b = (input[1] * 16) as Bytes<2>;
+    const c = (input[2] * 4) as Bytes<2>;
     return Bytes[
-      b64char(a[0], a[1], a[2], a[3], a[4], a[5]),
-      b64char(a[6], a[7], b[0], b[1], b[2], b[3]),
-      b64char(b[4], b[5], b[6], b[7], c[0], c[1]),
-      b64char(c[2], c[3], c[4], c[5], c[6], c[7])
+      b64char(a[1] as Uint<6>),
+      b64char((top_six(a[0]) + b[1]) as Uint<6>),
+      b64char((top_six(b[0]) + c[1]) as Uint<6>),
+      b64char(top_six(c[0]))
     ];
   }
 
   export pure circuit webauthn_challenge_base64(challenge: Bytes<32>): Bytes<43> {
-    const a = byte_bits(challenge[30]);
-    const b = byte_bits(challenge[31]);
+    // Zero-fill the last pair and omit the padding character.
+    const tail = Bytes[challenge[30], challenge[31], 0 as Uint<8>];
     return Bytes[
       ...b64three(slice<3>(challenge, 0)), ...b64three(slice<3>(challenge, 3)),
       ...b64three(slice<3>(challenge, 6)), ...b64three(slice<3>(challenge, 9)),
       ...b64three(slice<3>(challenge, 12)), ...b64three(slice<3>(challenge, 15)),
       ...b64three(slice<3>(challenge, 18)), ...b64three(slice<3>(challenge, 21)),
       ...b64three(slice<3>(challenge, 24)), ...b64three(slice<3>(challenge, 27)),
-      b64char(a[0], a[1], a[2], a[3], a[4], a[5]),
-      b64char(a[6], a[7], b[0], b[1], b[2], b[3]),
-      b64char(b[4], b[5], b[6], b[7], false, false)
+      ...slice<3>(b64three(tail), 0)
     ];
   }
 
