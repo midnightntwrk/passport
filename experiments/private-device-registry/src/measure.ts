@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const compilerVersion = '0.35.0';
+const compilerVersion = '0.37.0';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const managed = path.join(root, 'contracts/managed/registry');
 const { values } = parseArgs({ options: {
@@ -17,7 +17,7 @@ const { values } = parseArgs({ options: {
 if (values.help) {
   console.log('Usage: node --import tsx src/measure.ts [--zkir-bin /path/to/zkir-v3]\n' +
     'ZKIR_BIN overrides discovery in COMPACT_DIRECTORY (default ~/.compact).\n' +
-    'EVIDENCE_DIR overrides the default evidence/ output directory. Compile first with npm run compile.');
+    'EVIDENCE_DIR overrides the default dist/evidence/ output directory. Compile first with npm run compile.');
   process.exit(0);
 }
 
@@ -122,7 +122,7 @@ async function main() {
     packageLock: hashFile(path.join(root, 'package-lock.json')),
     circuits,
   };
-  const outputDirectory = process.env.EVIDENCE_DIR ? path.resolve(process.env.EVIDENCE_DIR) : path.join(root, 'evidence');
+  const outputDirectory = process.env.EVIDENCE_DIR ? path.resolve(process.env.EVIDENCE_DIR) : path.join(root, 'dist', 'evidence');
   mkdirSync(outputDirectory, { recursive: true });
   writeFileSync(path.join(outputDirectory, 'measurements.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(`Measured ${circuits.length} circuits; wrote ${path.join(outputDirectory, 'measurements.json')}`);

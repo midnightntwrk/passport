@@ -58,6 +58,10 @@ Device entry and Use counter, and revise Epoch, with:
   distinct identities. An implementation MAY derive a private digest of this
   tuple using a specified collision-resistant construction. The digest is not
   a public ledger identifier.
+- **Device ID.** A private identifier for one enrolment in the issuer
+  extension. It remains fixed when the current credential changes under
+  the key rotation rule. A later enrolment of the same key receives a new
+  device ID. The ID MUST NOT be an alternative credential uniqueness key.
 - **Device record:** one credential identity together with its authorised
   verification policies. These include applicable signature envelopes,
   WebAuthn profiles, RP/origin bindings and other policy conditions. These
@@ -203,13 +207,22 @@ by one. Different counters, salts, encodings, envelopes, profiles or adapter
 labels MUST NOT bypass the uniqueness check. A construction proving only that
 a caller-selected empty slot is unused does not satisfy this requirement.
 
-**Removal.** An active credential authorises removal of a target credential
-identity. The circuit MUST prove that the target is present, delete exactly
+**Removal.** An active credential authorises removal of a target record.
+The issuer extension names the record by its private device ID, including
+after a key rotation. The circuit MUST prove that the target is present, delete exactly
 that record, preserve every other record and decrement the count by one. The
 acting credential MUST remain active with its authorisation policy intact.
 Consequently removal of the acting credential itself MUST fail in this
 1-of-n profile, even where the count is greater than one. No record for the
 removed identity may authorise afterward without a fresh authorised enrolment.
+
+**Explicit key rotation in the issuer extension.** The current key and
+replacement key MUST both approve the same account, key pair, policy, old
+and new roster commitments, epoch and nonce. Each signs a distinct role.
+The current credential MUST be active and the replacement credential MUST
+be valid and absent. Only the selected record's credential identity changes.
+Its device ID, policy and grant associations MUST remain intact. A client
+cannot infer this continuity across arbitrary independent enrolments.
 
 **Policy change.** A separately specified, device-authorised transition MAY
 update the policy of an existing credential. It MUST bind the exact old and
@@ -416,6 +429,35 @@ scope remain independent. Recovery must still invalidate every earlier grant
 through the incremented device epoch. Selective device removal does not
 implicitly revoke independently issued grants or revoke distinct enrolled keys.
 
+#### Experimental issuer extension
+
+The [extension](../../../experiments/private-device-registry/README.md#removing-the-grants-a-device-issued)
+binds each ordinary or authentication grant to the private device ID of the
+credential that approved issuance. The account mints the ID from an account-
+and curve-bound initial credential identity, the enrolment epoch and the
+account nonce at enrolment. The circuit MUST derive the issuer from the
+authenticated roster on each issuance. An arbitrary issuer label supplied by
+a wallet is insufficient.
+
+Grant issuance and device removal MUST authenticate the complete current
+issuer index and sign the old and new commitments. Removal MUST retire only
+the target device and the grants issued under its ID, in one transition.
+All other grant records retain their issuance serials. Recovery MUST clear
+both maps and the issuer index without any old private opening.
+
+The extension demonstrates issuer attribution with eight grant slots across
+both maps and a separate blinded commitment. The public removal transcript
+can associate the affected grants with each other. Remaining devices need
+the current index and blind to issue grants or remove devices. The same
+availability obligations in S11 apply to this new private state.
+
+This is a proposed change to issuer revocation semantics. It does not
+implement the MIP-0033 holder cutoff. A grant issued by a surviving device
+to the removed key is a separate holder-side concern. Other enrolled keys,
+relying-party sessions and viewing material require their own disposition.
+The existing account-wide emergency response remains applicable to accounts
+without the extension and to compromise of uncertain extent.
+
 Any newly signed device-operation envelope or schema capability requires
 versioned recipes and client capability negotiation. The private registry
 does not implement the dApp connection ceremony, GrantViewSeal, or grant/read
@@ -423,7 +465,7 @@ conformance. Those remain separately specified work.
 
 ## Validation and open construction decisions
 
-The [prototype](https://github.com/midnightntwrk/passport/blob/ff1c3b2a20ab86bdea02ddc9f3e8db77f9d37543/experiments/private-device-registry/README.md) implements
+The [original prototype](https://github.com/midnightntwrk/passport/blob/ff1c3b2a20ab86bdea02ddc9f3e8db77f9d37543/experiments/private-device-registry/README.md) implements
 an eight-slot roster in [Compact source](https://github.com/midnightntwrk/passport/blob/ff1c3b2a20ab86bdea02ddc9f3e8db77f9d37543/experiments/private-device-registry/contracts/registry.compact),
 with JubJub signatures and an authenticated opaque policy label. The recorded
 [execution evidence](https://github.com/midnightntwrk/passport/blob/ff1c3b2a20ab86bdea02ddc9f3e8db77f9d37543/experiments/private-device-registry/evidence/offline.json)
@@ -447,7 +489,7 @@ size or proof timing is established.
 The diagnostic recovery circuit checks one public recovery-key signature and
 replaces the registry without its old opening. It does not implement MIP-0022's
 publication, reconstruction, successor co-signature, cancellation or veto
-protocol. The policy label has no policy interpreter, and the prototype does
+protocol. The policy label has no policy interpreter, and the original prototype does
 not implement ECDSA/WebAuthn verification, assets, grants or encrypted roster
 distribution. Its results therefore do not establish the proposed profile's
 complete conformance.

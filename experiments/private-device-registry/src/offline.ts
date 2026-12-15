@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CostModel, type CircuitResults } from '@midnight-ntwrk/compact-runtime';
+import type { CircuitResults, Op } from '@midnight-ntwrk/compact-runtime';
 import { Simulator, pure, cloneRows } from './simulator.js';
 import { Device, fieldBytes, freshBytes } from './signing.js';
 
@@ -59,10 +59,17 @@ function audit(result: CircuitResults<{}, []>, fixtures: Uint8Array[]) {
     assert(!exposes(surfaces, fixture), 'private fixture exposed on public surfaces');
     assert(exposes({ injectedPublicValue: fixture }, fixture), 'vacuous disclosure scanner');
   }
+  // Compact adds the costs of individual ledger queries. The VM verifies a
+  // single transcript. Gather its exact cost with the same initial state and
+  // cost model, then verify the original program with all read results intact.
+  const gather = trace.publicTranscript.map((op): Op<null> =>
+    typeof op === 'object' && 'popeq' in op ? { popeq: { ...op.popeq, result: null } } : op);
+  const { costModel } = result.context;
+  const { gasCost } = trace.initialQueryContext.query(gather, costModel);
   const replay = trace.initialQueryContext.runTranscript({
-    program: trace.publicTranscript, gas: result.gasCost,
+    program: trace.publicTranscript, gas: gasCost,
     effects: trace.finalQueryContext.effects,
-  }, CostModel.initialCostModel());
+  }, costModel);
   assert.deepEqual(replay.state.state.encode(), trace.finalQueryContext.state.state.encode());
   transcripts.push({ operation: trace.circuitId, operations: trace.publicTranscript.length,
     sha256: sha(serialize(trace.publicTranscript)) });
@@ -103,7 +110,7 @@ async function main() {
     await sim.authorise(b);
     for (const policy of [b.policy, freshBytes()]) {
       const rows = cloneRows(sim.rows);
-      rows[7] = { active: true, identity: sim.identity(b), policy };
+      rows[7] = { active: true, device_id: freshBytes(), identity: sim.identity(b), policy };
       await refuses(sim, () => sim.call('add_device', ...sim.addArgs(b, b, {
         rows, policy, blind: freshBytes(),
       }).args), /device already enrolled/);
@@ -164,7 +171,7 @@ async function main() {
     const altered = cloneRows(change.rows); altered[1].policy = freshBytes();
     await refuses(sim, () => sim.call('add_device', ...sim.addArgs(a, c, { rows: altered }).args), /invalid insertion/);
     const two = cloneRows(change.rows);
-    two[7] = { active: true, identity: sim.identity(outsider), policy: outsider.policy };
+    two[7] = { active: true, device_id: freshBytes(), identity: sim.identity(outsider), policy: outsider.policy };
     await refuses(sim, () => sim.call('add_device', ...sim.addArgs(a, c, { rows: two }).args), /insert exactly one/);
   });
   await check('enrolment signature binds the proposed commitment and blinding', async () => {
@@ -176,23 +183,37 @@ async function main() {
     await refuses(sim, () => sim.call('add_device', ...change.args), /device key has small order/);
   });
   await check('authorising credential survives every selective removal', () => refuses(sim,
-    () => sim.call('remove_device', ...sim.removeArgs(a, a).args), /cannot remove authorising device/));
+    () => sim.call('remove_device', ...sim.removeArgs(a, a).args), /cannot remove the authorising device/));
   await check('unknown removal target is refused', () => refuses(sim,
     () => sim.call('remove_device', ...sim.removeArgs(a, outsider).args), /unknown removal target/));
   await check('removal cannot mutate the surviving record', async () => {
     const change = sim.removeArgs(a, b); change.rows[0].policy = freshBytes();
-    await refuses(sim, () => sim.call('remove_device', ...sim.removeArgs(a, b, { rows: change.rows }).args), /invalid deletion/);
+    await refuses(sim, () => sim.call('remove_device', ...sim.removeArgs(a, b, { rows: change.rows }).args), signatureRefusal);
   });
   await check('removal signature binds its target and next commitment', async () => {
-    const change = sim.removeArgs(a, b); change.args[3] = freshBytes();
+    const change = sim.removeArgs(a, b); change.args[2] = freshBytes();
     await refuses(sim, () => sim.call('remove_device', ...change.args), signatureRefusal);
   });
-  const oldRows = cloneRows(sim.rows), oldBlind = sim.blind;
+  const kept = freshBytes(), ordinary = freshBytes(), authentication = freshBytes();
+  await check('grant issuance keeps issuer identities and index blinds out of public transcripts', async () => {
+    for (const [issuer, id, auth] of [[a, kept, false], [b, ordinary, false], [b, authentication, true]] as const) {
+      const prior = sim.linksBlind;
+      const r = await sim.issue(issuer, id, auth);
+      audit(r, [sim.identity(a), sim.identity(b), sim.deviceId(a)!, sim.deviceId(b)!, sim.blind, sim.linksBlind,
+        ...(prior.some(byte => byte !== 0) ? [prior] : [])]);
+    }
+  });
+  const removedId = sim.deviceId(b)!;
+  const oldRows = cloneRows(sim.rows), oldBlind = sim.blind, oldLinksBlind = sim.linksBlind;
   await check('selective removal works after repeated target use without a counter', async () => {
     for (let i = 0; i < 4; i++) await sim.authorise(b);
     const r = await sim.remove(a, b);
     assert.equal(sim.ledger().count, 1n);
-    audit(r, [fieldBytes(b.pk.x), sim.identity(b), oldBlind, sim.blind]);
+    assert(sim.ledger().grants.member(kept));
+    assert(!sim.ledger().grants.member(ordinary));
+    assert(!sim.ledger().auth_grants.member(authentication));
+    audit(r, [fieldBytes(b.pk.x), sim.identity(a), sim.identity(b), removedId, sim.deviceId(a)!,
+      oldBlind, sim.blind, oldLinksBlind, sim.linksBlind]);
     await refuses(sim, () => sim.authorise(b), /unknown device/);
     await sim.authorise(a);
   });
@@ -203,6 +224,7 @@ async function main() {
   await check('fresh authorised re-enrolment is explicit and does not replay old approvals', async () => {
     const oldAuth = sim.auth(b);
     await sim.add(a, b);
+    assert.notDeepEqual(sim.deviceId(b), removedId);
     await refuses(sim, () => sim.call('authorise', sim.rows, sim.blind, oldAuth), signatureRefusal);
     await sim.authorise(b);
   });
@@ -214,6 +236,17 @@ async function main() {
   });
   await check('fresh root blinding changes the commitment for identical private records', () => {
     assert.notDeepEqual(sim.root(sim.rows, freshBytes()), sim.root(sim.rows, freshBytes()));
+  });
+  await check('key rotation keeps device and issuer identifiers private and stable', async () => {
+    const rotated = await Simulator.create();
+    const previous = rotated.owner, next = new Device();
+    const handle = rotated.deviceId(previous)!;
+    const before = rotated.blind;
+    const r = await rotated.rotateKey(previous, next);
+    assert.deepEqual(rotated.deviceId(next), handle);
+    assert.equal(rotated.deviceId(previous), undefined);
+    audit(r, [handle, rotated.identity(previous), rotated.identity(next), previous.policy, before,
+      rotated.blind, fieldBytes(previous.pk.x), fieldBytes(next.pk.x)]);
   });
   await check('diagnostic recovery requires its separate recovery signature', () => refuses(sim,
     () => sim.call('recover', ...sim.recoveryArgs(c, outsider).args), signatureRefusal));
@@ -240,7 +273,7 @@ async function main() {
     for (let i = 1; i < 8; i++) await full.add(full.owner, new Device());
     assert.equal(full.ledger().count, 8n);
     const target = new Device(), rows = cloneRows(full.rows);
-    rows[7] = { active: true, identity: full.identity(target), policy: target.policy };
+    rows[7] = { active: true, device_id: freshBytes(), identity: full.identity(target), policy: target.policy };
     await refuses(full, () => full.call('add_device', ...full.addArgs(full.owner, target, { rows }).args), /insert exactly one/);
     await full.authorise(full.owner);
   });
@@ -250,10 +283,13 @@ let failure: unknown;
 try { await main(); } catch (error) { failure = error; console.error(error); process.exitCode = 1; }
 const paths = ['contracts/registry.compact', 'src/signing.ts', 'src/simulator.ts', 'src/offline.ts',
   'package.json', 'package-lock.json', 'contracts/managed/registry/contract/index.js'];
-const output = resolve(process.env.EVIDENCE_DIR ?? resolve(root, 'evidence'), 'offline.json');
+const info = JSON.parse(readFileSync(resolve(root, 'contracts/managed/registry/compiler/contract-info.json'), 'utf8'));
+const output = resolve(process.env.EVIDENCE_DIR ?? resolve(root, 'dist', 'evidence'), 'offline.json');
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, JSON.stringify({
   completed: !failure, runAt: new Date().toISOString(), node: process.version,
+  compiler: { version: info['compiler-version'], commit: info['compiler-commit'],
+    languageVersion: info['language-version'], runtimeVersion: info['runtime-version'] },
   scope: 'Compiled Compact simulator and public-VM transcript replay; no proof generation, proof verification or node submission. Disclosure fixture scans and paired transcripts are regression checks, not a proof of zero-knowledge.',
   capacity: 8, curve: 'JubJub only', checks, transcripts,
   sourceSha256: Object.fromEntries(paths.map(p => [p, sha(readFileSync(resolve(root, p)))])),

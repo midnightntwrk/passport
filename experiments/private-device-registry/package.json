@@ -6,13 +6,13 @@
   "description": "Experimental blinded device registry and selective revocation in Compact",
   "engines": { "node": ">=22.12" },
   "scripts": {
-    "compile": "compact compile +0.35.0 --feature-zkir-v3 --skip-zk contracts/registry.compact contracts/managed/registry",
+    "compile": "compact compile +0.37.0 --skip-zk contracts/registry.compact contracts/managed/registry",
     "check": "tsc -p tsconfig.json",
-    "test": "node --import tsx src/offline.ts",
+    "test": "node --import tsx src/offline.ts && node --import tsx src/issuer-grants.ts",
     "measure": "node --import tsx src/measure.ts"
   },
   "dependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.20.0"
+    "@midnight-ntwrk/compact-runtime": "0.22.0"
   },
   "devDependencies": {
     "@types/node": "22.20.0",
