@@ -119,8 +119,9 @@ await runScenario('auth-coinless (both arms)', async () => {
     }
   }
 
-  // The old probe planted weak keys as opaque entries. The wallet now checks
-  // typed keys before submitting either call; the simulator checks the circuit.
+  // Schema 7 validates typed keys before submission. Require the weak-key
+  // error explicitly so a stale owner counter cannot satisfy this negative
+  // control by causing an unrelated authorisation failure.
   step('S12: wallet preflight refuses weak device enrolment');
   {
     const before = await s.account.ledgerState();
@@ -133,6 +134,9 @@ await runScenario('auth-coinless (both arms)', async () => {
     const signed = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, kEntry), counter);
     details.identityForgeryAbort = await expectAbort('K256 identity enrolment', () =>
       s.account.addDeviceWithAuth(kEntry, { arm: 'k256', pk: identityK, envelope: 0n }, signed));
+    if (details.identityForgeryAbort !== 'invalid K256 device key or envelope') {
+      throw new Error(`K256 identity was not refused by key validation: ${details.identityForgeryAbort}`);
+    }
     const identityJ: JubjubPoint = { x: 0n, y: 1n };
     const jEntry = pureCircuits.derive_device_entry_with_jubjub(
       { bytes: s.account.addressBytes }, identityJ, before.device_epoch, 0n,
@@ -140,6 +144,9 @@ await runScenario('auth-coinless (both arms)', async () => {
     const signedJ = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, jEntry), counter);
     details.jubjubIdentityForgeryAbort = await expectAbort('Jubjub identity enrolment', () =>
       s.account.addDeviceWithAuth(jEntry, { arm: 'jubjub', pk: identityJ }, signedJ));
+    if (details.jubjubIdentityForgeryAbort !== 'bad point: ZERO') {
+      throw new Error(`Jubjub identity was not refused by key validation: ${details.jubjubIdentityForgeryAbort}`);
+    }
     const after = await s.account.ledgerState();
     if (after.auth_nonce !== before.auth_nonce || after.device_count !== before.device_count) {
       throw new Error('refused weak-key enrolment changed account state');
@@ -277,17 +284,13 @@ await runScenario('auth-coinless (both arms)', async () => {
   const r3 = await s.account.addDevice(j1, k2);
   const l3 = await waitForLedger(
     () => s.account.ledgerState(),
-    'auth_nonce advanced a fifth time',
-    // +5: two cross-arm enrolments, the jubjub device's own gated call, and
-    // the two S12 identity-entry plants. The four refused calls advance
-    // nothing.
-    (l) => l.auth_nonce === l0.auth_nonce + 5n,
+    'auth_nonce advanced a third time',
+    // Three accepted enrolments: k256 -> j1, j1 -> j2, and j1 -> k2.
+    // The tampered signatures, weak keys, and self-removal are all refused.
+    (l) => l.auth_nonce === l0.auth_nonce + 3n,
   );
-  // 6 entries: the k256 bootstrap device, j1, j2, the two identity entries
-  // planted by S12, and k2. The identity entries are unusable but still
-  // counted — the documented consequence of the entry-based ABI, harmless now
-  // that AUTH-5 rests on the caller rather than the count.
-  if (l3.device_count !== 6n) throw new Error('reverse cross-arm entry did not land');
+  // The k256 bootstrap device, j1, j2, and k2 are the only enrolled keys.
+  if (l3.device_count !== 4n) throw new Error('reverse cross-arm entry did not land');
   details.reverseCrossArmAddTx = r3.txId;
   console.log(`  accepted tx ${r3.txId}; auth_nonce ${l2.auth_nonce} -> ${l3.auth_nonce}; devices ${l3.device_count}`);
 
@@ -295,9 +298,9 @@ await runScenario('auth-coinless (both arms)', async () => {
     testId: 'AUTH-COINLESS-ARMS',
     name: 'auth-coinless',
     description:
-      'Co-resident arms: k256 and jubjub seams both gate on-node; cross-arm enrolment in both directions; tampered signatures abort per arm; seam guards S12 (identity key) and S13 (self-removal) hold',
+      'Co-resident arms: k256 and jubjub seams both gate on-node; cross-arm enrolment in both directions; tampered signatures abort per arm; wallet key validation refuses S12 identity keys and S13 self-removal is refused',
     verdict: 'PASS',
-    note: 'Proved calls using both k256 and JubJub authorisation were accepted, including cross-arm enrolment in both directions. Tampered signatures, weak-key forgeries and self-removal aborted during local transaction building; no rejection proof was submitted. Both weak-key entries were first planted by accepted transactions. Compact 0.35 rejects k256 identity coordinate extraction and the off-curve unflagged twin at the runtime boundary; the JubJub identity and self-removal hit contract assertions. S14 uses an on-node positive control: a signed maintenance update removes withdraw_shielded_with_k256 and inserts the permissionless deposit_unshielded verifier key under that operation id. The live-authority account accepts the swap (SucceedEntirely); the retired-authority account refuses it and has an empty maintenance committee at threshold 1. This verifies deployment, valid proofs, authorisation state changes and maintenance retirement on the recorded stack, not a complete accepted-proof public-key admissibility map.',
+    note: 'Proved calls using both k256 and JubJub authorisation were accepted, including cross-arm enrolment in both directions. Tampered signatures and self-removal were refused during local transaction building; no rejection proof was submitted. Both S12 identity keys were refused by wallet preflight before submission, with the key-validation errors checked explicitly; neither was enrolled. S14 uses an on-node positive control: a signed maintenance update removes withdraw_shielded_with_k256 and inserts the permissionless deposit_unshielded verifier key under that operation id. The live-authority account accepts the swap (SucceedEntirely); the retired-authority account refuses it and has an empty maintenance committee at threshold 1. This verifies deployment, valid proofs, authorisation state changes and maintenance retirement on the recorded stack, not a complete accepted-proof public-key admissibility map.',
     details,
   });
 });

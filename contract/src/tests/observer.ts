@@ -103,8 +103,38 @@ export function needlesFor(label: string, coin: PlainCoin): Needles {
 
 export function scan(haystackHexOrJson: string, needles: Needles): Record<string, boolean> {
   const h = haystackHexOrJson.toLowerCase();
+  const decodedBlobs: Buffer[] = [];
+  const first = haystackHexOrJson.trimStart()[0];
+  if (first === '{' || first === '[' || first === '"') {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(haystackHexOrJson);
+    } catch {
+      // Keep the existing text scan for non-JSON observer input.
+    }
+    if (parsed !== undefined) {
+      const pending: unknown[] = [parsed];
+      while (pending.length > 0) {
+        const value = pending.pop();
+        if (typeof value === 'string') {
+          // Decode only complete, canonical base64 values. Searching arbitrary
+          // substrings would mistake prose or adjacent JSON values for blobs.
+          if (value.length >= 22
+            && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}(?:==)?|[A-Za-z0-9+/]{3}=?)?$/.test(value)) {
+            const bytes = Buffer.from(value, 'base64');
+            if (bytes.toString('base64').replace(/=+$/, '') === value.replace(/=+$/, '')) {
+              decodedBlobs.push(bytes);
+            }
+          }
+        } else if (value !== null && typeof value === 'object') {
+          for (const child of Object.values(value)) pending.push(child);
+        }
+      }
+    }
+  }
   const present = (hex: string) => h.includes(hex.toLowerCase())
-    || h.includes(Buffer.from(hex, 'hex').toString('base64').toLowerCase());
+    || h.includes(Buffer.from(hex, 'hex').toString('base64').toLowerCase())
+    || decodedBlobs.some(bytes => bytes.includes(Buffer.from(hex, 'hex')));
   return {
     nonce: present(needles.nonceHex),
     color: present(needles.colorHex),

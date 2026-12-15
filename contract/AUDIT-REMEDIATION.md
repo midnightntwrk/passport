@@ -19,8 +19,7 @@ key-rotation operation that preserves a logical device slot. This is an ID for
 a credential, not an attested physical device. Revoking one ID does not
 revoke another signing key that the same device or a compromised operator
 enrolled separately. A logical slot that survives signing-key replacement,
-including its enrolment and revocation protocol, is an open design choice for
-Daybreak review.
+including its enrolment and revocation protocol, remains an open design choice.
 
 `device_index` maps each device ID to its current rolling entry and use
 counter. Each of the nine typed enrolment circuits takes the target public key, and
@@ -124,14 +123,15 @@ The localnet leak audit queries raw transactions, contract actions,
 transaction identifiers and serialized account state for exact nonce,
 colour and value encodings. Its public-map control must expose each field
 somewhere in that aggregate. Offline fixtures calibrate every queried
-transaction surface for hex and base64 representations. This still leaves
+transaction surface for hex and base64 representations, including coin fields
+at nonaligned byte offsets in complete base64 values. This still leaves
 other encodings, proof requests, guardian messages and logs unmeasured.
 
 ## Validation and promotion
 
 | Audit finding | Draft disposition |
 |---|---|
-| SA-1 | Schema-7 device index enforces one live entry per key and removes it by stable credential ID. Separately enrolled keys of one physical device remain separate IDs. A key-rotation-stable logical slot is open for Daybreak review. Proof and node validation remain open. |
+| SA-1 | Schema-7 device index enforces one live entry per key and removes it by stable credential ID. Separately enrolled keys of one physical device remain separate IDs. A key-rotation-stable logical slot remains an open design choice. Proof and node validation remain open. |
 | SA-2 | Compromise removal atomically invalidates both grant maps. Off-chain sessions and viewing material require the owner and relying party response described above. |
 | SA-3 | Guardian quorum trust and veto-window timing remain recovery design limits. |
 | SA-4 | Retirement is checked against observed chain state. A deliberately live maintenance authority remains a custody authority. |
@@ -167,3 +167,21 @@ October node run and December key inventory cover earlier sources and do
 not establish admission of this draft. Independent cryptographic review of
 the identity derivation, recovery challenges, WebAuthn profile and grant
 commitments remains a separate acceptance step.
+
+## Daybreak diff review, 15 December 2026
+
+A Daybreak Blue scan of the 49 changed text files in
+`6ac9ba766807bed17d1d1205b7f3152d6dfac8df..0afb803b2993d98bf164564c6f6a4ec2048a0ef3`
+completed with zero reportable security findings. It used Codex Security CLI
+0.13.0. The scan did not compile Compact, construct proofs or admit calls on a
+node. Its report and threat-model artifacts are retained privately.
+
+The review also identified three suppressed follow-ups. The observer scanner
+now checks decoded whole base64 values at any byte offset, with focused
+positive and negative fixtures. Authentication capability checks use the
+account's schema-specific operation roster, so supported schema-6 accounts
+retain their legacy enrolment operations. The coinless weak-key regression
+checks the intended validation errors and the state after three accepted
+enrolments. These are test assurance and compatibility corrections, not
+Daybreak-confirmed custody
+vulnerabilities. Their validation is recorded in the pull request.

@@ -41,7 +41,42 @@ for (const [field, hex] of Object.entries(fields)) {
       t.mock.restoreAll();
     }
   });
+
+  test(`${field} is detected inside base64 blobs at byte offsets 1 and 2`, async t => {
+    for (const offset of [1, 2]) {
+      const encoded = Buffer.concat([
+        Buffer.alloc(offset, 0xa5), Buffer.from(hex, 'hex'), Buffer.from([0x5a, 0x6b]),
+      ]).toString('base64');
+      assert.equal(encoded.includes(Buffer.from(hex, 'hex').toString('base64')), false,
+        'fixture must require decoded-byte scanning');
+      mockIndexer(t, (query, id) => indexerResponse(query, id, encoded));
+      const { surfaces } = await fetchTxArtefacts(idA);
+      for (const [surface, content] of Object.entries(surfaces)) {
+        assert.equal(scan(content, needles)[field as keyof typeof fields], true,
+          `${field} absent from ${surface} at offset ${offset}`);
+      }
+      t.mock.restoreAll();
+    }
+  });
 }
+
+test('base64 scanning ignores near matches and encoded blobs embedded in prose', () => {
+  for (const [field, hex] of Object.entries(fields)) {
+    const changed = Buffer.from(hex, 'hex');
+    changed[0] ^= 0xff;
+    for (const offset of [1, 2]) {
+      const nearMatch = Buffer.concat([Buffer.alloc(offset, 0xa5), changed, Buffer.from([0x5a, 0x6b])])
+        .toString('base64');
+      assert.equal(scan(JSON.stringify({ raw: nearMatch }), needles)[field as keyof typeof fields], false,
+        `${field} falsely matched changed bytes at offset ${offset}`);
+
+      const encoded = Buffer.concat([Buffer.alloc(offset, 0xa5), Buffer.from(hex, 'hex'), Buffer.from([0x5a, 0x6b])])
+        .toString('base64');
+      assert.equal(scan(JSON.stringify({ note: `embedded:${encoded}:text` }), needles)[field as keyof typeof fields], false,
+        `${field} falsely decoded a prose fragment at offset ${offset}`);
+    }
+  }
+});
 
 test('indexer errors, missing data, and mismatched transactions fail closed', async t => {
   mockIndexer(t, () => ({ errors: [{ message: 'offline' }] }));

@@ -246,7 +246,7 @@ export async function authenticationCapabilities(state: RuntimeState | null,
     throw new Error('account_not_capable: grant authentication requires a retired maintenance authority');
   }
   const installed = new Set(deployed.operations());
-  const allowed = new Set(allCircuits());
+  const allowed = new Set(allCircuits(snapshot.spec_version));
   // An unexpected operation could write either grant map. Each installed key
   // must match the locally trusted account bundle, including legacy issuers.
   for (const id of installed) {
