@@ -1,0 +1,41 @@
+version: 2
+
+# Experiments are updated manually. Keep Dependabot alerts visible.
+# The zero limit disables scheduled PRs. Security PRs need an explicit
+# all-versions ignore range as well.
+updates:
+  - package-ecosystem: npm
+    directories: ["/experiments", "/experiments/**/*"]
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
+        versions: [">= 0"]
+
+  - package-ecosystem: cargo
+    directories: ["/experiments", "/experiments/**/*"]
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
+        versions: [">= 0"]
+
+  - package-ecosystem: docker
+    directories: ["/experiments", "/experiments/**/*"]
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
+        versions: [">= 0"]
+
+  - package-ecosystem: docker-compose
+    directories: ["/experiments", "/experiments/**/*"]
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"
+        versions: [">= 0"]
