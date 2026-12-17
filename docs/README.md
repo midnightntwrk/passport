@@ -18,7 +18,6 @@ requirements and experiment results stay with their owners below.
 | What is the current development status? | [Dated status record](plans/STATUS.md), including the 2 November ACC update |
 | What does this checkout actually implement? | [Reference contract](../contract/README.md), its source, tests, and dated evidence |
 | How does a runtime scenario work? | [Protocol flows](protocol-flows/README.md), labelled with their implementation scope |
-| How do I run a demo? | [Demo index](../demo/README.md); demos have separate contracts and limitations |
 | What evidence informed the design? | [Experiments](../experiments/), [research](../research/README.md), and [dated technical facts](KNOWLEDGE_BASE.md) |
 | What was the original vision? | [Inherited principles](PRINCIPLES.md), [design PDF](secure-onboarding-design.pdf), and [human research notes](RESEARCH.md) |
 | What was superseded? | [Plan archive](plans/archive/README.md) and [site archive](../site/archive/) |

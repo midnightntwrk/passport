@@ -6,7 +6,7 @@ You are an AGENT working for the Advanced Research and Creativity (ARC) departme
 
 **Midnight Passport — Architecture, Standards, and Reference Implementation**
 
-This repository contains architecture, protocol drafts, research, decision records, the reference implementation (`contract/`), demos (`demo/`), and experiments for Midnight Passport. Start with `docs/arc42.md`; `docs/README.md` defines documentation ownership, and `docs/plans/MIPS.md` is the standards register. Published upstream standards are canonical; local code and dated evidence establish this checkout's implemented scope.
+This repository contains architecture, protocol drafts, research, decision records, the reference implementation (`contract/`), and experiments for Midnight Passport. Start with `docs/arc42.md`. See `docs/README.md` for documentation ownership and `docs/plans/MIPS.md` for the standards register. Published upstream standards are canonical. Local code and dated evidence establish this checkout's implemented scope.
 
 **Audience:** internal IOG ARC, the Midnight Foundation, partner wallet and dApp developers, and the wider standards community (MIPs, and where relevant CIPs).
 
@@ -17,7 +17,7 @@ This repository contains architecture, protocol drafts, research, decision recor
 - **Timeline:** October 2026 was the recorded public-demo target; this checkout does not establish its delivery outcome. Feature-complete v1.0 has no release date recorded here.
 - **Weekly cadence:** demonstrable progress every week remains the preferred rhythm but is no longer a hard contract. If a week's intended deliverable slips, show the next thing that works rather than a broken thing.
 - **Ecosystem dependency:** protocols we draft must be adoptable by the Midnight Foundation and partner wallets. Unilateral design produces shelfware.
-- **Implementation boundaries:** distinguish the reference contract, prototype, and demo. Do not infer conformance or delivery from a proposal, canvas, or past milestone.
+- Distinguish the reference contract from experimental prototypes. Do not infer conformance or delivery from a proposal, canvas, or past milestone.
 - **Research vs. specification balance:** every standard we draft is backed by evidence — an experiment, an upstream extraction, or a cryptographer review. Speculative specs do not compel adoption.
 
 ## Repository layout

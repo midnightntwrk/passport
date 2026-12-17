@@ -71,7 +71,7 @@ Individual contacts and production operational responsibilities are not assigned
 | Category | Constraint | Consequence |
 |---|---|---|
 | Technical | Midnight settlement and Compact circuits | Authority must be checked by circuit/ledger rules, not just client consent UI. |
-| Technical | Package-specific compiler/runtime/ledger pins | Use the [reference toolchain](../contract/TOOLCHAIN-0.35.md) and lockfile; demo/experiment results are not interchangeable. |
+| Technical | Package-specific compiler/runtime/ledger pins | Use the [reference toolchain](../contract/TOOLCHAIN-0.35.md) and lockfile for reference results. Experiments have their own pins. |
 | Technical | Verifier-key installation budget | Reference deployment uses bounded waves, with maintenance authority explicitly retired or retained according to policy. |
 | Technical | `wa-json134` is a bounded WebAuthn profile | Other origin lengths/JSON shapes are not accepted by the production account profile merely because a separate experiment explores them. |
 | Organisational | Public standards and partner interoperability | Canonical MIPs own normative text; deviations and acceptance gates remain explicit. |
@@ -87,8 +87,8 @@ the boundaries described in the [documentation map](README.md).
 custody contract, with planned identity/integration surfaces. Authenticators,
 Midnight infrastructure, independently operated dApps, and hosted proving/fee
 services are external. Local proving is an alternative client deployment.
-The implemented reference subsystem is `contract/`; demo and prototype UX are
-separate packages, not evidence of an integrated release.
+The reference implementation lives in `contract/`. The account-custody
+prototype has a separate user interface and deployment.
 
 ### 3.1 Business Context
 
@@ -107,8 +107,7 @@ flowchart LR
 
 Arrows describe exchanges, not ownership or deployment. Guardian and hosted
 proving exchanges have privacy/trust requirements beyond chain-state privacy.
-The name direction is `alice.passport.night`; the foundations demo's
-`<handle>.night` registry is a different implementation.
+The proposed naming format is `alice.passport.night`.
 
 ### 3.2 Technical Context
 
@@ -225,7 +224,6 @@ record after its waiting period. Logical blocks are not separately deployed serv
 | Direct passkey authorisation (C5, C9) | `p256` / `wa-json134`; [WEBAUTHN.md](../contract/WEBAUTHN.md) and [measurements](../contract/P256-MEASUREMENTS.md) delimit browser and proof evidence. |
 | Proving / viewing state (C6, C16, C17) | Reference client plus bounded [browser-proving](../experiments/account-custody-prototype/BROWSER-PROVING-SCOPE.md) and [viewing-key-sharing](plans/viewing-key-sharing.md) work; not a completed production private-state service. |
 | Naming, DID, credentials, cross-chain | Component plans and integration dependencies; no complete product claim. |
-| Foundations demo | [Separate package](../demo/mn-passport-foundations/README.md), contracts and recovery placeholders; not reference conformance. |
 
 ## 6. Runtime View
 
@@ -428,7 +426,7 @@ and published ports. These development channels are not a production security de
 
 ### 7.3 Other Environments and Open Deployment Decisions
 
-The demo and browser-proving experiments have their own execution scope.
+The browser-proving experiments have their own execution scope.
 Production sizing, availability objectives, backup/restore operations, operator
 responsibilities, and maintenance policy require explicit decisions. A recorded
 24-GiB Docker allocation for P-256 is not a measured minimum or a general SLO.
