@@ -36,11 +36,128 @@ function remove(sim: AccountSim, id: bigint, owner = sim.device) {
     (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(id)), [id], owner);
 }
 
+function propose(sim: AccountSim, device: EnrolledDevice<JubjubDevice>, inner: Uint8Array) {
+  return sim.authorised('propose_rotation', (ctx, d) => jubjubChallenges.proposeRotation(ctx, d.pk, inner), [inner], device);
+}
+
+function confirmation(sim: AccountSim, replacement: EnrolledDevice<JubjubDevice>) {
+  const pending = sim.ledger().pending_rotations.lookup(replacement.deviceId);
+  return replacement.sign(jubjubChallenges.confirmRotation(sim.callContext(replacement), replacement.pk, pending), 0n);
+}
+
+async function confirm(sim: AccountSim, replacement: EnrolledDevice<JubjubDevice>) {
+  await sim.submitApproval('confirm_rotation', [], replacement, confirmation(sim, replacement));
+  return replacement;
+}
+
 async function rotate(sim: AccountSim, device: EnrolledDevice<JubjubDevice>, replacement = JubjubDevice.generate()) {
   const inner = deviceAtId(replacement, 0n).entryAt(sim.address, sim.ledger().device_epoch, 0n);
-  await sim.authorised('rotate_device', (ctx, d) => jubjubChallenges.rotateDevice(ctx, d.pk, inner), [inner], device);
-  return deviceAtId(replacement, device.deviceId);
+  await propose(sim, device, inner);
+  return confirm(sim, deviceAtId(replacement, device.deviceId));
 }
+
+async function refusesRotation(sim: AccountSim, call: () => Promise<unknown>, reason: RegExp) {
+  const before = sim.state.state.encode();
+  await assert.rejects(call, reason);
+  assert.deepEqual(sim.state.state.encode(), before);
+}
+
+test('a sole owner can use, overwrite and cancel a proposal that cannot be confirmed', async () => {
+  const sim = await create(), owner = sim.device;
+  const replacement = deviceAtId(JubjubDevice.generate(), 0n);
+  const inner = replacement.entryAt(sim.address, 0n, 0n);
+  await propose(sim, owner, replacement.entryAt(sim.address, 1n, 0n));
+  await refusesRotation(sim, () => confirm(sim, replacement), /rotation credential mismatch/);
+  await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, color), [color]);
+  assert.deepEqual(sim.ledger().devices.lookup(0n), owner.entryAt(sim.address, 0n, 2n));
+  await propose(sim, owner, inner);
+  const stale = confirmation(sim, replacement);
+  const submit = () => sim.call('confirm_rotation_with_jubjub', ...authArgs(stale));
+  await refusesRotation(sim, () => sim.call('confirm_rotation_with_jubjub',
+    ...authArgs({ ...stale, use_counter: 1n })), /start at counter zero/);
+  await refusesRotation(sim, () => sim.authorised('rotate_enc_key',
+    (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, color), [color], replacement), /unknown device entry/);
+  await propose(sim, owner, bytes(0));
+  assert.equal(sim.ledger().pending_rotations.isEmpty(), true);
+  await refusesRotation(sim, submit, /no pending rotation/);
+  await refusesRotation(sim, () => propose(sim, owner, bytes(0)), /no pending rotation/);
+  await propose(sim, owner, inner);
+  await refusesRotation(sim, submit, /invalid signature|range error/);
+  await confirm(sim, replacement);
+  assert.equal(sim.ledger().pending_rotations.isEmpty(), true);
+  assert.equal(sim.ledger().device_count, 1n);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 6n);
+  assert.deepEqual(sim.ledger().devices.lookup(0n), replacement.entryAt(sim.address, 0n, 1n));
+  await refusesRotation(sim, submit, /no pending rotation/);
+  await refusesRotation(sim, () => propose(sim, owner, inner), /unknown device entry/);
+});
+
+test('confirmation signs its own operation, account, epoch, candidate, nonce and ID', async () => {
+  const sim = await create(), target = await sim.enrolDevice();
+  const replacement = deviceAtId(JubjubDevice.generate(), target.deviceId);
+  const inner = deviceAtId(replacement, 0n).entryAt(sim.address, 0n, 0n);
+  await propose(sim, target, inner);
+  const ctx = sim.callContext(target), pending = sim.ledger().pending_rotations.lookup(target.deviceId);
+  const altered = [
+    jubjubChallenges.proposeRotation(ctx, replacement.pk, pending),
+    jubjubChallenges.confirmRotation({ ...ctx, contractAddress: bytes(42) }, replacement.pk, pending),
+    jubjubChallenges.confirmRotation({ ...ctx, authNonce: ctx.authNonce - 1n }, replacement.pk, pending),
+    jubjubChallenges.confirmRotation({ ...ctx, snapshot: { ...ctx.snapshot!, device_epoch: 1n } }, replacement.pk, pending),
+    jubjubChallenges.confirmRotation(ctx, replacement.pk, bytes(7)),
+  ];
+  for (const challenge of altered) {
+    const signed = replacement.sign(challenge, 0n);
+    await refusesRotation(sim, () => sim.call('confirm_rotation_with_jubjub', ...authArgs(signed)), /invalid signature|range error/);
+  }
+  const wrongId = deviceAtId(replacement, 0n).sign(jubjubChallenges.confirmRotation(ctx, replacement.pk, pending), 0n);
+  await refusesRotation(sim, () => sim.call('confirm_rotation_with_jubjub',
+    ...authArgs({ ...wrongId, device_id: target.deviceId })), /invalid signature|range error/);
+  await confirm(sim, replacement);
+});
+
+test('removal clears only the targeted proposal and recovery clears all remaining proposals', async () => {
+  const sim = await create(), owner = sim.device, other = await sim.enrolDevice();
+  const replacement = deviceAtId(JubjubDevice.generate(), 0n);
+  const inner = replacement.entryAt(sim.address, 0n, 0n);
+  await propose(sim, owner, inner);
+  const removeOther = owner.sign(jubjubChallenges.removeDevice(sim.callContext(owner), owner.pk,
+    c.device_removal_intent(other.deviceId)), 2n);
+  await propose(sim, other, inner);
+  const otherAuth = confirmation(sim, deviceAtId(replacement, other.deviceId));
+  await sim.submitApproval('remove_device', [other.deviceId], owner, removeOther);
+  assert.equal(sim.ledger().pending_rotations.member(other.deviceId), false);
+  assert.deepEqual(sim.ledger().pending_rotations.lookup(0n), inner);
+  await refusesRotation(sim, () => sim.call('confirm_rotation_with_jubjub', ...authArgs(otherAuth)), /unknown device entry/);
+  await sim.recoverSubmit(recovery, owner, JubjubDevice.generate().pk, BigInt(sim.now));
+  const third = await sim.enrolDevice();
+  await propose(sim, third, inner);
+  const old = confirmation(sim, replacement);
+  assert.equal(sim.ledger().pending_rotations.size(), 2n);
+  sim.advanceTime(2);
+  await sim.call('recover_finalise');
+  assert.equal(sim.ledger().pending_rotations.isEmpty(), true);
+  await refusesRotation(sim, () => sim.call('confirm_rotation_with_jubjub', ...authArgs(old)), /no pending rotation/);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
+});
+
+test('confirmation rejects weak replacement keys on all three arms without changing state', async () => {
+  const sim = await create(), candidate = deviceAtId(JubjubDevice.generate(), 0n);
+  const pending = candidate.entryAt(sim.address, 0n, 0n);
+  await propose(sim, sim.device, pending);
+  const auth = confirmation(sim, candidate);
+  await refusesRotation(sim, () => sim.call('confirm_rotation_with_jubjub',
+    ...authArgs({ ...auth, pk: c.compute_public_point_with_jubjub(0n) })), /small order/);
+  for (const key of [K256Device.generate(), softwarePasskey().device]) {
+    const signer = deviceAtId(key, 0n);
+    const signed = await signer.sign(pending, 0n);
+    for (const identity of [true, false]) {
+      const pk = { x: 0n, y: 0n, identity };
+      await refusesRotation(sim, () => sim.call(`confirm_rotation_with_${key.arm}`,
+        ...authArgs({ ...signed, pk })), /infinity|identity|decode|coordinate|invalid point/i);
+    }
+  }
+  await confirm(sim, candidate);
+});
 
 function revoke(sim: AccountSim, id: Uint8Array) {
   return sim.authorised('revoke_grant', (ctx, d) => jubjubChallenges.revokeGrant(ctx, d.pk, id), [id]);
@@ -135,7 +252,7 @@ test('rotation preserves grants and removing the issuer invalidates only its own
   const pending = sim.device.sign(jubjubChallenges.removeDevice(ctx, sim.device.pk, c.device_removal_intent(1n)), 3n);
   const replacement = JubjubDevice.generate();
   const rotated = await rotate(sim, issuer, replacement);
-  assert.deepEqual(sim.ledger().devices.lookup(1n), rotated.entryAt(sim.address, 0n, 0n));
+  assert.deepEqual(sim.ledger().devices.lookup(1n), rotated.entryAt(sim.address, 0n, 1n));
   assert.equal(sim.ledger().next_device_id, 2n);
   await assert.rejects(remove(sim, 0n, issuer), /unknown device entry/);
   await spend.spend();
@@ -181,7 +298,7 @@ test('a signed removal survives repeated target rotations and cannot be replayed
   const ctx = sim.callContext();
   const signed = owner.sign(jubjubChallenges.removeDevice(ctx, owner.pk, c.device_removal_intent(id)), 1n);
   const rotated = await rotate(sim, await rotate(sim, target));
-  assert.equal(sim.ledger().device_nonces.lookup(id), 2n);
+  assert.equal(sim.ledger().device_nonces.lookup(id), 4n);
   assert.equal(sim.ledger().device_nonces.lookup(0n), ctx.authNonce);
   const submit = () => sim.call('remove_device_with_jubjub', id, ...authArgs(signed));
   await submit();
@@ -262,10 +379,12 @@ test('a pending addition cannot silently acquire a different ID', async () => {
 test('rotating away and back to a credential never restores an old approval', async () => {
   const sim = await create();
   const signer = await sim.enrolDevice();
-  const signed = signer.sign(jubjubChallenges.removeDevice(sim.callContext(signer), signer.pk, c.device_removal_intent(0n)), 0n);
+  // Match the use counter after confirmation so the nonce alone rejects replay.
+  await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, color), [color], signer);
+  const signed = signer.sign(jubjubChallenges.removeDevice(sim.callContext(signer), signer.pk, c.device_removal_intent(0n)), 1n);
   await rotate(sim, await rotate(sim, signer), deviceAtId(signer, 0n));
-  assert.deepEqual(sim.ledger().devices.lookup(1n), signer.entryAt(sim.address, 0n, 0n));
-  assert.equal(sim.ledger().device_nonces.lookup(1n), 2n);
+  assert.deepEqual(sim.ledger().devices.lookup(1n), signer.entryAt(sim.address, 0n, 1n));
+  assert.equal(sim.ledger().device_nonces.lookup(1n), 5n);
   await assert.rejects(sim.call('remove_device_with_jubjub', 0n, ...authArgs(signed)), /invalid signature|range error/);
   assert.equal(sim.ledger().device_count, 2n);
 });
@@ -406,10 +525,11 @@ for (const key of [K256Device.generate(), K256Device.generateConnector(), softwa
     const inner = deviceAtId(replacement, 0n).entryAt(sim.address, 0n, 0n);
     const ctx = sim.callContext(device);
     const signed = device.arm === 'k256'
-      ? device.sign(k256Challenges.rotateDevice(ctx, device.pk, inner), 0n)
-      : await device.sign(p256Challenges.rotateDevice(ctx, device.pk, inner), 0n);
-    await sim.call(`rotate_device_with_${device.arm}`, inner, ...authArgs(signed));
-    await remove(sim, 0n, deviceAtId(replacement, 1n));
+      ? device.sign(k256Challenges.proposeRotation(ctx, device.pk, inner), 0n)
+      : await device.sign(p256Challenges.proposeRotation(ctx, device.pk, inner), 0n);
+    await sim.call(`propose_rotation_with_${device.arm}`, inner, ...authArgs(signed));
+    const rotated = await confirm(sim, deviceAtId(replacement, 1n));
+    await remove(sim, 0n, rotated);
     assert.equal(sim.ledger().devices.member(0n), false);
     assert.equal(sim.ledger().device_count, 1n);
   });

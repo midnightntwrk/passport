@@ -77,7 +77,7 @@ maintenance signing key and private viewing state stay in the protected
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
 Resume verifies the saved deployment intent and derives the bootstrap mode
-from its initial state. It accepts only schema 8 and its 70-circuit roster.
+from its initial state. It accepts only schema 8 and its 73-circuit roster.
 Start a new deployment for any earlier pre-release checkpoint.
 The account seals a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
 

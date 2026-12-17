@@ -7,6 +7,7 @@
     "caller": 0,
     "nonce": "42",
     "target": 1,
+    "target_nonce": "17",
     "grant_id": "2222222222222222222222222222222222222222222222222222222222222222",
     "generation": 3,
     "issued_at": "17",
@@ -54,8 +55,12 @@
         "webauthn_challenge": "qmfAcTfJ3QJXa3xrC9g0PT_yibZYVLfUOUszHIB-ehI"
       }
     },
+    "rotation": {
+      "k1_propose_r1": "b0ae3d518797c3740e54b02df2536d2f28422eed6cbe8622ec4a2283f51cbebe",
+      "k1_cancel_rotation": "3f353c8c015c0485ea3b986b4450065f122bf72d6652dd18d88b5274bbb7cf4c",
+      "r1_confirm_rotation": "82960486ea94a38108a2c3ec6cc69738f8d89281f62a3a8440466f6372e25e1a"
+    },
     "k1_0": {
-      "rotate_to_r1": "40cbc8671ee48cff69695c55041008b04abc771241c3f498736e93fb7ed452b1",
       "revoke_ordinary": "e4c4481400b3f742edbaff2eb240dd376d002ee6fd7f35dcd7d8c3df4a031790",
       "revoke_authentication": "59d1e173f7f57ee7b06b394517a9f351952cbe043dbf726acfc8a8872bc4d426",
       "cancel_pending": "c2b48a3cae77d14e705a77f2ac1754306901ecc022ad39a8764d49cf90b001ad"

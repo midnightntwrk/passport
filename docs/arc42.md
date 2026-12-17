@@ -300,16 +300,23 @@ subtotals. Optional application preserves siblings and local spent markers.
 Neither a full inbox pass nor observed change establishes complete account
 recovery or the outcome of an uncertain journal operation.
 
-### 6.3 Device Addition and Removal
+### 6.3 Device Addition, Rotation and Removal
 
 In [schema 8](../contract/README.md#device-ids), an account assigns each
 enrolment a public ID within its recovery epoch. The wallet returns a signer
-bound to that ID on addition and rotation. A caller must choose the signing
+bound to that ID on addition and confirmation of rotation. A caller must choose the signing
 enrolment explicitly, including ID 0. Matching a key cannot identify one
 enrolment because the same credential may be registered more than once.
 
+Addition keeps the existing owner and requires no signature from the added
+credential. Rotation requires two transactions. The current credential
+proposes an entry for its own ID and remains usable until the replacement
+proves possession by confirming it. The current owner can cancel or replace
+a pending proposal. The two signatures can use different schemes.
+
 A surviving owner can remove another enrolment by ID after the target has
-rotated. Removal also disables ordinary and authentication grants issued by
+rotated or while a proposal is pending. Removal clears the target's proposal.
+Recovery finalisation clears all proposals. Removal disables ordinary and authentication grants issued by
 the removed ID. Their records can remain in storage. Readers verify issuer
 membership. Other enrolments and grants from other issuers remain usable,
 even when they share a credential with the removed enrolment. A compromised
@@ -487,8 +494,9 @@ MIP-0030 preserves the `k1:v2`/`r1:v2` boot/device versus `v1` challenge distinc
 
 ### 8.4 Freshness and Retirement
 
-Each enrolment has its own signing nonce. Rotation advances the nonce and
-restarts the private credential counter. The account round orders state
+Each enrolment has its own signing nonce. Proposal, cancellation and confirmation
+each advance it once. Confirmation consumes the replacement's private
+credential counter zero and installs counter one. The account round orders state
 changes and identifies each issuance. It is absent from the signed removal.
 A pending revocation binds one issuance, so it survives grant use but cannot
 revoke a replacement. Recovery advances the epoch and retires old entries

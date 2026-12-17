@@ -9,6 +9,7 @@ export {
   K256Device,
   P256Device,
   deviceAtId,
+  deviceEnrolmentEntry,
   JubjubGrantee,
   K256Grantee,
   jubjubChallenges,

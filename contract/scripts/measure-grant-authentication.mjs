@@ -39,10 +39,17 @@ async function verifyManifest(tree, prefix = '') {
 await verifyManifest(manifest);
 const { expectedVk } = await import(pathToFileURL(resolve(managed, 'contract/index.js')).href);
 const arms = ['jubjub', 'k256', 'p256'];
-const rotations = arms.map(arm => 'rotate_device_with_' + arm);
-const schema = rotations.some(id => Object.hasOwn(expectedVk, id)) ? 7 : 6;
-const out = resolve(root, process.env.EVIDENCE_DIR ?? (schema === 7 ? 'evidence/grant-authentication-schema7' : 'evidence/grant-authentication'));
-for (const name of schema === 7 ? ['signed-bootstrap', 'grant-authentication'] : ['signed-bootstrap']) {
+const rotationV7 = arms.map(arm => 'rotate_device_with_' + arm);
+const rotationV8 = arms.flatMap(arm => ['propose_rotation_with_' + arm, 'confirm_rotation_with_' + arm]);
+const hasAny = names => names.some(id => Object.hasOwn(expectedVk, id));
+const schema = hasAny(rotationV8) ? 8 : hasAny(rotationV7) ? 7 : 6;
+const rotations = schema === 8 ? rotationV8 : schema === 7 ? rotationV7 : [];
+const directory = schema === 6 ? 'grant-authentication' : `grant-authentication-schema${schema}`;
+const out = resolve(root, process.env.EVIDENCE_DIR ?? `evidence/${directory}`);
+const archives = ['signed-bootstrap'];
+if (schema >= 7) archives.push('grant-authentication');
+if (schema >= 8) archives.push('grant-authentication-schema7');
+for (const name of archives) {
   const archive = resolve(root, 'evidence', name);
   if (out === archive || (existsSync(out) && existsSync(archive) && realpathSync(out) === realpathSync(archive))) {
     throw new Error(`The ${name} inventories are historical. Choose a different EVIDENCE_DIR.`);
@@ -66,9 +73,10 @@ for (const name of readdirSync(resolve(managed, 'zkir')).filter(f => f.endsWith(
   console.log(`${name}: k=${match[1]}, rows=${match[2]}`);
 }
 const names = new Set(circuits.map(c => c.name));
-if (names.size !== (schema === 7 ? 70 : 67) || names.size !== Object.keys(expectedVk).length ||
+if (names.size !== 67 + rotations.length || names.size !== Object.keys(expectedVk).length ||
+  (schema === 8 && hasAny(rotationV7)) ||
   !['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
-    ...arms.map(arm => 'issue_auth_grant_with_' + arm), ...(schema === 7 ? rotations : [])].every(name => names.has(name)))
+    ...arms.map(arm => 'issue_auth_grant_with_' + arm), ...rotations].every(name => names.has(name)))
   throw new Error(`Unexpected schema-${schema} operation roster`);
 const sources = {};
 for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'])

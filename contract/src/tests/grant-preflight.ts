@@ -361,7 +361,7 @@ test('connect checks the live account before touching private state, even withou
   class IncompleteBundle<PS, W extends Witnesses<PS>> extends Contract<PS, W> {
     constructor(witnesses: W) {
       super(witnesses);
-      Reflect.deleteProperty(this.provableCircuits, 'rotate_device_with_p256');
+      Reflect.deleteProperty(this.provableCircuits, 'confirm_rotation_with_p256');
     }
   }
   await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 8 account bundle required/);

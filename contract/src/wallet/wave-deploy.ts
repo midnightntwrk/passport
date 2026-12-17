@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (70 circuits in schema 8):
+// deploys in budgeted waves (73 circuits in schema 8):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -69,7 +69,8 @@ const GATED_BASES = [
   'rotate_enc_key',
   'add_device',
   'remove_device',
-  'rotate_device',
+  'propose_rotation',
+  'confirm_rotation',
 ] as const;
 
 /** The asset-releasing circuits that have a grantee twin (MIP 6.1). */
@@ -136,8 +137,7 @@ export const allCircuits = (): string[] => [
   ...AUTHENTICATION_CIRCUITS,
 ];
 
-// The roster alone does not distinguish schemas 7 and 8. Check the live
-// ledger (or constructor state) separately with readAccountLedger.
+// Also check the deployed layout (or constructor state) with readAccountLedger.
 export function accountExecutable(
   bundle: CompiledContract.CompiledContract<CompactContract.Any, any>,
 ): ReturnType<typeof ContractExecutable.make<CompactContract.Any, any>> {

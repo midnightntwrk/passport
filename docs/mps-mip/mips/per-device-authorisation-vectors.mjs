@@ -76,10 +76,21 @@ function submit(s) {
     le(s.epoch + 1, 4), le(s.recovery_revision, 8), le(s.view_revision, 8), le(s.now_upper, 8));
 }
 
+// In the worked example the target B proposes with k1. At B's next nonce
+// either its old key cancels or the replacement passkey confirms.
+const proposing = { ...x, caller: x.target, nonce: BigInt(x.target_nonce) };
+const pending = { ...proposing, nonce: proposing.nonce + 1n };
+const propose = (state, candidate) =>
+  hash(domain('device:k1'), header(state), profiles.k1_0, le(8, 1), candidate);
+const confirm = state => hash(domain('device:r1'), header(state), profiles.r1, le(17, 1));
 const expected = {
   remove: Object.fromEntries(Object.keys(profiles).map(profile => [profile, remove(profile)])),
+  rotation: {
+    k1_propose_r1: hex(propose(proposing, profiles.r1)),
+    k1_cancel_rotation: hex(propose(pending, Buffer.alloc(32))),
+    r1_confirm_rotation: hex(confirm(pending)),
+  },
   k1_0: {
-    rotate_to_r1: hex(owner(8, profiles.r1)),
     revoke_ordinary: revoke(x, 0),
     revoke_authentication: revoke(x, 1),
     cancel_pending: cancel(x.recovery_revision),
@@ -88,8 +99,11 @@ const expected = {
 };
 
 // Two independent snapshots for the approval in the worked example.
-const before = { ...x, round: 80, target_nonce: 17, grant_nonce: 8 };
-const after = { ...x, round: 82, target_nonce: 18, grant_nonce: 9 };
+const before = { ...x, round: 80, target_nonce: proposing.nonce, grant_nonce: 8 };
+const after = { ...x, round: 83, target_nonce: pending.nonce + 1n, grant_nonce: 9 };
+for (const field of ['caller', 'nonce', 'epoch']) {
+  assert.notDeepEqual(confirm(pending), confirm({ ...pending, [field]: BigInt(pending[field]) + 1n }));
+}
 for (const profile of Object.keys(profiles)) {
   const { h } = remove(profile, before);
   assert.equal(remove(profile, after).h, h);
@@ -122,7 +136,8 @@ function checkCompact(c) {
     return { x, y };
   };
   const head = [N, { bytes: A }];
-  const context = [...head, BigInt(x.epoch), BigInt(x.caller), BigInt(x.nonce)];
+  const at = state => [...head, BigInt(state.epoch), BigInt(state.caller), BigInt(state.nonce)];
+  const context = at(x);
   const keys = {
     jj: c.jj_key(...head, point(x.jubjub)),
     k1_0: c.k1_key(...head, ...pair(x.k1), 0n),
@@ -147,7 +162,9 @@ function checkCompact(c) {
     }
   }
   const sender = [...context, keys.k1_0];
-  compare(c.k1_rotate(...sender, keys.r1), expected.k1_0.rotate_to_r1);
+  compare(c.k1_propose_rotation(...at(proposing), keys.k1_0, keys.r1), expected.rotation.k1_propose_r1);
+  compare(c.k1_propose_rotation(...at(pending), keys.k1_0, Buffer.alloc(32)), expected.rotation.k1_cancel_rotation);
+  compare(c.r1_confirm_rotation(...at(pending), keys.r1), expected.rotation.r1_confirm_rotation);
   compare(c.k1_cancel(...sender, BigInt(x.recovery_revision)), expected.k1_0.cancel_pending);
   for (const kind of [0, 1]) {
     compare(c.k1_revoke(...sender, BigInt(x.generation), raw(x.grant_id), BigInt(kind), BigInt(x.issued_at)),

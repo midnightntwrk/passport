@@ -71,8 +71,10 @@ export const p256Challenges = {
     pureCircuits.challenge_rotate_enc_key_with_p256(approvalDomain(c, 'view'), pk, key, c.authNonce),
   addDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
     pureCircuits.challenge_add_device_with_p256(approvalDomain(c, 'add'), pk, entry, c.authNonce),
-  rotateDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
-    pureCircuits.challenge_rotate_device_with_p256(approvalDomain(c), pk, entry, c.authNonce),
+  proposeRotation: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
+    pureCircuits.challenge_propose_rotation_with_p256(approvalDomain(c), pk, entry, c.authNonce),
+  confirmRotation: (c: CallContext, pk: P256PublicKey, pending: Uint8Array) =>
+    pureCircuits.challenge_confirm_rotation_with_p256(approvalDomain(c), pk, pending, c.authNonce),
   removeDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
     pureCircuits.challenge_remove_device_with_p256(approvalDomain(c), pk, entry, c.authNonce),
   issueGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array, read: boolean) =>

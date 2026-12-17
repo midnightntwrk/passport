@@ -48,7 +48,7 @@ Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 8`**. The deployment roster has **70 on-chain circuits**.
+The constructor sets **`spec_version = 8`**. The deployment roster has **73 on-chain circuits**.
 Schema 8 assigns an independent signing nonce to every enrolment on all
 three owner arms. See [device IDs](#device-ids).
 **The reference wallet supports schema 8 only.** Connection checks the live
@@ -202,20 +202,47 @@ Use the returned signer after each addition or rotation.
 const owner = deviceAtId(initial, 0n)
 const phone = await account.addDevice(owner, phoneKey)
 await account.withdrawUnshielded(phone.device, color, amount, recipient)
-const rotated = await account.rotateDevice(phone.device, replacementKey)
+const proposal = await account.proposeRotation(phone.device, replacementKey)
+// Once the proposal is visible on the replacement client
+const rotated = await account.confirmRotation(deviceAtId(replacementKey, proposal.deviceId))
 await account.withdrawUnshielded(rotated.device, color, amount, recipient)
 await account.removeDeviceById(owner, phone.deviceId)
 ```
 
-`addDevice` and `rotateDevice` return `{ txId, deviceId, device }` and leave
+`addDevice` and `confirmRotation` return `{ txId, deviceId, device }` and leave
 the supplied credential unchanged. The original can already represent another
 enrolment. An unbound credential fails before signing or searching ID 0.
 `addDeviceEntry` accepts a commitment and returns only `{ txId, deviceId }`.
 Save the ID with its account and epoch. On reconnect, use
 `deviceAtId(credential, savedId)` with the current credential.
 
-Rotation requires the current credential, resets its use counter and keeps the
-ID and grants. To check the target credential before removal, pass its bound
+**Addition** takes one approval from an existing owner. Neither `addDevice`
+nor `addDeviceEntry` proves possession of the new key. The existing owner
+stays enrolled. Test the added credential before relying on it for backup
+or removing another owner.
+
+**Rotation** takes two transactions and keeps the ID, grants and signing
+nonce sequence. Each step can use any of the three signature schemes. See the
+[circuit sizes](../experiments/acc-profile/README.md#schema-8-device-rotation-on-17-december-2026).
+
+1. The current credential signs `proposeRotation`. It remains the owner and
+   can still act, overwrite the proposal or call `cancelRotation`. Cancellation
+   signs a proposal of 32 zero bytes and requires a pending rotation.
+2. The replacement signs `confirmRotation` for the same ID. The contract
+   matches the credential and policy to `pending_rotations[id]` at the live
+   epoch and checks the signature and key. Confirmation uses private counter
+   zero, installs the replacement at counter one and clears the proposal.
+   A lost key or a mismatched entry leaves the old owner in control.
+
+For separate clients the replacement sends just the 32-byte inner entry
+to the current owner, who calls `proposeRotationEntry(device, inner)`.
+Compute it with `deviceEnrolmentEntry(replacementKey, addressBytes, epoch)`.
+The contract binds that value to the proposing ID. Both proposal methods
+return `{ txId, deviceId }`. Use that ID for confirmation. The replacement
+client checks the pending entry before prompting the user.
+
+**Removal** clears any pending rotation for the target. Completing recovery
+clears all proposals. To check the target credential before removal, pass its bound
 device to `removeDevice(owner, target)`. To remove a lost device, use
 `removeDeviceById(owner, id)` with a different live signer. Only the target ID
 is needed. The caller cannot remove itself.
@@ -228,8 +255,8 @@ also survives the issuer's rotation and the grantee's use of the grant.
 It cannot revoke a later issuance under the same grant ID.
 
 Each enrolment has a public `device_nonces[id]` starting at zero. Each
-successful owner call advances only the caller's nonce, including rotation.
-Rotation resets only the private credential use counter. A second approval
+successful owner call advances only the caller's nonce. Proposal, cancellation
+and confirmation each advance it once. A second approval
 from the same ID at the same nonce becomes stale when the first executes.
 Recovery starts a new epoch and invalidates all earlier approvals. Grant use
 advances the grant's own nonce. The account still advances `round` to order
@@ -258,7 +285,7 @@ for the operation-specific bindings and how the deployed format would differ
 from the proposed MIP signing bytes.
 
 The wallet supplies the inner entry derived for the account, current epoch and
-counter zero on enrolment and rotation. The contract binds the assigned ID to
+counter zero on enrolment and rotation proposals. The contract binds the assigned ID to
 the stored commitment and the caller ID to device approvals. Every owner
 challenge commits to the network, account and epoch, including ID 0. For
 nonzero IDs, `bind_device_entry` and `bind_device_challenge` also wrap the

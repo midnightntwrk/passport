@@ -82,7 +82,7 @@ import {
   k256Challenges,
   p256Challenges,
   authArgs,
-  deviceAtId, checkedDeviceId, type EnrolledDevice,
+  deviceAtId, deviceEnrolmentEntry, checkedDeviceId, type EnrolledDevice,
   jubjubGrantChallenges,
   k256GrantChallenges,
   p256GrantChallenges,
@@ -897,6 +897,13 @@ export class CustodyAccount {
     return this.findUseCounter(device, options);
   }
 
+  private syncCounterEpoch(epoch: bigint): void {
+    if (this.counterEpoch !== epoch) {
+      this.counters.clear();
+      this.counterEpoch = epoch;
+    }
+  }
+
   private async findUseCounter(device: EnrolledDevice, options: DeviceCounterSearchOptions, snapshot?: Ledger): Promise<DeviceCounterSearchResult> {
     const id = checkedDeviceId(device.deviceId);
     const maxProbes = options.maxProbes ?? COUNTER_PAGE_LIMIT;
@@ -911,10 +918,7 @@ export class CustodyAccount {
     const account = bytesToHex(this.addressBytes);
     const credential = credentialKey(device);
     const deviceId = id.toString();
-    if (this.counterEpoch !== epoch) {
-      this.counters.clear();
-      this.counterEpoch = epoch;
-    }
+    this.syncCounterEpoch(epoch);
     const key = counterKey(this.addressBytes, device, epoch);
     let fromCounter = 0n;
     let hint: DeviceCounterHint | undefined;
@@ -1516,7 +1520,7 @@ export class CustodyAccount {
   /** Enrol a credential without mutating it. Use the returned device to sign. */
   async addDevice<D extends AnyDevice>(device: EnrolledDevice, newDevice: D): Promise<EnrolledDeviceResult<D>> {
     const state = await this.ledgerState();
-    const entry = deviceAtId(newDevice, 0n).entryAt(this.addressBytes, state.device_epoch, 0n);
+    const entry = deviceEnrolmentEntry(newDevice, this.addressBytes, state.device_epoch);
     const result = await this.enrolDevice(device, entry, state);
     const enrolled = deviceAtId(newDevice, result.deviceId);
     this.registerDevice(enrolled, state.device_epoch);
@@ -1542,20 +1546,60 @@ export class CustodyAccount {
     return { ...r, deviceId };
   }
 
-  /** Replace this device's credential, retaining the ID and grants. */
-  async rotateDevice<D extends AnyDevice>(device: EnrolledDevice, replacement: D): Promise<EnrolledDeviceResult<D>> {
+  /** Propose or overwrite a replacement. The current owner remains live. */
+  async proposeRotation(device: EnrolledDevice, replacement: AnyDevice): Promise<DeviceEnrolmentResult> {
     const state = await this.ledgerState();
+    const entry = deviceEnrolmentEntry(replacement, this.addressBytes, state.device_epoch);
+    return this.submitRotationProposal(device, entry, state);
+  }
+
+  /** Cross-client handoff sends only the inner entry at the live epoch, counter zero. */
+  async proposeRotationEntry(device: EnrolledDevice, entry: Uint8Array): Promise<DeviceEnrolmentResult> {
+    const copy = new Uint8Array(entry);
+    return this.submitRotationProposal(device, copy, await this.ledgerState());
+  }
+
+  async cancelRotation(device: EnrolledDevice): Promise<TxResult> {
+    return this.submitRotationProposal(device, undefined, await this.ledgerState());
+  }
+
+  private async submitRotationProposal(device: EnrolledDevice, candidate: Uint8Array | undefined,
+    state: Ledger): Promise<DeviceEnrolmentResult> {
     const deviceId = checkedDeviceId(device.deviceId);
     const ctx = deviceCallContext(this.addressBytes, state, deviceId);
+    if (candidate === undefined) {
+      if (!state.pending_rotations.member(deviceId)) throw new Error('no pending rotation');
+    } else if (candidate.length !== 32 || candidate.every(b => b === 0)) {
+      throw new Error('expected a nonzero 32-byte rotation entry');
+    }
+    const entry = candidate ?? new Uint8Array(32);
     const { counter, epoch } = await this.requireUseCounter(device, {}, state);
-    const entry = deviceAtId(replacement, 0n).entryAt(this.addressBytes, epoch, 0n);
     const auth = device.arm === 'jubjub'
-      ? device.sign(jubjubChallenges.rotateDevice(ctx, device.pk, entry), counter)
-      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).rotateDevice(ctx, device.pk, entry), counter);
-    const result = await this.rotateDeviceWithAuth(entry, auth);
-    const enrolled = deviceAtId(replacement, deviceId);
-    this.registerDevice(enrolled, epoch);
-    return { ...result, deviceId, device: enrolled };
+      ? device.sign(jubjubChallenges.proposeRotation(ctx, device.pk, entry), counter)
+      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).proposeRotation(ctx, device.pk, entry), counter);
+    const result = await this.proposeRotationWithAuth(entry, auth);
+    this.advanceCounter(device, counter, epoch);
+    return { ...result, deviceId };
+  }
+
+  /** Confirm from the replacement client. Check the pending entry before prompting. */
+  async confirmRotation<D extends AnyDevice>(replacement: EnrolledDevice<D>): Promise<EnrolledDeviceResult<D>> {
+    const deviceId = checkedDeviceId(replacement.deviceId);
+    const state = await this.ledgerState();
+    this.syncCounterEpoch(state.device_epoch);
+    const ctx = deviceCallContext(this.addressBytes, state, deviceId);
+    if (!state.pending_rotations.member(deviceId)) throw new Error('no pending rotation');
+    const pending = state.pending_rotations.lookup(deviceId);
+    if (!equalBytes(pending, replacement.entryAt(this.addressBytes, state.device_epoch, 0n))) {
+      throw new Error('rotation credential mismatch');
+    }
+    const auth = replacement.arm === 'jubjub'
+      ? replacement.sign(jubjubChallenges.confirmRotation(ctx, replacement.pk, pending), 0n)
+      : await replacement.sign((replacement.arm === 'p256' ? p256Challenges : k256Challenges)
+        .confirmRotation(ctx, replacement.pk, pending), 0n);
+    const result = await this.confirmRotationWithAuth(auth);
+    this.advanceCounter(replacement, 0n, state.device_epoch);
+    return { ...result, deviceId, device: replacement };
   }
 
   /** Remove an enrolment and retire its grants without the target key or counter. */
@@ -1670,9 +1714,16 @@ export class CustodyAccount {
     return { txId: txId(r) };
   }
 
-  async rotateDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    const name = `rotate_device_with_${a.arm}`;
+  /** An all-zero entry is a signed cancellation. */
+  async proposeRotationWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
+    const name = `propose_rotation_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
+    return { txId: txId(r) };
+  }
+
+  async confirmRotationWithAuth(a: Authorisation): Promise<TxResult> {
+    const name = `confirm_rotation_with_${a.arm}`;
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(a)));
     this.forgetDeviceId(a.device_id);
     return { txId: txId(r) };
   }

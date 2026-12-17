@@ -40,8 +40,9 @@ include "account-auth-grant-use";
 //       the authorisation counter (§5.1);
 //     - a public signing nonce per enrolment. Neither another device's
 //       rotation nor permissionless deposits consume it (AUTH-8).
-//     - add_device allocates a new ID. rotate_device updates the caller's
-//       commitment in place. remove_device retires another ID and disables
+//     - add_device allocates a new ID. The current device proposes a
+//       replacement and the new credential confirms it under the same ID.
+//       remove_device retires another ID and disables
 //       its grants. Recovery finalisation starts a new epoch (AUTH-6).
 //     - all seams reject device keys of small order (S12). MIP-0013 §4 does
 //       not require this, and both schemes degenerate at their curve
@@ -138,7 +139,8 @@ include "account-auth-grant-use";
 // derived and the contract cannot tell a usable one from dead weight.
 // For cross-arm enrolment or rotation, the client derives the new inner
 // entry with the current account address and epoch and use counter 0.
-// The contract binds the ID but cannot check an opaque entry's preimage.
+// Addition accepts that opaque entry immediately. A rotation proposal
+// stays separate until the new key opens it and signs a confirmation.
 // Multiple enrolments may share a key. Removal retires only the named ID.
 //
 // DST construction (§5.1 as amended by midnight-improvement-proposals#249):
@@ -346,6 +348,8 @@ export ledger grant_issuers: Map<Bytes<32>, Uint<16>>;
 // Last round that changed the viewing key or recovery state respectively.
 export ledger view_revision: Uint<64>;
 export ledger recovery_revision: Uint<64>;
+// One ID-bound candidate per live enrolment. Only devices can act as owners.
+export ledger pending_rotations: Map<Uint<16>, Bytes<32>>;
 
 // ── Constructor ─────────────────────────────────────────────────────────────
 //
@@ -725,7 +729,7 @@ export pure circuit challenge_add_device_with_jubjub(
   );
 }
 
-export pure circuit challenge_rotate_device_with_jubjub(
+export pure circuit challenge_propose_rotation_with_jubjub(
   self_addr:   ContractAddress,
   sig_r:       JubjubPoint,
   pk:          JubjubPoint,
@@ -734,10 +738,26 @@ export pure circuit challenge_rotate_device_with_jubjub(
   grind_nonce: Uint<64>,
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
-    [pad(64, "midnight:account:auth:v1:rotate_device")]
+    [pad(64, "midnight:account:auth:v1:propose_rotation")]
   );
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
     [dst, self_addr, sig_r, pk, new_entry, nonce_value, grind_nonce]
+  );
+}
+
+export pure circuit challenge_confirm_rotation_with_jubjub(
+  self_addr:   ContractAddress,
+  sig_r:       JubjubPoint,
+  pk:          JubjubPoint,
+  pending:   Bytes<32>,
+  nonce_value: Uint<64>,
+  grind_nonce: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:v1:confirm_rotation")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst, self_addr, sig_r, pk, pending, nonce_value, grind_nonce]
   );
 }
 
@@ -888,19 +908,35 @@ export pure circuit challenge_add_device_with_k256(
   );
 }
 
-export pure circuit challenge_rotate_device_with_k256(
+export pure circuit challenge_propose_rotation_with_k256(
   self_addr:   ContractAddress,
   pk:          Secp256k1Point,
   new_entry:   Bytes<32>,
   nonce_value: Uint<64>,
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
-    [pad(64, "midnight:account:auth:k1:v1:rotate_device")]
+    [pad(64, "midnight:account:auth:k1:v1:propose_rotation")]
   );
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
     [dst, self_addr,
      secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
      new_entry, nonce_value]
+  );
+}
+
+export pure circuit challenge_confirm_rotation_with_k256(
+  self_addr:   ContractAddress,
+  pk:          Secp256k1Point,
+  pending:   Bytes<32>,
+  nonce_value: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:k1:v1:confirm_rotation")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst, self_addr,
+     secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
+     pending, nonce_value]
   );
 }
 
@@ -979,20 +1015,18 @@ circuit roll_device(device_id: Uint<16>, current: Bytes<32>, successor: Bytes<32
   const id = disclose(device_id);
   assert(devices.member(id), "unknown device entry");
   assert(devices.lookup(id) == bind_device_entry(id, current), "unknown device entry");
+  advance_device(id, successor);
+}
+
+circuit advance_device(device_id: Uint<16>, successor: Bytes<32>): [] {
+  const id = disclose(device_id);
   const n = device_nonces.lookup(id);
   assert(n < 0xffffffffffffffff, "authorisation nonce exhausted");
   device_nonces.insert(id, (n + 1) as Uint<64>);
   devices.insert(id, disclose(bind_device_entry(id, successor)));
 }
 
-circuit require_authorised_with_jubjub(
-  pk:          JubjubPoint,
-  use_counter: Uint<64>,
-  sig_r:       JubjubPoint,
-  sig_s:       Field,
-  challenge:   Bytes<32>,
-  device_id: Uint<16>,
-): [] {
+circuit require_live_jubjub_device(pk: JubjubPoint): [] {
   // The same weak-key break the k256 arm has, on the normative arm. The seam
   // asserts s·G == R + c·pk, so a pk of small order lets the key-dependent
   // term be predicted or erased: at the identity it vanishes outright and any
@@ -1002,9 +1036,23 @@ circuit require_authorised_with_jubjub(
   // 8-torsion in one check: [8]P == O exactly when P has small order.
   assert(ecMul(pk, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar),
          "device key has small order");
+}
+
+circuit require_authorised_with_jubjub(
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field,
+  challenge: Bytes<32>, device_id: Uint<16>
+): [] {
+  require_live_jubjub_device(pk);
   roll_device(device_id,
     derive_device_entry_with_jubjub(kernel.self(), pk, device_epoch, use_counter),
     derive_device_entry_with_jubjub(kernel.self(), pk, device_epoch, (use_counter + 1) as Uint<64>));
+  verify_device_jubjub(pk, sig_r, sig_s, challenge, device_id);
+  bump_round();
+}
+
+circuit verify_device_jubjub(
+  pk: JubjubPoint, sig_r: JubjubPoint, sig_s: Field, challenge: Bytes<32>, device_id: Uint<16>
+): [] {
   // The signer ground the challenge below the JubJub subgroup order
   // (§5.2), so the scalar image of the cast chain is canonical and matches
   // the scalar the signer used.
@@ -1013,7 +1061,6 @@ circuit require_authorised_with_jubjub(
     ecMulGenerator(sig_s as JubjubScalar) == ecAdd(sig_r, ecMul(pk, c as JubjubScalar)),
     "invalid signature"
   );
-  bump_round();
 }
 
 circuit require_authorised_with_k256(
@@ -1028,6 +1075,14 @@ circuit require_authorised_with_k256(
   roll_device(device_id,
     derive_device_entry_with_k256(kernel.self(), pk, envelope, device_epoch, use_counter),
     derive_device_entry_with_k256(kernel.self(), pk, envelope, device_epoch, (use_counter + 1) as Uint<64>));
+  verify_device_k256(pk, sig, challenge, envelope, device_id);
+  bump_round();
+}
+
+circuit verify_device_k256(
+  pk: Secp256k1Point, sig: Secp256k1EcdsaSignature, challenge: Bytes<32>,
+  envelope: Uint<8>, device_id: Uint<16>
+): [] {
   // The signature covers the envelope digest of the challenge, never the
   // challenge itself. The envelope cannot be equivocated per call: the
   // entry derivation above binds it, so a wrong id fails the membership
@@ -1040,7 +1095,6 @@ circuit require_authorised_with_k256(
     secp256k1EcdsaVerify(digest, sig, pk),
     "invalid signature"
   );
-  bump_round();
 }
 
 circuit bump_round(): [] {
@@ -1170,13 +1224,39 @@ circuit do_remove_device(target_id: Uint<16>, caller_id: Uint<16>): [] {
   assert(devices.member(id), "unknown device entry");
   devices.remove(id);
   device_nonces.remove(id);
+  if (pending_rotations.member(id)) { pending_rotations.remove(id); }
   device_count = (device_count - 1) as Uint<32>;
 }
 
-// Authorised replacement preserves the slot and its grant history.
-circuit do_rotate_device(device_id: Uint<16>, new_entry: Bytes<32>): [] {
+// A signed zero entry cancels. A fresh proposal replaces any earlier one.
+// The current credential remains live, including when the proposal is unusable.
+circuit do_propose_rotation(device_id: Uint<16>, new_entry: Bytes<32>): [] {
   const id = disclose(device_id);
-  devices.insert(id, disclose(bind_device_entry(id, new_entry)));
+  if (disclose(new_entry == default<Bytes<32>>)) {
+    assert(pending_rotations.member(id), "no pending rotation");
+    pending_rotations.remove(id);
+  } else {
+    pending_rotations.insert(id, disclose(bind_device_entry(id, new_entry)));
+  }
+}
+
+// Confirmation is the only operation that accepts a pending credential.
+// Match the public commitment by opening it at the current epoch, counter 0.
+circuit rotation_candidate(device_id: Uint<16>, use_counter: Uint<64>, inner: Bytes<32>): Bytes<32> {
+  const id = disclose(device_id);
+  assert(devices.member(id), "unknown device entry");
+  assert(pending_rotations.member(id), "no pending rotation");
+  assert(use_counter == 0, "rotation must start at counter zero");
+  const pending = pending_rotations.lookup(id);
+  assert(pending == bind_device_entry(id, inner), "rotation credential mismatch");
+  return pending;
+}
+
+// The confirmation consumed counter 0. Preserve the enrolment's nonce sequence.
+circuit finish_rotation(device_id: Uint<16>, successor: Bytes<32>): [] {
+  advance_device(device_id, successor);
+  pending_rotations.remove(disclose(device_id));
+  bump_round();
 }
 
 // ── Unshielded custody (MIP-0012 §5) ────────────────────────────────────────
@@ -1480,7 +1560,7 @@ export circuit add_device_with_jubjub(
   do_add_device(new_entry);
 }
 
-export circuit rotate_device_with_jubjub(
+export circuit propose_rotation_with_jubjub(
   new_entry:   Bytes<32>,
   pk:          JubjubPoint,
   use_counter: Uint<64>,
@@ -1489,11 +1569,24 @@ export circuit rotate_device_with_jubjub(
   grind_nonce: Uint<64>,
   device_id: Uint<16>,
 ): [] {
-  const challenge = challenge_rotate_device_with_jubjub(
+  const challenge = challenge_propose_rotation_with_jubjub(
     approval_domain(0, 0, 0), sig_r, pk, new_entry, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
-  do_rotate_device(device_id, new_entry);
+  do_propose_rotation(device_id, new_entry);
+}
+
+export circuit confirm_rotation_with_jubjub(
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field,
+  grind_nonce: Uint<64>, device_id: Uint<16>
+): [] {
+  require_live_jubjub_device(pk);
+  const pending = rotation_candidate(device_id, use_counter,
+    derive_device_entry_with_jubjub(kernel.self(), pk, device_epoch, 0));
+  const challenge = challenge_confirm_rotation_with_jubjub(
+    approval_domain(0, 0, 0), sig_r, pk, pending, device_nonce(device_id), grind_nonce);
+  verify_device_jubjub(pk, sig_r, sig_s, challenge, device_id);
+  finish_rotation(device_id, derive_device_entry_with_jubjub(kernel.self(), pk, device_epoch, 1));
 }
 
 export circuit add_device_with_k256(
@@ -1511,7 +1604,7 @@ export circuit add_device_with_k256(
   do_add_device(new_entry);
 }
 
-export circuit rotate_device_with_k256(
+export circuit propose_rotation_with_k256(
   new_entry:   Bytes<32>,
   pk:          Secp256k1Point,
   use_counter: Uint<64>,
@@ -1519,11 +1612,24 @@ export circuit rotate_device_with_k256(
   envelope:    Uint<8>,
   device_id: Uint<16>,
 ): [] {
-  const challenge = challenge_rotate_device_with_k256(
+  const challenge = challenge_propose_rotation_with_k256(
     approval_domain(0, 0, 0), pk, new_entry, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
-  do_rotate_device(device_id, new_entry);
+  do_propose_rotation(device_id, new_entry);
+}
+
+export circuit confirm_rotation_with_k256(
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature,
+  envelope: Uint<8>, device_id: Uint<16>
+): [] {
+  require_live_k256_key(pk);
+  const pending = rotation_candidate(device_id, use_counter,
+    derive_device_entry_with_k256(kernel.self(), pk, envelope, device_epoch, 0));
+  const challenge = challenge_confirm_rotation_with_k256(
+    approval_domain(0, 0, 0), pk, pending, device_nonce(device_id));
+  verify_device_k256(pk, sig, challenge, envelope, device_id);
+  finish_rotation(device_id, derive_device_entry_with_k256(kernel.self(), pk, envelope, device_epoch, 1));
 }
 
 // Each removal signs a target ID. The caller ID is bound at the seam.
@@ -3362,6 +3468,7 @@ export circuit recover_finalise(): [] {
   devices.insert(0, pending_entry);
   device_nonces.resetToDefault();
   device_nonces.insert(0, 0);
+  pending_rotations.resetToDefault();
   grant_issuers.resetToDefault();
   device_count = 1 as Uint<32>;
   next_device_id = 1;

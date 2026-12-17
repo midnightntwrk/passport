@@ -1,5 +1,34 @@
 # Compact Passport account benchmarks
 
+## Schema 8 device rotation on 17 December 2026
+
+Each transaction checks one signature. Choose the proposal row for the
+current credential and the confirmation row for the replacement. A move
+from Jubjub to a passkey uses a `k=16` proposal and a `k=18` confirmation.
+Both steps exceed `k=15` for every scheme.
+
+| Credential | Proposal k | Proposal rows | Confirmation k | Confirmation rows |
+|---|---:|---:|---:|---:|
+| Jubjub | 16 | 47,718 | 16 | 43,833 |
+| secp256k1 | 17 | 87,973 | 17 | 84,088 |
+| P-256 with WebAuthn | 18 | 209,265 | 18 | 206,199 |
+
+These are circuit sizes from Compact 0.37.0 (`60d8bf03033698ffcad47d905f861fcfae639859`),
+language 0.29.0, runtime 0.22.0 and bundled ZKIR 3.2.0 on macOS arm64.
+Node.js 22.22.2 ran the fixtures. The sizing run generated no proofs and
+measured no browser timings. To reproduce it from the repository root,
+put that release's `zkir-v3` on the path and run
+
+```sh
+out=$(mktemp -d)
+compact compile +0.37.0 --skip-zk contract/contracts/account.compact "$out/account"
+for step in propose confirm; do
+  for arm in jubjub k256 p256; do
+    zkir-v3 mock-compile -v "$out/account/zkir/${step}_rotation_with_${arm}.zkir"
+  done
+done
+```
+
 ## Measured on 24 November 2026
 
 The signature probes verify one ECDSA signature over a prepared digest. Rotation also checks the enrolled device, applies replay protection and updates account state. The P-256 rotation verifies the signed WebAuthn data.

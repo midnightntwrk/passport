@@ -7,7 +7,7 @@ export const ACCOUNT_SCHEMA = 8n;
  * cell that belonged to a different field in a previous account schema. */
 export function readAccountLedger(state: Parameters<typeof ledger>[0]): Ledger {
   const rows = (state instanceof StateValue ? state : state.state).asArray();
-  if (rows?.length !== 3 || rows[0].asArray()?.length !== 3 ||
+  if (rows?.length !== 3 || rows[0].asArray()?.length !== 4 ||
       rows[1].asArray()?.length !== 15 || rows[2].asArray()?.length !== 15) {
     throw new Error('account_not_capable: expected a schema 8 account layout');
   }

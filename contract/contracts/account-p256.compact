@@ -65,9 +65,13 @@ circuit require_authorised_with_p256(auth: P256Auth, challenge: Bytes<32>): [] {
   roll_device(auth.device_id,
     derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, auth.use_counter),
     derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+  verify_device_p256(auth, challenge);
+  bump_round();
+}
+
+circuit verify_device_p256(auth: P256Auth, challenge: Bytes<32>): [] {
   assert(webauthn_verify_profiled(bind_device_challenge(auth.device_id, challenge), auth.policy,
          auth.authenticator_data, auth.sig, auth.pk, auth.chrome_grease), "invalid WebAuthn signature");
-  bump_round();
 }
 
 // Field-aligned tuples flatten in declaration order. The generic argument
@@ -139,11 +143,18 @@ export pure circuit challenge_add_device_with_p256(
     pad(64, "midnight:account:auth:r1:v1:add_device"), self_addr, pk, entry, nonce_value);
 }
 
-export pure circuit challenge_rotate_device_with_p256(
+export pure circuit challenge_propose_rotation_with_p256(
   self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
 ): Bytes<32> {
   return p256_device_challenge<Bytes<32>>(
-    pad(64, "midnight:account:auth:r1:v1:rotate_device"), self_addr, pk, entry, nonce_value);
+    pad(64, "midnight:account:auth:r1:v1:propose_rotation"), self_addr, pk, entry, nonce_value);
+}
+
+export pure circuit challenge_confirm_rotation_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<Bytes<32>>(
+    pad(64, "midnight:account:auth:r1:v1:confirm_rotation"), self_addr, pk, entry, nonce_value);
 }
 
 export pure circuit challenge_remove_device_with_p256(
@@ -247,9 +258,22 @@ export circuit add_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
   do_add_device(entry);
 }
 
-export circuit rotate_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_rotate_device_with_p256(approval_domain(0, 0, 0), auth.pk, entry, device_nonce(auth.device_id)));
-  do_rotate_device(auth.device_id, entry);
+export circuit propose_rotation_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
+  require_authorised_with_p256(auth, challenge_propose_rotation_with_p256(approval_domain(0, 0, 0), auth.pk, entry, device_nonce(auth.device_id)));
+  do_propose_rotation(auth.device_id, entry);
+}
+
+export circuit confirm_rotation_with_p256(auth: P256Auth): [] {
+  // The native verifier rejects the identity. Also reject zero coordinates
+  // explicitly for both representations of the point at infinity.
+  assert((secp256r1PointX(auth.pk) as Bytes<32>) != pad(32, "") ||
+         (secp256r1PointY(auth.pk) as Bytes<32>) != pad(32, ""), "device key is the point at infinity");
+  const pending = rotation_candidate(auth.device_id, auth.use_counter,
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, 0));
+  verify_device_p256(auth, challenge_confirm_rotation_with_p256(
+    approval_domain(0, 0, 0), auth.pk, pending, device_nonce(auth.device_id)));
+  finish_rotation(auth.device_id,
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, 1));
 }
 
 export circuit remove_device_with_p256(target_id: Uint<16>, auth: P256Auth): [] {

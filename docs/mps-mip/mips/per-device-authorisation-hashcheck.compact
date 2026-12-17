@@ -68,7 +68,7 @@ export pure circuit r1_remove(
   ]);
 }
 
-export pure circuit k1_rotate(
+export pure circuit k1_propose_rotation(
   network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
   credential: Bytes<32>, new_credential: Bytes<32>
 ): Bytes<32> {
@@ -76,6 +76,16 @@ export pure circuit k1_rotate(
     Uint<8>, Bytes<32>]>([
     pad(22, "mip-xxxx:device:k1[v1]"), network, account, epoch, id, n, credential, 8 as Uint<8>,
     new_credential
+  ]);
+}
+
+export pure circuit r1_confirm_rotation(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    Uint<8>]>([
+    pad(22, "mip-xxxx:device:r1[v1]"), network, account, epoch, id, n, credential, 17 as Uint<8>
   ]);
 }
 

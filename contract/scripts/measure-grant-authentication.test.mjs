@@ -12,8 +12,8 @@ import test from 'node:test';
 const scripts = dirname(fileURLToPath(import.meta.url));
 const sha = value => createHash('sha256').update(value).digest('hex');
 
-for (const schema of [6, 7]) test(`schema ${schema} measurement completes without Git and resolves evidence from contract rather than cwd`, () => {
-  const count = schema === 7 ? 70 : 67;
+for (const schema of [6, 7, 8]) test(`schema ${schema} measurement completes without Git and resolves evidence from contract rather than cwd`, () => {
+  const count = { 6: 67, 7: 70, 8: 73 }[schema];
   const temporary = mkdtempSync(join(tmpdir(), 'passport-bootstrap-measure-'));
   const root = join(temporary, 'contract'), managed = join(root, 'contracts/managed/account');
   try {
@@ -31,6 +31,8 @@ for (const schema of [6, 7]) test(`schema ${schema} measurement completes withou
     };
     for (const name of ['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
       ...(schema === 7 ? ['jubjub', 'k256', 'p256'].map(arm => 'rotate_device_with_' + arm) : []),
+      ...(schema === 8 ? ['jubjub', 'k256', 'p256'].flatMap(arm =>
+        ['propose_rotation_with_' + arm, 'confirm_rotation_with_' + arm]) : []),
       ...['jubjub', 'k256', 'p256'].map(arm => 'issue_auth_grant_with_' + arm), ...Array.from({ length: 61 }, (_, i) => `fixture_${i}`)]) {
       for (const [directory, extension] of [['zkir', 'zkir'], ['zkir', 'bzkir'], ['keys', 'prover'], ['keys', 'verifier']]) {
         const value = `${name}/${extension}: synthetic fixture\n`;
@@ -52,7 +54,7 @@ for (const schema of [6, 7]) test(`schema ${schema} measurement completes withou
     const env = { ...process.env, ZKIR_BIN: zkir };
     for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
     const scenarios = [
-      { command: 'measure:grant-authentication', directory: schema === 7 ? 'evidence/grant-authentication-schema7' : 'evidence/grant-authentication' },
+      { command: 'measure:grant-authentication', directory: schema === 6 ? 'evidence/grant-authentication' : `evidence/grant-authentication-schema${schema}` },
       { command: 'measure:grant-authentication', override: 'relative output', directory: 'relative output' },
       { command: 'measure:grant-authentication', override: join(temporary, 'absolute'), directory: join(temporary, 'absolute') },
       { override: 'direct-relative', directory: 'direct-relative' },
@@ -76,7 +78,10 @@ for (const schema of [6, 7]) test(`schema ${schema} measurement completes withou
       assert.equal(result.manifest.verifiedFiles, 4 * count + 1);
       assert.equal(result.sources['contracts/webauthn.compact'], sha(readFileSync(join(root, 'contracts/webauthn.compact'))));
     }
-    for (const name of schema === 7 ? ['signed-bootstrap', 'grant-authentication'] : ['signed-bootstrap']) {
+    const historical = ['signed-bootstrap'];
+    if (schema >= 7) historical.push('grant-authentication');
+    if (schema >= 8) historical.push('grant-authentication-schema7');
+    for (const name of historical) {
       const archive = join(root, 'evidence', name);
       mkdirSync(archive);
       writeFileSync(join(archive, 'circuit-sizes.json'), 'historical inventory');

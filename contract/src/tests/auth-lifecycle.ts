@@ -48,30 +48,36 @@ await runScenario('auth-lifecycle', async () => {
   );
   assert.deepEqual(initial.devices.lookup(enrolled.deviceId), enrolled.entryAt(s.account.addressBytes, 0n, 0n));
 
-  step('test 6b: rotation preserves the assigned ID and resets the credential counter');
-  const rotation = await s.account.rotateDevice(enrolled, K256Device.generate());
+  step('test 6b: proposal and confirmation preserve the ID and consume two nonces');
+  const replacement = deviceAtId(K256Device.generate(), enrolled.deviceId);
+  const proposal = await s.account.proposeRotation(enrolled, replacement);
+  details.proposeRotationTx = proposal.txId;
+  await waitForLedger(() => s.account.ledgerState(), 'replacement pending',
+    l => l.pending_rotations.member(enrolled.deviceId));
+  const rotation = await s.account.confirmRotation(replacement);
   const second = rotation.device;
-  details.rotateDeviceTx = rotation.txId;
+  details.confirmRotationTx = rotation.txId;
   const rotated = await waitForLedger(
     () => s.account.ledgerState(),
     'credential rotated',
-    (l) => l.device_nonces.lookup(second.deviceId) === initial.device_nonces.lookup(second.deviceId) + 1n,
+    (l) => l.device_nonces.lookup(second.deviceId) === initial.device_nonces.lookup(second.deviceId) + 2n,
   );
   assert.equal(rotated.device_count, 2n);
   assert.equal(rotated.next_device_id, initial.next_device_id);
-  assert.deepEqual(rotated.devices.lookup(second.deviceId), second.entryAt(s.account.addressBytes, 0n, 0n));
+  assert.equal(rotated.pending_rotations.member(second.deviceId), false);
+  assert.deepEqual(rotated.devices.lookup(second.deviceId), second.entryAt(s.account.addressBytes, 0n, 1n));
 
   step('test 6c: the new device authorises a withdrawal (1-of-n); its entry rolls');
   const w = await s.account.withdrawUnshielded(second, NIGHT, SPEND, recipient);
   details.secondDeviceWithdrawTx = w.txId;
-  const entry1 = second.entryAt(s.account.addressBytes, 0n, 1n);
+  const entry2 = second.entryAt(s.account.addressBytes, 0n, 2n);
   const afterUse = await waitForLedger(
     () => s.account.ledgerState(),
     'second device withdrawal debited',
     (l) => l.unshielded_balances.lookup(NIGHT) === FUND - SPEND,
   );
-  assert.deepEqual(afterUse.devices.lookup(second.deviceId), entry1);
-  console.log('  ✓ entry advanced to counter 1 under the same ID (AUTH-9)');
+  assert.deepEqual(afterUse.devices.lookup(second.deviceId), entry2);
+  console.log('  ✓ entry advanced to counter 2 under the same ID (AUTH-9)');
 
   step('test 6d: remove the second device by ID');
   const rm = await s.account.removeDeviceById(s.device, second.deviceId);

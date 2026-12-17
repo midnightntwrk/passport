@@ -7,7 +7,7 @@ export async function accountFixtures(contract, captureCalls, runtime) {
   const { AccountSim } = await import(path.join(contract, 'src/tests/sim.ts'));
   const { softwarePasskey, TEST_ORIGIN } = await import(path.join(contract, 'src/tests/p256-fixtures.ts'));
   const {
-    deviceAtId, JubjubDevice, K256Device, JubjubGrantee, K256Grantee,
+    deviceAtId, deviceEnrolmentEntry, JubjubDevice, K256Device, JubjubGrantee, K256Grantee,
     jubjubChallenges, k256Challenges, p256Challenges, jubjubGrantChallenges,
     k256GrantChallenges, p256GrantChallenges, authArgs, grantAuthArgs,
     scopeArgs, scopeDigest, openingOf, spendScope, originHash,
@@ -59,12 +59,14 @@ export async function accountFixtures(contract, captureCalls, runtime) {
     await call('rotate_enc_key', challenges.rotateEncKey, [enc]);
     const { next_device_id: targetId, device_epoch: epoch } = sim.ledger();
     // The account binds the inner entry to the allocated ID during enrolment.
-    const extraEntry = deviceAtId(JubjubDevice.generate(), 0n).entryAt(sim.address, epoch, 0n);
+    const extraEntry = deviceEnrolmentEntry(JubjubDevice.generate(), sim.address, epoch);
     await call('add_device', challenges.addDevice, [extraEntry]);
     const replacement = deviceAtId(makeDevice(), device.deviceId);
-    await call('rotate_device', challenges.rotateDevice, [replacement.entryAt(sim.address, epoch, 0n)]);
+    const inner = deviceEnrolmentEntry(replacement, sim.address, epoch);
+    await call('propose_rotation', challenges.proposeRotation, [inner]);
     device = replacement;
     counter = 0n;
+    await call('confirm_rotation', challenges.confirmRotation, [], [sim.ledger().pending_rotations.lookup(device.deviceId)]);
     await call('remove_device', challenges.removeDevice, [targetId], [pureCircuits.device_removal_intent(targetId)]);
     await call('append_inbox', challenges.appendInbox, [bytes(192)]);
     const color = bytes(), recipient = bytes(), amount = 5n;

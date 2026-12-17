@@ -72,9 +72,9 @@ test('B05: client validates canonical network and independently observed genesis
   // distinguished by this hash; physical chain identity is a client assumption.
 });
 
-test('B11: the wave plan covers exactly the 70 schema 8 circuits', () => {
+test('B11: the wave plan covers exactly the 73 schema 8 circuits', () => {
   const roster = allCircuits();
-  assert.equal(roster.length, 70);
+  assert.equal(roster.length, 73);
   assert.deepEqual(roster.sort(), Object.keys(new Contract(makeWitnesses()).impureCircuits).sort());
   const sizes = new Map(roster.map(id => [id, Math.floor(VERIFIER_BYTE_BUDGET / 9)]));
   const waves = planWaves(sizes, 'p256', true, 1n);

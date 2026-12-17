@@ -9,8 +9,9 @@ removal of that enrolment. The prover may have to rebuild the transaction.
 | Event | Phone A | Laptop B | Grant C issued by A |
 |---|---:|---:|---:|
 | A signs removal of B at nonce 42 | 42 | 17 | 8 |
-| B rotates its credential | 42 | 18 | 8 |
-| C spends within its allowance | 42 | 18 | 9 |
+| B proposes a replacement | 42 | 18 | 8 |
+| B's new credential confirms | 42 | 19 | 8 |
+| C spends within its allowance | 42 | 19 | 9 |
 | The original approval from A executes | 43 | Removed | 9 |
 
 The numbers are the next nonces. Signing alone changes no ledger state. C stays
@@ -42,9 +43,36 @@ The [contract](../../../contract/contracts/account.compact) stores
 `device_nonces[id]` alongside each rolling device commitment. Activation,
 enrolment and recovery start each new ID at zero. A successful owner call
 increments only that enrolment's signing nonce. Removal deletes its nonce.
-The opaque entry retains its separate private `use_counter`, so rotation
-can install the new credential at use counter zero without reusing an
-approval nonce. Recovery changes the epoch even when it restores the same key.
+The opaque entry retains its separate private `use_counter`. Recovery
+changes the epoch even when it restores the same key.
+
+**Two-step rotation.** Each arm exposes two circuits. The current and
+replacement credentials can use different arms. The replacement client
+only needs to send the inner entry to the proposing client.
+
+1. `propose_rotation_with_<arm>` verifies the current owner against
+   `devices[id]`. That owner signs the replacement's inner entry. The circuit
+   rolls the current entry normally and stores `bind_device_entry(id, inner)`
+   in `pending_rotations[id]`. A new proposal overwrites the previous one.
+   A signed inner entry of 32 zero bytes cancels an existing proposal.
+2. `confirm_rotation_with_<arm>` requires a live ID and a pending entry.
+   The replacement opens the pending commitment for the account, current
+   epoch, ID, key and scheme policy at private counter zero. Its signature
+   covers the stored ID-bound entry. The circuit applies the arm's weak-key
+   and signature checks, installs the successor at private counter one
+   and deletes the proposal. The ID, issuer links, live count and allocation
+   cursor stay the same.
+
+The two challenges have distinct operation tags and include the signing
+domain, ID and live enrolment nonce described below. Each successful step,
+including cancellation, consumes one nonce. The current credential keeps
+all owner rights until confirmation. A pending entry authorises only
+confirmation. Removal deletes the target's proposal. Recovery finalisation
+clears the entire pending map, including proposals made during the veto window.
+
+**Addition** accepts the new inner entry on approval by an existing owner.
+It does not prove possession of the added key. The authorising owner survives.
+Test the added credential before relying on it as a backup.
 
 The [wallet](../../../contract/src/wallet/approval.ts) and contract put
 `device_approval_domain(network_context, account, device_epoch, cursor, revision, view)`
@@ -59,7 +87,8 @@ directly and includes the same schema 8 domain.
 
 | Operation | Cursor | Revision | View |
 |---|---|---|---|
-| Remove by ID, replace own key, withdraw, append inbox | 0 | 0 | 0 |
+| Remove by ID, withdraw, append inbox | 0 | 0 | 0 |
+| Propose, cancel or confirm rotation of caller's ID | 0 | 0 | 0 |
 | Add device | Next device ID | 0 | 0 |
 | Issue ordinary grant, including caller-bound | Grant generation | Prior issuance round | Viewing revision for read access, otherwise 0 |
 | Issue authentication grant or revoke either kind | Grant generation | Prior issuance round | 0 |
@@ -142,10 +171,11 @@ and set of rolling entries with these public fields. Keep the other custody
 and bootstrap fields.
 
 ```text
-device_epoch    Uint<32>
-next_device_id  Uint<32>
-device_count    Uint<32>
-devices         Map<Uint<16>, { entry: Bytes<32>, nonce: Uint<64> }>
+device_epoch       Uint<32>
+next_device_id     Uint<32>
+device_count       Uint<32>
+devices            Map<Uint<16>, { entry: Bytes<32>, nonce: Uint<64> }>
+pending_rotations  Map<Uint<16>, Bytes<32>>
 ```
 
 An enrolment is identified by network, account, epoch, and ID. The nonce is
@@ -153,7 +183,7 @@ the next signing position for this enrolment. It also takes the place of
 `use_counter` in the rolling entry. There is no second counter to reset when
 a credential changes. An authenticator's own WebAuthn counter remains separate.
 
-**Initialisation.** Deployment starts with an empty map and zero counters.
+**Initialisation.** Deployment starts with empty maps and zero counters.
 Both fixed-key activation and signed first-passkey activation install ID 0
 at nonce 0, set `device_count = next_device_id = 1`, and consume the boot
 commitment once. Preserve the checks and two approvals of §3.2. Its former
@@ -162,24 +192,36 @@ as required at birth. No mutable account nonce is needed. Activation cannot
 restart an epoch or alter a pending recovery.
 
 **Owner gate.** For every device operation, including grant management,
-the contract MUST read the live caller by ID, validate the credential and
-current entry, and verify the signature in §3. It MUST use the account's
-current epoch and that record's pre-increment nonce. Success stores the
+the contract MUST read the live caller by ID and verify the signature in
+§3 against the current entry. Only `confirm_rotation` verifies against
+the pending credential instead. Both checks MUST use the account's
+current epoch and the live record's pre-increment nonce. Success stores the
 successor entry at nonce `n + 1` and executes the following changes atomically.
 
 | Operation | Required result |
 |---|---|
 | Ordinary owner action | Retain the caller's credential. Other enrolments keep their entries and nonces. |
 | `add_device` | The signed new ID MUST equal `next_device_id` and fit in 16 bits. Insert the approved credential at nonce 0. Increment the allocation cursor and live count. |
-| `rotate_device` | Only the caller's current credential can approve its replacement. Store the replacement at **the same ID and nonce `n + 1`**. Preserve the count, cursor, and issuer links. |
-| `remove_device` | Require a live target distinct from the caller and a live count greater than one. Delete the target record, decrement the count, and apply §4. The target never signs. |
+| `propose_rotation` | Retain the current credential. Store or overwrite the replacement digest `C_new` at the caller's ID. A signed zero digest MUST delete an existing proposal and MUST fail if absent. |
+| `confirm_rotation` | Require a pending proposal for the caller's ID. Validate the replacement and verify its signature. Install it at the same ID and nonce `n + 1` and delete the proposal. Preserve the count, cursor and issuer links. |
+| `remove_device` | Require a live target distinct from the caller and a live count greater than one. Delete the target record and any proposal for it, decrement the count, and apply §4. The target never signs. |
 
-For addition and rotation the circuit MUST derive the installed entry from
-the approved credential, assigned ID, live epoch, and required nonce. It
-MUST validate the scheme, key, and policy before installation. The signer
-approves the replacement credential commitment defined below. A prover
-cannot choose a different credential, initial counter, or registration epoch.
-The caller can enrol or rotate across supported schemes.
+On addition and confirmation the circuit MUST derive the installed entry
+from the approved credential, assigned ID, live epoch and required nonce.
+This amendment to MIP-0013 §4 requires validation of the scheme, key and
+policy. Reject small-order Jubjub keys and the point at infinity on either
+ECDSA curve. Addition requires no proof of possession from the added
+credential. It leaves the authorising enrolment in place.
+
+The current credential MUST retain its ordinary authority until confirmation.
+The pending value is the 32-byte credential digest from §3, independent of
+the moving nonce. The proposing client only needs this digest. A proposal
+at nonce 17 advances the current credential to 18. Immediate confirmation
+uses nonce 18 and installs the replacement at 19. An intervening action by
+that ID advances its nonce again, so the replacement must obtain a fresh
+challenge. Failure to confirm leaves the current credential usable.
+The replacement may use any supported scheme, including one different
+from the proposing credential's scheme.
 
 The count MUST equal the size of the live map. IDs 0 through 65,535 are
 usable once per epoch. At cursor 65,536 only further additions fail for
@@ -254,9 +296,11 @@ r1      h = H(D_R1 || U || C || u8(op) || payload)
 ```
 
 To install or roll an entry, use the destination ID, nonce, and credential
-in the entry recipe. To check an approval, always use the caller's **current**
-values, including at ID 0. The circuit recomputes `C` from the validated
-key and policy used to verify the signature and checks the stored entry.
+in the entry recipe. For every approval, use the caller's current `U`,
+including at ID 0. The circuit recomputes `C` from the validated key and
+policy used to verify the signature. For confirmation, require
+`C == pending_rotations[caller_id]`. For all other owner approvals,
+require the entry computed from `U` and `C` to match the live entry.
 Keys, descriptors, and signatures remain private proof inputs. The
 signature binds the credential through `C`. The public entry can still
 be tested against a known candidate.
@@ -273,7 +317,8 @@ client-data checks. ECDSA challenges have no `R` or grinding field.
 
 The codes are decimal. The bytes in each row follow the operation code
 in order. A digest substitutes for fields only when the contract recomputes
-it from the values actually consumed. The listed optional operations apply
+it from the values actually consumed. For a rotation proposal this check
+takes place at confirmation. The listed optional operations apply
 only when installed. Future operations need distinct codes and complete
 payload definitions.
 
@@ -286,7 +331,7 @@ payload definitions.
 | 5 | Owner-authorised `append_inbox` | 192-byte entry |
 | 6 | `rotate_enc_key` | u64(view_revision), new 32-byte encryption key |
 | 7 | `add_device` | u16(expected new ID), new credential digest |
-| 8 | `rotate_device` | replacement credential digest |
+| 8 | `propose_rotation` | replacement credential digest or 32 zero bytes to cancel |
 | 9 | `remove_device` | u16(target ID) |
 | 10 | `issue_grant` | issuance fields below, MIP-0033 §4.5 scope digest, read binding |
 | 11 | `issue_grant_v3` | issuance fields, contract-payment scope digest, read binding |
@@ -295,6 +340,7 @@ payload definitions.
 | 14 | `revoke_all_grants` | u32(grant_generation) |
 | 15 | `publish_recovery_session` | u64(recovery_revision), u64(view_revision), session fields below |
 | 16 | `recover_cancel` | u64(recovery_revision) |
+| 17 | `confirm_rotation` | empty, the replacement signs its own `C` in the header |
 
 - Color, each public key for receiving coins, grant ID, and each digest
   are 32 bytes. The qualified coin is the actual `held_coin` witness
@@ -432,7 +478,7 @@ A revision check does not prove that a wrap decrypts to the current viewing
 key. Wallets must still check backup continuity under REC-7 and REC-10.
 
 **Atomic finalisation.** Increment the device epoch, clear every prior
-enrolment and issuer link, and install only the authorised successor at
+enrolment, pending rotation and issuer link, and install only the authorised successor at
 ID 0 and nonce 0. Set the live count and next ID to one. Consume any dormant
 boot authority, rotate the recovery commitment, clear the published vector
 and pending record, and preserve custody and viewing state. Prior grants
@@ -464,6 +510,13 @@ Show which grants it issued and warn that registrations or grants held
 under the same key may remain. Never infer a removal target from a matching
 public key or hardware label alone. For a single grant revocation show
 the grant and issuance being retired.
+
+**Rotation.** Display the account, ID and replacement credential to the
+user. Check the pending value against the replacement before prompting for
+confirmation. Keep the current credential available until confirmation
+settles. If the replacement is unavailable, cancel or overwrite the proposal
+with the current credential. Verify a new enrolment can sign before treating
+it as a backup.
 
 **Retries.** Save the signed intent with its network, account, epoch,
 caller ID, nonce, and operation-specific versions. On a stale transaction,
@@ -505,11 +558,12 @@ compact compile +0.37.0 --skip-zk docs/mps-mip/mips/per-device-authorisation-has
 node docs/mps-mip/mips/per-device-authorisation-vectors.mjs "$out/hashes/contract/index.js"
 ```
 
-All 17 hashes matched with Node.js 22.22.2, Compact 0.37.0 (`60d8bf030`),
+All 19 hashes matched with Node.js 22.22.2, Compact 0.37.0 (`60d8bf030`),
 language 0.29.0 and runtime 0.22.0 on macOS arm64. The bundled ZKIR was
 3.2.0. The run used `--skip-zk`. For each of four profiles it compared
 the credential, entry and removal challenge. The remaining cases covered
-rotation, both grant revocations, cancellation and recovery submission.
+rotation proposal, cancellation and confirmation, both grant revocations,
+recovery cancellation and recovery submission.
 
 The [checker](per-device-authorisation-vectors.mjs) tests byte encodings
 and challenge equality. It does not implement a ledger or establish
@@ -523,6 +577,7 @@ compare the entire state before and after the call, including `round`.
 | Identical credentials | Give A and B the same key and nonce. Substituting either the caller ID or target ID fails. A surviving ID remains usable. Exercise ID 0 as caller and target. |
 | Same signer | Prepare two distinct actions at nonce 42. Either may execute first. The second fails, as does replay of the first. Rotate to a new credential and back. No older approval revives. |
 | Lifecycle | Exercise fixed and signed activation, cross-scheme rotation, last-device and self-removal checks, two additions competing for one ID, re-enrolment, and ID exhaustion. A changed allocation requires a new signature. |
+| Rotation | Propose from the sole owner and try wrong, weak and unavailable replacements. Retain the old owner's authority. Reject ordinary use by the candidate. Exercise overwrite, cancellation, every arm pair and confirmation replay. Reject stale confirmations after removal or recovery. |
 | Grant associations | A issues C to B's key. B issues ordinary and authentication grants before and after rotation. Remove B. C works until explicitly revoked. B's grants fail on-chain and in sign-in checks. C cannot issue grants. |
 | Pending revocation | A signs revocation of a grant issued by B. Rotate B, use the grant, and execute A's original approval. Exercise both grant kinds. |
 | Same grant ID | Have a different owner revoke and reissue while A's revocation is pending. Use equal owner nonces. Test reissue with and without a change of kind. Reject old uses, sign-ins, revocations, and stale issuance approvals. Check revoke-all with pending issues. |

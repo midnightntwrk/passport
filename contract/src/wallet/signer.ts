@@ -207,10 +207,14 @@ export const jubjubChallenges = {
     (sigR, grind) =>
       pureCircuits.challenge_add_device_with_jubjub(approvalDomain(ctx, 'add'), sigR, pk, newEntry, ctx.authNonce, grind),
 
-  rotateDevice:
+  proposeRotation:
     (ctx: CallContext, pk: JubjubPoint, newEntry: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_rotate_device_with_jubjub(approvalDomain(ctx), sigR, pk, newEntry, ctx.authNonce, grind),
+      pureCircuits.challenge_propose_rotation_with_jubjub(approvalDomain(ctx), sigR, pk, newEntry, ctx.authNonce, grind),
+  confirmRotation:
+    (ctx: CallContext, pk: JubjubPoint, pending: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_confirm_rotation_with_jubjub(approvalDomain(ctx), sigR, pk, pending, ctx.authNonce, grind),
 
   removeDevice:
     (ctx: CallContext, pk: JubjubPoint, commitment: Uint8Array): ChallengeBuilder =>
@@ -418,8 +422,10 @@ export const k256Challenges = {
   addDevice: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
     pureCircuits.challenge_add_device_with_k256(approvalDomain(ctx, 'add'), pk, newEntry, ctx.authNonce),
 
-  rotateDevice: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_rotate_device_with_k256(approvalDomain(ctx), pk, newEntry, ctx.authNonce),
+  proposeRotation: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_propose_rotation_with_k256(approvalDomain(ctx), pk, newEntry, ctx.authNonce),
+  confirmRotation: (ctx: CallContext, pk: Secp256k1Point, pending: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_confirm_rotation_with_k256(approvalDomain(ctx), pk, pending, ctx.authNonce),
 
   removeDevice: (ctx: CallContext, pk: Secp256k1Point, commitment: Uint8Array): Uint8Array =>
     pureCircuits.challenge_remove_device_with_k256(approvalDomain(ctx), pk, commitment, ctx.authNonce),
@@ -470,6 +476,17 @@ export type Authorisation = JubjubAuthorisation | K256Authorisation | P256Author
  * The initial device and recovery successor have ID zero. */
 export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): EnrolledDevice<D> {
   return Object.create(device, { deviceId: { value: checkedDeviceId(deviceId), enumerable: true } });
+}
+
+/** Inner commitment for an addition or rotation proposal. The contract
+ *  supplies the enrolment ID. No credential signs during this handoff. */
+export function deviceEnrolmentEntry(device: AnyDevice, address: Uint8Array, epoch: bigint): Uint8Array {
+  const account = { bytes: address };
+  switch (device.arm) {
+    case 'jubjub': return pureCircuits.derive_device_entry_with_jubjub(account, device.pk, epoch, 0n);
+    case 'k256': return pureCircuits.derive_device_entry_with_k256(account, device.pk, device.envelope, epoch, 0n);
+    case 'p256': return pureCircuits.derive_device_entry_with_p256(account, device.pk, device.policy, epoch, 0n);
+  }
 }
 
 /** The trailing circuit arguments an Authorisation expands to, in the

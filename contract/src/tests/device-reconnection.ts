@@ -9,7 +9,7 @@ import {
 } from '../wallet/account.js';
 import {
   type AnyDevice, type EnrolledDevice, JubjubDevice, JubjubGrantee, K256Device, P256Device,
-  authArgs, deviceAtId, jubjubChallenges, openingOf, spendScope,
+  authArgs, deviceAtId, deviceEnrolmentEntry, jubjubChallenges, openingOf, spendScope,
 } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { AccountSim } from './sim.js';
@@ -286,6 +286,71 @@ test('a duplicate credential cannot silently issue a grant as ID 0', async () =>
     color, 1n, new Uint8Array(32).fill(4)), /grant issuer removed/);
 });
 
+const rotationProfiles = [
+  ['Jubjub', JubjubDevice.generate],
+  ['k256', K256Device.generate],
+  ['k256 connector', K256Device.generateConnector],
+  ['P-256', () => softwarePasskey().device],
+] as const;
+
+for (const [from, current] of rotationProfiles) {
+  for (const [to, candidate] of rotationProfiles) {
+    test(`separate clients rotate ID 1 from ${from} to ${to}`, async () => {
+      const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(43n).pk,
+        initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+      const oldClient = simulationClient(sim), newClient = simulationClient(sim);
+      const { device, deviceId } = await oldClient.addDevice(sim.device, current());
+      const newKey = candidate();
+      const inner = deviceEnrolmentEntry(newKey, sim.address, sim.ledger().device_epoch);
+      const proposal = await oldClient.proposeRotationEntry(device, inner);
+      const replacement = deviceAtId(newKey, proposal.deviceId);
+      const proposed = sim.ledger();
+      assert.equal(deviceId, 1n);
+      assert.deepEqual(proposed.devices.lookup(deviceId), device.entryAt(sim.address, 0n, 1n));
+      assert.deepEqual(proposed.pending_rotations.lookup(deviceId), replacement.entryAt(sim.address, 0n, 0n));
+      assert.equal(proposed.device_nonces.lookup(deviceId), 1n);
+      assert.equal(oldClient.deviceCounterHint(device)?.counter, '1');
+      const confirmed = await newClient.confirmRotation(replacement);
+      assert.equal(confirmed.deviceId, deviceId);
+      assert.equal(sim.ledger().pending_rotations.isEmpty(), true);
+      assert.equal(sim.ledger().device_nonces.lookup(deviceId), 2n);
+      assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
+      assert.equal(newClient.deviceCounterHint(confirmed.device)?.counter, '1');
+      await newClient.rotateEncKey(confirmed.device, new Uint8Array(32).fill(7));
+      assert.deepEqual(sim.ledger().devices.lookup(deviceId), replacement.entryAt(sim.address, 0n, 2n));
+    });
+  }
+}
+
+test('a lost replacement can be cancelled or superseded without prompting the wrong passkey', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(43n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), owner = sim.device;
+  const passkey = softwarePasskey();
+  let prompts = 0;
+  const lost = deviceAtId(new P256Device(passkey.pk, TEST_RP, TEST_ORIGIN, async () => {
+    prompts++;
+    throw new Error('authenticator unavailable');
+  }), 0n);
+  await assert.rejects(account.proposeRotationEntry(owner, new Uint8Array(32)), /nonzero/);
+  await assert.rejects(account.cancelRotation(owner), /no pending rotation/);
+  await account.proposeRotation(owner, lost);
+  const before = sim.state.state.encode();
+  await assert.rejects(account.confirmRotation(lost), /authenticator unavailable/);
+  assert.deepEqual(sim.state.state.encode(), before);
+  await account.cancelRotation(owner);
+  await assert.rejects(account.confirmRotation(lost), /no pending rotation/);
+  await account.proposeRotation(owner, lost);
+  const next = deviceAtId(K256Device.generate(), 0n);
+  await account.proposeRotation(owner, next);
+  await assert.rejects(account.confirmRotation(lost), /rotation credential mismatch/);
+  assert.equal(prompts, 1);
+  await account.rotateEncKey(owner, new Uint8Array(32).fill(7));
+  await account.confirmRotation(next);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 6n);
+  assert.equal(sim.ledger().device_count, 1n);
+});
+
 test('the same key in two slots has independent hints and supports rotation and removal by ID', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const account = simulationClient(sim);
@@ -295,7 +360,10 @@ test('the same key in two slots has independent hints and supports rotation and 
   assert.equal(account.deviceCounterHint(second)?.counter, '0');
   await assert.rejects(account.discoverUseCounter(second, { hint: account.deviceCounterHint(sim.device) }), DeviceCounterCursorError);
   const replacement = K256Device.generate();
-  const rotated = await account.rotateDevice(second, replacement);
+  const proposal = await account.proposeRotation(second, replacement);
+  const rotated = await account.confirmRotation(deviceAtId(replacement, proposal.deviceId));
+  assert.equal(account.deviceCounterHint(rotated.device)?.counter, '1');
+  assert.equal(account.deviceCounterHint(second), undefined);
   assert.equal(rotated.deviceId, deviceId);
   await account.rotateEncKey(rotated.device, new Uint8Array(32).fill(8));
   // The surviving device needs only the target ID after a key and counter change.
@@ -313,8 +381,11 @@ test('the wallet submits the original removal after the target rotates twice', a
       assert.equal(phoneSign.mock.callCount(), 1);
       const other = simulationClient(sim);
       const next = K256Device.generate();
-      const rotated = await other.rotateDevice(laptop, next);
-      await other.rotateDevice(rotated.device, JubjubDevice.generate());
+      await other.proposeRotation(laptop, next);
+      const rotated = await other.confirmRotation(deviceAtId(next, laptop.deviceId));
+      const last = deviceAtId(JubjubDevice.generate(), laptop.deviceId);
+      await other.proposeRotation(rotated.device, last);
+      await other.confirmRotation(last);
       const result = await sim.call('remove_device_with_jubjub', ...args);
       return { public: { txId: 'removal' }, private: { result } };
     },
