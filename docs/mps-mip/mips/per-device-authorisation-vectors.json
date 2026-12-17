@@ -1,0 +1,68 @@
+{
+  "description": "Draft hash vectors only. Hex byte strings, unassigned MIP number, synthetic public points, no signatures.",
+  "input": {
+    "network": "f0668d5250b745d6010c083dd69fbc1bcf33febbf144ca960074454b6eef8f9c",
+    "account": "1111111111111111111111111111111111111111111111111111111111111111",
+    "epoch": 7,
+    "caller": 0,
+    "nonce": "42",
+    "target": 1,
+    "grant_id": "2222222222222222222222222222222222222222222222222222222222222222",
+    "generation": 3,
+    "issued_at": "17",
+    "recovery_revision": "37",
+    "view_revision": "23",
+    "now_upper": "1800000000",
+    "jubjub": "e56fd518a3fe2d515f37be7f655c3104eef572b1e37ed35ea31c123a67c4a53ecb550cd538ea0cc1138480408e6eaab9b36c613f0dd3f7784fdb6eea837b1357",
+    "sig_r": "dd1c0d6935aecc606473e78a773750b2c4adfdcab649fbc3042cee7d61dbf13e719af0e6e0c6d0aa680f3b7e97dee9c3cbc3a7815979f08e33a640fab8ca9a31",
+    "k1": "9817f8165b81f259d928ce2ddbfc9b02070b87ce9562a055acbbdcf97e66be79b8d410fb8fd0479c195485a648b417fda808110efcfba45d65c4a32677da3a48",
+    "r1": "96c298d84539a1f4a033eb2d817d0377f240a463e5e6bcf847422ce1f2d1176bf551bf376840b6cbce5e316b5733ce2b169e0f7c4aebe78e9b7f1afee242e34f",
+    "rp_hash": "49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763",
+    "origin": "http://localhost:8973",
+    "recovery": {
+      "p": "cdbb89b6fc75eebe5569c5469e875722b2e5cbd519a069c82c269176c6c3d813c5295dd1cb37a4ae58005ac7019c958df01d0e5256e17e81ba9d94a2db339c47",
+      "r_p": "564cdd8194cf754c3c6d6b1b88dfb1b52304ca908acf4891af0ce8b51831a973b675faf151c4c7e3974af311dd61c88bc053e723d60e5f4582c90474b113b300",
+      "q": "7f384d6b3130c69d1a83d4f068e399e66445c55424196d07c8a99888d458c86576291dc83cbd77fc4e28e612d0dd26d6b0fa040a4d651ad8c1c6e25419b1e639",
+      "r_q": "6b4b73279a163f8f7e221d80e5d1b2925af1d2dfb85fb87771cd9f1f0533b92be2bde3d0707588624826d3a7fe52ae7170a68aaba67134fb81c58a2dc3073d0c",
+      "p_next": "d8b6b11fd5179b86e5e15ff573059744c8666738c1b59d8566a0018c63fbb06926c69cc492e137a38ab29d807387ccd70021ab143c208ed121e97d92cf0c1018"
+    }
+  },
+  "expected": {
+    "remove": {
+      "jj": {
+        "credential": "b23a85ccb3e2402f6f9b74dec2ff484448369c91cedbe50f7b92ec86c640d7c3",
+        "entry": "f6febf554702f5bff2345d6a27d513452b9191b2e6fcb650368f671a40d4c33f",
+        "grind_nonce": 33,
+        "h": "f70560ce1df8df4ef8d8dfa88aec901b62dcfc3bdb0381bb0aed1cc3df4cfc0b"
+      },
+      "k1_0": {
+        "credential": "4e4e09a28673d1f819fb148338a2e281b631d4fff490a7d89f47ef9944188a31",
+        "entry": "7e74e74e2e0834f100323579ff8fce8054727fa96164eb01268aca8f8d179316",
+        "h": "da3220276332f424d13ad5e1b83ff8107906e467a6a1aca0b9e7b679bbd34c3c",
+        "digest": "db0adb13a666c239fe812fc43c9c7d2d6297c2e0b1f77ef4e9a22cf523253a0c"
+      },
+      "k1_1": {
+        "credential": "a3789e0984987c46212d42e8e1344856c7ad020f1cb8b2dd77775ab04674b60e",
+        "entry": "d85affb3546fdeb57e4901a450321d361cef96e1f832e0ca5b20ef48e758395d",
+        "h": "fae30c63af73126bac78af9553da811dc3671cb94b8b219cec8f82bc3bcafc0f",
+        "digest": "98a9c90800f6a05b119cef5452f158b1616882b8573e4b239b18f49eae618d53"
+      },
+      "r1": {
+        "credential": "3732871b0bf913249dfd85ab877a3043e23729aa33e9c5c2dc994f58d4c40a77",
+        "entry": "121398b2707e2105e64ee3abdb2ae463a48fca6e70323317b99302393ab6b690",
+        "h": "aa67c07137c9dd02576b7c6b0bd8343d3ff289b65854b7d4394b331c807e7a12",
+        "webauthn_challenge": "qmfAcTfJ3QJXa3xrC9g0PT_yibZYVLfUOUszHIB-ehI"
+      }
+    },
+    "k1_0": {
+      "rotate_to_r1": "40cbc8671ee48cff69695c55041008b04abc771241c3f498736e93fb7ed452b1",
+      "revoke_ordinary": "e4c4481400b3f742edbaff2eb240dd376d002ee6fd7f35dcd7d8c3df4a031790",
+      "revoke_authentication": "59d1e173f7f57ee7b06b394517a9f351952cbe043dbf726acfc8a8872bc4d426",
+      "cancel_pending": "c2b48a3cae77d14e705a77f2ac1754306901ecc022ad39a8764d49cf90b001ad"
+    },
+    "recovery_submit": {
+      "grind_nonce": 29,
+      "h": "7e7e6055e18499a280b9a7b9bdab59bc0115e01416fafa8ebf635150b864b202"
+    }
+  }
+}

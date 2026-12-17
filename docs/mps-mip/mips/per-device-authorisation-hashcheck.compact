@@ -1,0 +1,113 @@
+// Typed preimages from the independent device counter proposal.
+// Each domain occupies its exact ASCII width. No ledger or signature checks.
+pragma language_version >= 0.29.0;
+import CompactStandardLibrary;
+
+export pure circuit jj_key(
+  network: Bytes<32>, account: ContractAddress, pk: JubjubPoint
+): Bytes<32> {
+  return persistentHash<[Bytes<30>, Bytes<32>, ContractAddress, Uint<8>, JubjubPoint]>([
+    pad(30, "mip-xxxx:device:credential[v1]"), network, account, 0 as Uint<8>, pk
+  ]);
+}
+
+export pure circuit k1_key(
+  network: Bytes<32>, account: ContractAddress, px: Bytes<32>, py: Bytes<32>, envelope: Uint<8>
+): Bytes<32> {
+  return persistentHash<[Bytes<30>, Bytes<32>, ContractAddress, Uint<8>, Bytes<32>, Bytes<32>, Uint<8>]>([
+    pad(30, "mip-xxxx:device:credential[v1]"), network, account, 1 as Uint<8>, px, py, envelope
+  ]);
+}
+
+export pure circuit r1_key(
+  network: Bytes<32>, account: ContractAddress, px: Bytes<32>, py: Bytes<32>, rp: Bytes<32>, origin: Bytes<21>
+): Bytes<32> {
+  return persistentHash<[Bytes<30>, Bytes<32>, ContractAddress, Uint<8>, Bytes<32>, Bytes<32>, Bytes<32>,
+    Bytes<21>]>([
+    pad(30, "mip-xxxx:device:credential[v1]"), network, account, 2 as Uint<8>, px, py, rp, origin
+  ]);
+}
+
+export pure circuit entry_hash(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>
+): Bytes<32> {
+  return persistentHash<[Bytes<25>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>]>([
+    pad(25, "mip-xxxx:device:entry[v1]"), network, account, epoch, id, n, credential
+  ]);
+}
+
+export pure circuit jj_remove(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>, sig_r: JubjubPoint, target: Uint<16>, grind: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    JubjubPoint, Uint<8>, Uint<16>, Uint<64>]>([
+    pad(22, "mip-xxxx:device:jj[v1]"), network, account, epoch, id, n, credential, sig_r, 9 as Uint<8>,
+    target, grind
+  ]);
+}
+
+export pure circuit k1_remove(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>, target: Uint<16>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    Uint<8>, Uint<16>]>([
+    pad(22, "mip-xxxx:device:k1[v1]"), network, account, epoch, id, n, credential, 9 as Uint<8>, target
+  ]);
+}
+
+export pure circuit r1_remove(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>, target: Uint<16>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    Uint<8>, Uint<16>]>([
+    pad(22, "mip-xxxx:device:r1[v1]"), network, account, epoch, id, n, credential, 9 as Uint<8>, target
+  ]);
+}
+
+export pure circuit k1_rotate(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>, new_credential: Bytes<32>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    Uint<8>, Bytes<32>]>([
+    pad(22, "mip-xxxx:device:k1[v1]"), network, account, epoch, id, n, credential, 8 as Uint<8>,
+    new_credential
+  ]);
+}
+
+export pure circuit k1_revoke(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>, generation: Uint<32>, grant_id: Bytes<32>, kind: Uint<8>, issued: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    Uint<8>, Uint<32>, Bytes<32>, Uint<8>, Uint<64>]>([
+    pad(22, "mip-xxxx:device:k1[v1]"), network, account, epoch, id, n, credential, 13 as Uint<8>, generation,
+    grant_id, kind, issued
+  ]);
+}
+
+export pure circuit k1_cancel(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>, id: Uint<16>, n: Uint<64>,
+  credential: Bytes<32>, rev: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<22>, Bytes<32>, ContractAddress, Uint<32>, Uint<16>, Uint<64>, Bytes<32>,
+    Uint<8>, Uint<64>]>([
+    pad(22, "mip-xxxx:device:k1[v1]"), network, account, epoch, id, n, credential, 16 as Uint<8>, rev
+  ]);
+}
+
+export pure circuit submit_rec(
+  network: Bytes<32>, account: ContractAddress, p: JubjubPoint, rp: JubjubPoint, q: JubjubPoint,
+  rq: JubjubPoint, next_key: JubjubPoint, ep: Uint<32>, rev: Uint<64>, view_rev: Uint<64>, time: Uint<64>,
+  grind: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<28>, Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, JubjubPoint,
+    JubjubPoint, JubjubPoint, Uint<32>, Uint<64>, Uint<64>, Uint<64>, Uint<64>]>([
+    pad(28, "mip-xxxx:recovery:submit[v1]"), network, account, p, rp, q, rq, next_key, ep, rev, view_rev,
+    time, grind
+  ]);
+}

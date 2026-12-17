@@ -215,14 +215,21 @@ signing again. Recovery can reuse a device ID, and reissue can reuse a grant ID.
 Repeated owner actions can keep forcing retries. Spending or authenticating
 with a grant leaves `auth_nonce` unchanged.
 
+The [MIP amendments for independent device counters](../docs/mps-mip/mips/per-device-authorisation-amendment.md)
+propose a separate signing nonce for each enrolment. Under that proposal,
+the phone could reuse its approval after the laptop rotates, although the
+prover might need to rebuild the transaction. Schema 7 still requires a
+fresh signature in this case.
+
 The wallet supplies the inner entry derived for the account, current epoch and
 counter zero on enrolment and rotation. The contract binds the assigned ID to
 the stored commitment and the caller ID to device approvals. ID 0 retains the
 original entry and challenge formats. Other IDs use `bind_device_entry` and
 `bind_device_challenge` before signature grinding or envelope processing.
 IDs are public and link activity across counter and key changes. They do not
-prove key uniqueness or hide a known candidate key. Separate enrolments can
-use the same key and removal leaves those other IDs intact.
+prove key uniqueness or hide a known candidate key. Under the
+[revocation scope agreed in #192](https://github.com/midnightntwrk/passport/issues/192),
+separate enrolments can use the same key and removal leaves those other IDs intact.
 
 Both grant types record the issuing ID in `grant_issuers`. Removal immediately
 disables grants **issued by** that ID before or after rotation, including grants

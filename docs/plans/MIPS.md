@@ -88,6 +88,16 @@ cryptographic review, or safety of an existing deployment.
 
 ## Local drafts and evidence
 
+### Independent device authorisation counters
+
+The [coordinated amendment](../mps-mip/mips/per-device-authorisation-amendment.md)
+proposes one signing nonce per enrolment. It builds on the public device IDs
+in [Passport #300](https://github.com/midnightntwrk/passport/pull/300), which
+still uses a shared signing nonce at [`661fb9f`](https://github.com/midnightntwrk/passport/commit/661fb9f6c9b1cf74b70b70f8c37a584027c91fe4).
+The 2026/12/17 draft pins [upstream `4aa830b`](https://github.com/midnightntwrk/midnight-improvement-proposals/tree/4aa830bf8105d6f0cfbaf70a95be265a55438989),
+where MIP-0012, MIP-0013, MIP-0022, MIP-0030, and MIP-0033 are Accepted.
+Its signing bytes and conformance cases are proposals for a successor profile.
+
 ### Unshielded transfers between accounts
 
 Passport #223 tracks a proposed local amendment for device- and grant-authorised
