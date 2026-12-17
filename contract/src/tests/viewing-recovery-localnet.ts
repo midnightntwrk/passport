@@ -12,7 +12,7 @@ import { CustodyAccount } from '../wallet/account.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { createSdkChangeAdapter } from '../wallet/sdk-change-adapter.js';
 import { createSdkChainRecoveryAdapter } from '../wallet/sdk-chain-recovery.js';
-import { JubjubDevice } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
 import { generateEncKeyPair, sealInboxEntry } from '../wallet/inbox.js';
 import { coinId, emptyCoinStore } from '../wallet/witnesses.js';
 import { newRecoverySecret, newSessionNonce, newPaperKey, deriveShare } from '../wallet/recovery.js';
@@ -106,7 +106,7 @@ async function main() {
 
   if (phase === 'provision') {
     const networkId = String(await rpc('chain_getBlockHash', [0])).replace(/^0x/, '').toLowerCase();
-    const ctx = await setupWallet(publicSeed), device = new JubjubDevice(7n);
+    const ctx = await setupWallet(publicSeed), device = deviceAtId(new JubjubDevice(7n), 0n);
     const enc1 = generateEncKeyPair(), birth = newRecoverySecret();
     const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), device, enc1,
       { recovery: { recoveryPk: recoveryKey(birth.bytes).pk, wrap: new Uint8Array(64), vetoWindowSeconds: 10n } });
@@ -200,7 +200,7 @@ async function main() {
     // This process never reads the guardian profile or the consumed recovery
     // secret. It starts with empty private state and loads only the durable key.
     const profile = JSON.parse(await readFile(successorPath, 'utf8'));
-    const ctx = await setupWallet(publicSeed), successor = new JubjubDevice(BigInt(profile.successorScalar));
+    const ctx = await setupWallet(publicSeed), successor = deviceAtId(new JubjubDevice(BigInt(profile.successorScalar)), 0n);
     const account = await CustodyAccount.connect(ctx.providers, compiledAccountContract(), profile.address, emptyCoinStore(),
       { privateStateId: `successor-${randomUUID()}`, durableChanges: await durableOptions(profile.networkId, Buffer.from(profile.journalKeyHex, 'hex')) });
     assert.equal((await account.coinStore()).encSecretKeyHex, null);

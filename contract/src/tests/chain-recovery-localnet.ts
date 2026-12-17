@@ -12,7 +12,7 @@ import { createFileChangeJournalStore } from '../node/change-journal-store.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { createSdkChangeAdapter } from '../wallet/sdk-change-adapter.js';
 import { createSdkChainRecoveryAdapter } from '../wallet/sdk-chain-recovery.js';
-import { JubjubDevice } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
 import { generateEncKeyPair, sealInboxEntry } from '../wallet/inbox.js';
 import { coinId, emptyCoinStore } from '../wallet/witnesses.js';
 import type { CoinSearchCursor } from '../wallet/chain-recovery.js';
@@ -95,7 +95,7 @@ async function main() {
   if (phase === 'provision') {
     const networkId = String(await rpc('chain_getBlockHash', [0])).replace(/^0x/, '').toLowerCase();
     const ctx = await setupWallet(publicSeed);
-    const compiled = compiledAccountContract(), device = new JubjubDevice(7n);
+    const compiled = compiledAccountContract(), device = deviceAtId(new JubjubDevice(7n), 0n);
     const encKeys = generateEncKeyPair(), journalKey = randomBytes(32);
     const account = await CustodyAccount.deploy(ctx.providers, compiled, device, encKeys,
       { durableChanges: await durableOptions(networkId, journalKey, 'owner-journal') });
@@ -129,7 +129,7 @@ async function main() {
   } else if (phase === 'external-spend') {
     const profile = JSON.parse(await readFile(profilePath, 'utf8'));
     const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
-    const ctx = await setupWallet(publicSeed), device = new JubjubDevice(7n);
+    const ctx = await setupWallet(publicSeed), device = deviceAtId(new JubjubDevice(7n), 0n);
     let sends = 0;
     const submit = ctx.providers.midnightProvider.submitTx.bind(ctx.providers.midnightProvider);
     ctx.providers.midnightProvider.submitTx = async (...args: any[]) => { sends++; return submit(...args); };

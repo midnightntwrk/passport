@@ -15,6 +15,7 @@ import { AccountSim } from './sim.js';
 import { Contract, ledger, pureCircuits as c } from '../wallet/contract.js';
 import { hexToBytes, bytesToHex } from '../wallet/hex.js';
 import {
+  deviceAtId,
   JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges, jubjubGrantChallenges, k256GrantChallenges,
   grantAuthArgs, openingOf, readOnlyScope, scopeArgs, scopeDigest, spendScope,
 } from '../wallet/signer.js';
@@ -256,7 +257,7 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   await sim.call('recover_finalise');
   await assert.rejects(() => check(beforeRecovery), /stale authentication grant|unknown authentication grant/);
   sim.adoptRecoveredDevice(successor);
-  owner = successor;
+  owner = deviceAtId(successor, 0n);
   await issue();
   assert.equal(sim.ledger().auth_grants.lookup(id).nonce, 0n);
   await assert.rejects(() => check({ ...beforeRecovery, opening }), /signature|challenge scalar/);

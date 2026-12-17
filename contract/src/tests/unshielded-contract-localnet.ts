@@ -12,6 +12,7 @@ import { ledger } from '../wallet/contract.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import {
+  type EnrolledDevice,
   JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, deviceAtId, k256Challenges, openingOf, originHash, spendScope,
 } from '../wallet/signer.js';
 import { ContractPaymentStaleState, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
@@ -67,7 +68,7 @@ async function snapshot(account: CustodyAccount, color: Uint8Array, blockHash?: 
     round: l.round, authNonce: l.device_nonces.lookup(0n) };
 }
 
-async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, payee: CustodyAccount, device: K256Device) {
+async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, payee: CustodyAccount, device: EnrolledDevice<K256Device>) {
   const recipient = userAddressBytes(ctx.walletCtx);
   const faucet = await deployFaucet(ctx.walletCtx);
   const domain = randomBytes(32);
@@ -83,7 +84,7 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
     color, 10n, 'withdraw_unshielded_to_contract_with_k256');
   const counter = await payer.resolveUseCounter(device);
   const signature = device.sign(k256Challenges.withdrawUnshieldedToContract(
-    { contractAddress: payer.addressBytes, authNonce: prepared.payerLedger.device_nonces.lookup(device.deviceId ?? 0n), snapshot: prepared.payerLedger },
+    { contractAddress: payer.addressBytes, authNonce: prepared.payerLedger.device_nonces.lookup(device.deviceId), snapshot: prepared.payerLedger },
     device.pk, color, 10n, payee.addressBytes,
   ), counter);
 
@@ -133,7 +134,7 @@ await runScenario('unshielded-contract-localnet', async () => {
   try {
     const ctx = await setupWallet();
     stage = 'deploy two reference accounts';
-    const k256 = K256Device.generate(), payeeDevice = JubjubDevice.generate();
+    const k256 = deviceAtId(K256Device.generate(), 0n), payeeDevice = deviceAtId(JubjubDevice.generate(), 0n);
     const a = await deployAccount(ctx, k256, generateEncKeyPair());
     const b = await deployAccount(ctx, payeeDevice, generateEncKeyPair());
     deployment = await checkDeployedVerifiers(ctx, a.address, b.address);
@@ -152,8 +153,8 @@ await runScenario('unshielded-contract-localnet', async () => {
     const passkeyEntry = await a.addDevice(k256, passkey.device);
     const routes = [
       { device: k256, grantee: K256Grantee.generate() },
-      { device: deviceAtId(jubjub, jubjubEntry.deviceId), grantee: JubjubGrantee.generate() },
-      { device: deviceAtId(passkey.device, passkeyEntry.deviceId), grantee: passkeyDelegate.grantee },
+      { device: jubjubEntry.device, grantee: JubjubGrantee.generate() },
+      { device: passkeyEntry.device, grantee: passkeyDelegate.grantee },
     ];
     const recipient = userAddressBytes(ctx.walletCtx);
     stage = 'mint non-native funding';

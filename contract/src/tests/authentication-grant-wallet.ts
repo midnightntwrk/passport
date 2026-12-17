@@ -16,7 +16,7 @@ import {
 } from '../wallet/authentication-grant.js';
 import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { bytesToBigIntLE, deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR, spendScope } from '../wallet/signer.js';
+import { bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR, spendScope } from '../wallet/signer.js';
 
 function vector(name: string) {
   return JSON.parse(readFileSync(new URL(`../../../docs/mps-mip/mips/${name}.json`, import.meta.url), 'utf8'));
@@ -205,6 +205,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     } });
   };
   const wallet = newWallet();
+  assert.match(wallet.grantProfile, /draft amendment to MIP-0033 GR-2/);
   const grantee = new K256Grantee(29n);
   const requested: AuthenticationRequestElement = { ...element, bounds: { ...bounds, expires_at: 0 } };
   const request = { clientId: fixture.client_id, grantee, element: requested,
@@ -213,6 +214,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
       assert.equal(consent.clientId, fixture.client_id);
       assert.equal(consent.chain, config.caip2Id);
       assert.equal('sk' in consent.grantee, false);
+      assert.ok(consent.keyReuseWarning.includes(wallet.grantProfile));
       assert.match(consent.keyReuseWarning, /both owner and grantee/);
       return { ...consent.scope, callers: [scope.caller1] };
     } };
@@ -224,6 +226,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   await assert.rejects(wallet.authenticationGrantCapabilities(trusted), /account_not_capable/);
   roster.set('revoke_grant_with_jubjub', fixtureVK);
   const capabilities = await wallet.authenticationGrantCapabilities(trusted);
+  assert.equal(capabilities.grantProfile, wallet.grantProfile);
   assert.deepEqual(capabilities.profiles, ['k256']);
   assert.equal(capabilities.permission, AUTHENTICATE);
   assert.deepEqual(capabilities.granteeSchemes, [{ scheme: 'ecdsa_secp256k1_sha256', envelope: 0 }]);
@@ -292,6 +295,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     confirm: consent => {
       assert.match(consent.keyReuseWarning, /both owner and grantee/);
       assert.equal(consent.grantId, bytesToHex(paymentId));
+      assert.ok(consent.keyReuseWarning.includes(wallet.grantProfile));
       return true;
     } }, spendScope({ withdrawUnshieldedToContract: true, recipientKind: 0n,
     color: new Uint8Array(32), cap: 20n, expiresAt: 0n }), new Uint8Array(32).fill(10));
@@ -299,8 +303,10 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   assert.equal(sim.ledger().grants.member(paymentId), true);
 
   const otherKey = JubjubDevice.generate();
-  const { deviceId } = await wallet.addDevice(sim.device, otherKey);
-  const other = deviceAtId(otherKey, deviceId);
+  const { deviceId, device: other } = await wallet.addDevice(sim.device, otherKey);
+  // @ts-expect-error A raw credential must fail before consent, even on an untyped client.
+  await assert.rejects(wallet.issueAuthenticationGrant(otherKey, { ...request,
+    confirm: () => assert.fail('unbound issuer reached consent') }, trusted), /explicit device ID/);
   await wallet.rotateEncKey(other, new Uint8Array(32).fill(5));
   assert.deepEqual(sim.ledger().devices.lookup(deviceId), other.entryAt(sim.address, sim.ledger().device_epoch, 1n));
   const fresh = newWallet();

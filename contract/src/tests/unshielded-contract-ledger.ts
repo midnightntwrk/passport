@@ -227,6 +227,25 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   });
 
   const supportedPayee = states.get(payee.addressHex)!;
+  await t.test('a matching deposit verifier cannot override a retired recipient version', async t => {
+    // Keep the schema 8 layout and verifier identical, changing only the advertised version.
+    const retired = RuntimeState.deserialize(supportedPayee.serialize());
+    const original = payee.state;
+    payee.setCounter('spec_version', 6n);
+    retired.data = payee.state;
+    payee.state = original;
+    states.set(payee.addressHex, retired);
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    order.length = 0;
+    try {
+      await assert.rejects(payFromWallet, /unsupported_recipient: schema 8 required/);
+      assert.equal(signer.mock.callCount(), 0);
+      assert.deepEqual(order, []);
+    } finally {
+      states.set(payee.addressHex, supportedPayee);
+    }
+  });
+
   for (const capability of ['missing deposit operation', 'unrecognised deposit verifier'] as const) {
     await t.test(`${capability} is refused before approval or submission`, async t => {
       const payeeFixture = new RuntimeState();

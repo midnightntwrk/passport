@@ -88,7 +88,7 @@ export interface JubjubAuthorisation {
   /** The device's current use counter — the rolling-entry position
    *  (AUTH-9). Not part of the challenge; bound by entry consumption. */
   use_counter: bigint;
-  device_id?: bigint;
+  device_id: bigint;
   sig_r: JubjubPoint;
   sig_s: bigint;
   grind_nonce: bigint;
@@ -303,7 +303,7 @@ export interface K256Authorisation {
   /** The device's current use counter — the rolling-entry position
    *  (AUTH-9). Not part of the challenge; bound by entry consumption. */
   use_counter: bigint;
-  device_id?: bigint;
+  device_id: bigint;
   sig: EcdsaSignature;
   /** The device's envelope id: the signature covers
    *  SHA-256(prefix(envelope) || challenge) (`envelope_digest` in the
@@ -453,21 +453,27 @@ export const k256Challenges = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type AnyDevice = JubjubDevice | K256Device | P256Device;
+export type EnrolledDevice<D extends AnyDevice = AnyDevice> = D & { readonly deviceId: bigint };
 export type Authorisation = JubjubAuthorisation | K256Authorisation | P256Authorisation;
 
-/** Bind the same credential to one enrolment without changing other uses of
- * the signer. The initial device and recovery successor have id zero. */
-export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): D & { readonly deviceId: bigint } {
-  if (typeof deviceId !== 'bigint' || deviceId < 0n || deviceId > 0xffffn) {
-    throw new RangeError('device id must be a Uint16');
+export function checkedDeviceId(id: bigint | undefined): bigint {
+  if (id === undefined) {
+    throw new Error('An explicit device ID is required. Use the device returned by addDevice or deviceAtId, including ID 0');
   }
-  return Object.create(device, { deviceId: { value: deviceId, enumerable: true } });
+  if (typeof id !== 'bigint' || id < 0n || id > 0xffffn) throw new RangeError('device id must be a Uint16');
+  return id;
+}
+
+/** Bind a credential to one enrolment without changing its other uses.
+ * The initial device and recovery successor have ID zero. */
+export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): EnrolledDevice<D> {
+  return Object.create(device, { deviceId: { value: checkedDeviceId(deviceId), enumerable: true } });
 }
 
 /** The trailing circuit arguments an Authorisation expands to, in the
  *  order the arm's gated circuits declare them. */
 export function authArgs(a: Authorisation): unknown[] {
-  const deviceId = a.device_id ?? 0n;
+  const deviceId = checkedDeviceId(a.device_id);
   if (a.arm === 'p256') {
     const { arm, ...auth } = a;
     return [{ ...auth, device_id: deviceId }];

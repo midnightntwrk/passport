@@ -34,7 +34,7 @@ import {
   emptyCoinStore,
   type CoinStorePrivateState,
 } from '../wallet/witnesses.js';
-import { authArgs, deviceCallContext, deviceAtId, JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder } from '../wallet/signer.js';
+import { authArgs, deviceCallContext, deviceAtId, JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder, type EnrolledDevice } from '../wallet/signer.js';
 import { hexToBytes } from '../wallet/hex.js';
 import { readAccountLedger } from '../wallet/account-ledger.js';
 
@@ -55,7 +55,7 @@ export class AccountSim {
   readonly addressHex: string = sampleContractAddress();
   readonly address: Uint8Array;
   readonly coinPk = { bytes: new Uint8Array(randomBytes(32)) };
-  readonly device: JubjubDevice;
+  readonly device: EnrolledDevice<JubjubDevice>;
   readonly initialDeviceSalt = new Uint8Array(randomBytes(32));
   state: any;
   privateState: CoinStorePrivateState;
@@ -66,7 +66,7 @@ export class AccountSim {
   private constructor(opts: SimOptions) {
     this.contract = new Contract(makeWitnesses());
     this.impure = this.contract.impureCircuits;
-    this.device = JubjubDevice.generate();
+    this.device = deviceAtId(JubjubDevice.generate(), 0n);
     this.address = hexToBytes(this.addressHex.replace(/^0x/, ''));
     this.now = opts.time ?? 1_800_000_000;
     this.privateState = emptyCoinStore();
@@ -186,7 +186,7 @@ export class AccountSim {
   }
 
   /** Submit the inner entry, then bind the signer to its allocated ID. */
-  async enrolDevice(): Promise<JubjubDevice> {
+  async enrolDevice(): Promise<EnrolledDevice<JubjubDevice>> {
     const fresh = JubjubDevice.generate();
     const id = this.ledger().next_device_id;
     const entry = this.entryFor(fresh);

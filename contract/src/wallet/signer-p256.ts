@@ -13,7 +13,7 @@ export interface P256GrantAuthorisation {
   /** Selects one of two in-circuit reconstructed JSON shapes, not a digest. */
   chrome_grease: boolean;
 }
-export interface P256Authorisation extends P256GrantAuthorisation { use_counter: bigint; device_id?: bigint }
+export interface P256Authorisation extends P256GrantAuthorisation { use_counter: bigint; device_id: bigint }
 
 export class P256Grantee {
   readonly arm = 'p256' as const;

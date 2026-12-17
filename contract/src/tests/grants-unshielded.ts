@@ -560,7 +560,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
   funding: {
     testId: 'grants-e4-funding',
     description:
-      'GRANTS-E4: the unshielded arm funded on node. A spec_version = 2 account deployed in waves, both device arms live, '
+      'GRANTS-E4: the unshielded arm funded on node. A schema 8 account deployed in waves, both device arms live, '
       + 'a non-native color faucet-minted to the funding wallet and deposited into the account through deposit_unshielded, '
       + 'and the NIGHT arm skipped with its price',
     note:
@@ -871,7 +871,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
     verifierBytes: w.verifierBytes, retiresAuthority: w.retiresAuthority,
   }));
 
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   const encKeys = generateEncKeyPair();
   const account: CustodyAccount = await call(
     `deploy:account (${plan.length} waves + activate)`, 'account (wave deploy)',
@@ -901,9 +901,9 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
   }));
 
   step('S0: the k256 owner device enrols a jubjub device (cross-arm)');
-  const jDevice = deviceAtId(JubjubDevice.generate(), 1n);
   const addTx = await call('add_device_with_k256 (enrol the jubjub device)', 'add_device_with_k256',
-    () => account.addDevice(device, jDevice));
+    () => account.addDevice(device, JubjubDevice.generate()));
+  const jDevice = addTx.device;
   const l1 = await waitForLedger(
     () => account.ledgerState(),
     'device nonce advanced by the enrolment; two devices live',
@@ -995,7 +995,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
     const after = await waitForLedger(
       () => account.ledgerState(),
       `grant ${name} recorded`,
-      (l) => l.grants.member(id) && l.device_nonces.lookup(signer.deviceId ?? 0n) === before.device_nonces.lookup(signer.deviceId ?? 0n) + 1n,
+      (l) => l.grants.member(id) && l.device_nonces.lookup(signer.deviceId) === before.device_nonces.lookup(signer.deviceId) + 1n,
     );
     const rec = recordOf(after, id)!;
     const row = {
@@ -1008,8 +1008,8 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
       grantId: bytesToHex(id),
       txId: tx.txId,
       record: rec,
-      authNonceBefore: before.device_nonces.lookup(signer.deviceId ?? 0n).toString(),
-      authNonceAfter: after.device_nonces.lookup(signer.deviceId ?? 0n).toString(),
+      authNonceBefore: before.device_nonces.lookup(signer.deviceId).toString(),
+      authNonceAfter: after.device_nonces.lookup(signer.deviceId).toString(),
       roundBefore: before.round.toString(),
       roundAfter: after.round.toString(),
       issuedAtEqualsRound: rec.issued_at === after.round.toString(),

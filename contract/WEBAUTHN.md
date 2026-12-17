@@ -91,16 +91,18 @@ This is not an attestation-verification service.
 const credential = await createBrowserCredential(
   location.hostname, location.origin, 'My account',
 );
-const device = new P256Device(
+const credentialSigner = new P256Device(
   credential.pk, credential.rpId, credential.origin,
   browserAssertionProvider(credential.credentialId, credential.rpId),
 );
-await account.addDevice(existingDevice, device);
+const { device, deviceId } = await account.addDevice(existingDevice, credentialSigner);
 await account.rotateEncKey(device, newEncryptionKey);
 ```
 
+Save the enrolment `deviceId` with the account and epoch. Keep it distinct
+from the WebAuthn credential ID. On reconnect, use `deviceAtId(credentialSigner, deviceId)`.
 Persist the credential ID, public key, RP ID and origin as credential
-metadata; the assertion provider can also bridge a browser to a separate
+metadata. The assertion provider can also bridge a browser to a separate
 prover process. `softwarePasskey` lives only in the test fixtures and uses
 OpenSSL to provide an independent signing oracle.
 

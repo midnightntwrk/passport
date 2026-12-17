@@ -10,7 +10,7 @@ import { Contract, type Witnesses } from '../wallet/contract.js';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
 import { readAccountLedger } from '../index.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
-import { JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
+import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
   type AnyGrantee } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { softwarePasskey } from './p256-fixtures.js';
@@ -222,7 +222,7 @@ test('missing node data fails closed without a wall-clock or indexer fallback', 
 test('finite grant issuance checks expiry before and after an owner signature', async () => {
   const f = fixture();
   (f.account as any).requireUseCounter = async () => ({ counter: 0n, epoch: 2n });
-  const device = new JubjubDevice(31n), original = device.sign.bind(device);
+  const device = deviceAtId(new JubjubDevice(31n), 0n), original = device.sign.bind(device);
   let signs = 0;
   device.sign = (...args) => { signs++; return original(...args); };
   const scope = readOnlyScope({ readPkHash: b(1), expiresAt: 1000n });
@@ -237,10 +237,10 @@ test('finite grant issuance checks expiry before and after an owner signature', 
 });
 
 test('a definite node refusal of a supplied grant authorisation is dispatched once', async () => {
-  const f = fixture(), device = new JubjubDevice(32n);
+  const f = fixture(), device = deviceAtId(new JubjubDevice(32n), 0n);
   const scope = readOnlyScope({ readPkHash: b(1), expiresAt: 0n });
   const id = b(2), salt = b(3);
-  const auth = device.sign(jubjubChallenges.issueGrant(await f.account.callContext(), device.pk, id, scopeDigest(salt, scope), scope.read), 0n);
+  const auth = device.sign(jubjubChallenges.issueGrant(await f.account.callContext(device), device.pk, id, scopeDigest(salt, scope), scope.read), 0n);
   f.state.failSubmission = true;
   await assert.rejects(() => f.account.issueGrantWithAuth(id, scope, salt, auth), /1010: Invalid Transaction: grant already active/);
   assert.equal(f.state.submissions, 1);
@@ -249,7 +249,7 @@ test('a definite node refusal of a supplied grant authorisation is dispatched on
 test('high-level issuance makes one dispatch and reevaluates expiry on caller retry', async () => {
   const f = fixture();
   (f.account as any).requireUseCounter = async () => ({ counter: 0n, epoch: 2n });
-  const device = new JubjubDevice(32n), original = device.sign.bind(device);
+  const device = deviceAtId(new JubjubDevice(32n), 0n), original = device.sign.bind(device);
   let signs = 0;
   device.sign = (...args) => { signs++; return original(...args); };
   const scope = readOnlyScope({ readPkHash: b(1), expiresAt: 2000n });
@@ -319,16 +319,16 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   const f = fixture();
   const unusable = { ...pinned, recipientKind: 1n, opWithdrawUnshielded: true };
   assert.throws(() => describeContractGrantRecipient(unusable), /recipient kind incompatible/);
-  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), target, unusable, b(2)), /recipient kind incompatible/);
-  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), target, pinned, b(2)), /unsupported_scheme/);
-  await assert.rejects(() => f.account.issueGrant(JubjubDevice.generate(), b(3), pinned, b(2)), /grantee credential/);
+  await assert.rejects(() => f.account.issueGrant(deviceAtId(JubjubDevice.generate(), 0n), target, unusable, b(2)), /recipient kind incompatible/);
+  await assert.rejects(() => f.account.issueGrant(deviceAtId(JubjubDevice.generate(), 0n), target, pinned, b(2)), /unsupported_scheme/);
+  await assert.rejects(() => f.account.issueGrant(deviceAtId(JubjubDevice.generate(), 0n), b(3), pinned, b(2)), /grantee credential/);
   assert.equal(confirmations, 0);
   assert.equal(f.state.submissions, 0);
 });
 
 test('K256 contract payment refuses envelope 1 before signing', async t => {
   const f = fixture();
-  const device = new K256Device(17n, 1n);
+  const device = deviceAtId(new K256Device(17n, 1n), 0n);
   const sign = t.mock.method(device, 'sign');
   await assert.rejects(() => f.account.withdrawUnshieldedToContract(device, b(5), 1n, b(9)), /K256 contract payment requires envelope 0/);
   assert.equal(sign.mock.callCount(), 0);

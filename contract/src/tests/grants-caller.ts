@@ -15,7 +15,7 @@ import { createProviders, managedPath, zkConfigPath, userAddressBytes } from '..
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
-import { JubjubDevice, JubjubGrantee, originHash, spendScope, openingOf, jubjubGrantChallenges, grantAuthArgs } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, JubjubGrantee, originHash, spendScope, openingOf, jubjubGrantChallenges, grantAuthArgs } from '../wallet/signer.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { runScenario, step, sleep } from './runner.js';
 import { writeEvidence } from './evidence.js';
@@ -32,7 +32,7 @@ await runScenario('caller-bound scoped grants', async () => {
     console.log(`  accepted ${label}: ${txId}`);
   };
   const ctx = await setupWallet();
-  const owner = JubjubDevice.generate();
+  const owner = deviceAtId(JubjubDevice.generate(), 0n);
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner, generateEncKeyPair());
   assert.equal((await account.ledgerState()).spec_version, 8n);
   const proxyPath = path.join(managedPath, 'probe-grant-caller');

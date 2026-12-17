@@ -654,14 +654,14 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
         await acc.call(
           'rotate_enc_key_with_jubjub',
           newKey,
-          ...authArgs({ arm: 'jubjub', pk: a.pk, use_counter: 0n, sig_r: a.sig_r, sig_s: a.sig_s, grind_nonce: a.grind_nonce }),
+          ...authArgs({ arm: 'jubjub', pk: a.pk, device_id: 0n, use_counter: 0n, sig_r: a.sig_r, sig_s: a.sig_s, grind_nonce: a.grind_nonce }),
         );
       } else {
         const a = grantee.sign(k256Challenges.rotateEncKey(ctx, grantee.pk, newKey));
         await acc.call(
           'rotate_enc_key_with_k256',
           newKey,
-          ...authArgs({ arm: 'k256', pk: a.pk, use_counter: 0n, sig: a.sig, envelope: a.envelope }),
+          ...authArgs({ arm: 'k256', pk: a.pk, device_id: 0n, use_counter: 0n, sig: a.sig, envelope: a.envelope }),
         );
       }
     },

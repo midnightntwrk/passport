@@ -18,6 +18,7 @@ import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setu
 import { userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
 import {
+  deviceAtId, type EnrolledDevice,
   JubjubDevice, JubjubGrantee, K256Grantee, jubjubGrantChallenges,
   k256GrantChallenges, originHash, openingOf, spendScope,
 } from '../wallet/signer.js';
@@ -72,7 +73,7 @@ await runScenario('recovery-conformance', async () => {
 
   step('setup: wallet, account with birth artefacts and a 60 s window');
   const ctx = await setupWallet();
-  const device = JubjubDevice.generate();
+  const device = deviceAtId(JubjubDevice.generate(), 0n);
   const encKeys = generateEncKeyPair();
   const birth = newRecoverySecret();
   const account = await CustodyAccount.deploy(
@@ -126,7 +127,7 @@ await runScenario('recovery-conformance', async () => {
       pending: state.pending_recovery, encKey: state.enc_key,
     }, (_, value) => typeof value === 'bigint' ? value.toString() : value);
   };
-  const issueGrant = async (index: number, owner: JubjubDevice) => {
+  const issueGrant = async (index: number, owner: EnrolledDevice<JubjubDevice>) => {
     const grant = grants[index];
     const tx = await account.issueGrant(owner, grant.id, scope, grant.salt);
     const state = await waitForLedger(() => account.ledgerState(), `grant ${index} issued in the live epoch`,
@@ -277,7 +278,7 @@ await runScenario('recovery-conformance', async () => {
   assert(vk !== null && eqBytes(vk, encKeys.secretKey), 'the on-chain wrap restores the encryption secret (REC-7)');
 
   step('submission records the pending recovery');
-  const successor = JubjubDevice.generate();
+  const successor = deviceAtId(JubjubDevice.generate(), 0n);
   const successorSecret = newRecoverySecret();
   const successorRecoveryPk = recoveryKey(successorSecret.field).pk;
   const nowUpper = BigInt(Math.floor(Date.now() / 1000) + 60);
@@ -365,7 +366,7 @@ await runScenario('recovery-conformance', async () => {
   );
 
   step('a later recovery cannot reactivate either old grant');
-  const finalDevice = JubjubDevice.generate();
+  const finalDevice = deviceAtId(JubjubDevice.generate(), 0n);
   const finalRecoveryPk = recoveryKey(newRecoverySecret().field).pk;
   const laterSubmit = await account.recoverSubmit(s3.field, finalDevice, finalRecoveryPk,
     BigInt(Math.floor(Date.now() / 1000) + 60));

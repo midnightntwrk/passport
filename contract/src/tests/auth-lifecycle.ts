@@ -12,7 +12,7 @@ import { runScenario, step, waitForLedger } from './runner.js';
 import { writeEvidence } from './evidence.js';
 import { standardSetup, expectAbort } from './flow.js';
 import { userAddressBytes } from '../node/wallet.js';
-import { deviceAtId, k256Challenges, K256Device, SECP256K1_N } from '../wallet/signer.js';
+import { k256Challenges, K256Device, SECP256K1_N } from '../wallet/signer.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
 import { Contract } from '../wallet/contract.js';
 
@@ -38,7 +38,7 @@ await runScenario('auth-lifecycle', async () => {
   step('test 6a: add_device assigns a stable ID to the new device');
   const fresh = K256Device.generate();
   const addTx = await s.account.addDevice(s.device, fresh);
-  const enrolled = deviceAtId(fresh, addTx.deviceId);
+  const enrolled = addTx.device;
   details.addDeviceTx = addTx.txId;
   details.deviceId = addTx.deviceId.toString();
   const initial = await waitForLedger(
@@ -49,8 +49,8 @@ await runScenario('auth-lifecycle', async () => {
   assert.deepEqual(initial.devices.lookup(enrolled.deviceId), enrolled.entryAt(s.account.addressBytes, 0n, 0n));
 
   step('test 6b: rotation preserves the assigned ID and resets the credential counter');
-  const second = deviceAtId(K256Device.generate(), enrolled.deviceId);
-  const rotation = await s.account.rotateDevice(enrolled, second);
+  const rotation = await s.account.rotateDevice(enrolled, K256Device.generate());
+  const second = rotation.device;
   details.rotateDeviceTx = rotation.txId;
   const rotated = await waitForLedger(
     () => s.account.ledgerState(),
@@ -109,7 +109,7 @@ await runScenario('auth-lifecycle', async () => {
   // the discrete-log/forgery game. Assert the values passed are in the
   // scalar/point domains and that no argument equals sk.
   const probe = K256Device.generate();
-  const ctx = await s.account.callContext();
+  const ctx = await s.account.callContext(s.device);
   const auth = probe.sign(k256Challenges.withdrawUnshielded(ctx, probe.pk, NIGHT, 1n, recipient), 0n);
   const provingInputs: Array<[string, string]> = [
     ['pk.x', auth.pk.x.toString(16)],

@@ -2,6 +2,14 @@
 
 A schema-8 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
 
+**Draft grant profile.** Check `account.grantProfile` or the `grantProfile`
+returned by `authenticationGrantCapabilities`. This schema 8 wallet permits
+a grantee key already enrolled on the account, including the issuer's key.
+That departs from [accepted MIP-0033 GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293),
+which requires refusal when the authoriser knows of the enrolment. The
+[amendment](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal)
+remains a local proposal. A consent warning does not satisfy accepted GR-2.
+
 ## Store ownership across key rotation
 
 Store **the network and owner ACC address** when the application verifies ownership of a resource. For each later action, read that owner from the resource and accept the grant ID and supported signing arm from the submitter. The account derives the ID from the proof's grantee key, origin, and slot, and checks its authority for this caller and operation.
@@ -75,7 +83,8 @@ const element: AuthenticationRequestElement = {
     expires_at: expiresAt,
   },
 };
-const receipt = await account.issueAuthenticationGrant(device, {
+const issuer = deviceAtId(credential, savedDeviceId);
+const receipt = await account.issueAuthenticationGrant(issuer, {
   clientId,
   grantee: granteeCredential,
   element,

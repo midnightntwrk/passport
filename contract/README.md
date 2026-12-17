@@ -3,8 +3,18 @@
 The Account Custody Contract (ACC) combines native-asset custody, multi-key
 account authorisation, scoped grants, and recovery in one deployed account.
 This README describes the implementation, its validation, and known limitations.
-The canonical MIPs define the standards; this repository supplies a reference
+The canonical MIPs define the standards. This repository supplies a reference
 implementation, tests, and dated evidence, including known deviations.
+
+**Schema 8 uses a draft grant policy.** The wallet implements
+the [local proposal for same-account key reuse](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
+[Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
+require an authoriser to refuse a grantee key it knows is a device key on
+the same account. This wallet permits that reuse, including the issuer's
+key. It therefore **does not conform to accepted GR-2**. The exported
+`GRANT_PROFILE`, `account.grantProfile`, authentication capabilities and
+consent warnings identify the draft. Applications requiring accepted GR-2
+must refuse known device keys before requesting grant issuance.
 
 **Reconciled 2026/11/02 against Passport
 [`eb7c51f6aabdf40376085d477f15eb3575eee6ef`](https://github.com/midnightntwrk/passport/tree/eb7c51f6aabdf40376085d477f15eb3575eee6ef).**
@@ -57,9 +67,11 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 8 and the recognised payment verifier keys on both sides. Before requesting approval, it
-checks that the two accounts are distinct and the payer's mirror covers the amount
-in the selected color. K256 contract payments require envelope 0 whether the
+schema 8 and the recognised payment verifier keys on both sides. It also
+reads the recipient ledger and rechecks its round before proving. A matching
+deposit verifier alone cannot establish a supported ledger layout. Before
+requesting approval, the wallet checks that the accounts are distinct
+and that the payer's balance covers the amount in the selected color. K256 contract payments require envelope 0 whether the
 signer is the owner's device or a grantee. An enrolled K256 device can issue
 the grant with envelope 0 or 1.
 The grant pins the immediate payee by
@@ -180,25 +192,32 @@ stops at 65,536. At that point additions fail and existing devices can still act
 rotate or be removed. Recovery clears all enrolments, advances the epoch and
 starts allocation again. Store the account and epoch with any saved ID.
 
+All high-level owner calls, including counter discovery, require an
+`EnrolledDevice`. Select ID 0 explicitly for a fixed initial credential or
+a recovery successor. Signed-passkey onboarding returns a bound device.
+Use the returned signer after each addition or rotation.
+
 ```ts
-const { deviceId } = await account.addDevice(owner, phone)
-const enrolled = deviceAtId(phone, deviceId)
-await account.rotateDevice(enrolled, replacement)
-await account.removeDeviceById(owner, deviceId)
+const owner = deviceAtId(initial, 0n)
+const phone = await account.addDevice(owner, phoneKey)
+await account.withdrawUnshielded(phone.device, color, amount, recipient)
+const rotated = await account.rotateDevice(phone.device, replacementKey)
+await account.withdrawUnshielded(rotated.device, color, amount, recipient)
+await account.removeDeviceById(owner, phone.deviceId)
 ```
 
-Use `deviceAtId(replacement, deviceId)` after rotation. Rotation requires the
-current credential, resets its use counter and keeps the ID and grants. Removal
-requires a different live device and only the target ID. It needs neither a
-target signature nor its key or current counter. The caller cannot remove itself.
+`addDevice` and `rotateDevice` return `{ txId, deviceId, device }` and leave
+the supplied credential unchanged. The original can already represent another
+enrolment. An unbound credential fails before signing or searching ID 0.
+`addDeviceEntry` accepts a commitment and returns only `{ txId, deviceId }`.
+Save the ID with its account and epoch. On reconnect, use
+`deviceAtId(credential, savedId)` with the current credential.
 
-When checking a target credential with `removeDevice`, specify its enrolment
-explicitly, including `deviceAtId(initial, 0n)` for the initial device.
-The wallet rejects a missing ID before signing because one key can identify
-several enrolments. Use `removeDeviceById` if only the ID is available.
-
-Both `addDevice` and `addDeviceEntry` return `{ txId, deviceId }`. Save the ID
-with the account and epoch before the device rotates its credential.
+Rotation requires the current credential, resets its use counter and keeps the
+ID and grants. To check the target credential before removal, pass its bound
+device to `removeDevice(owner, target)`. To remove a lost device, use
+`removeDeviceById(owner, id)` with a different live signer. Only the target ID
+is needed. The caller cannot remove itself.
 
 **Concurrent rotation.** A phone can sign `removeDeviceById(phone, laptopId)`
 once. Even if the laptop rotates its key twice and issues a grant before the
@@ -432,12 +451,13 @@ to choose a destination explicitly; historical receipts are not the default.
 ### Device reconnection and counter discovery
 
 The high-level client's counter hints are scoped to the account, device epoch,
-authorisation arm, public key, and signing profile. The k256 envelope and both
+enrolment ID, authorisation arm, public key, and signing profile. The k256 envelope and both
 P-256 policy fields are part of that profile. Every hint is checked against
 current ledger membership before use. Successful calls advance the matching
 hint; recovery observed locally or through the ledger invalidates old epochs.
 
-`resolveUseCounter(device)` retains its `Promise<bigint>` API. Each call performs
+`resolveUseCounter(device)` accepts a bound device and returns a
+`Promise<bigint>`. Each call performs
 at most 4096 membership probes. If no entry is found, it throws
 `DeviceCounterSearchExhaustedError`, whose `result.cursor` resumes the search.
 An exhausted page means that this search did not find the entry. It does not
@@ -466,7 +486,8 @@ if (page.status === 'found') {
 }
 ```
 
-Cursors and hints are JSON-safe, caller-owned data. Restore a position hint with
+Cursors and hints are JSON-safe, caller-owned data. Discard any older hint
+or cursor with no enrolment ID and start a fresh search. Restore a position hint with
 `resolveUseCounter(device, { hint })`; export the latest advanced position with
 `deviceCounterHint(device)` after a successful operation. A hint contains no
 private key, but it identifies a credential and its activity, so keep it in

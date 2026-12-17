@@ -31,6 +31,13 @@ the examples above for fresh schema 8 accounts. The earlier
 still required a new signature after rotation. No existing account acquires
 these rules through a wallet update.
 
+**Grant profile status.** The schema 8 wallet implements the same-account
+key reuse rule proposed in §4. This departs from the refusal required by
+[accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293).
+The wallet exposes the draft status through `account.grantProfile` and its
+consent warnings. Upstream adoption remains open. An authoriser following
+the accepted text must still refuse a known device key on that account.
+
 The [contract](../../../contract/contracts/account.compact) stores
 `device_nonces[id]` alongside each rolling device commitment. Activation,
 enrolment and recovery start each new ID at zero. A successful owner call

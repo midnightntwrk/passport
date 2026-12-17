@@ -78,7 +78,7 @@ await runScenario('auth-conformance', async () => {
 
   step('test 2: rejection matrix (each single fault aborts, no state change)');
   const matrix: Record<string, string> = {};
-  const ctxNow = async () => s.account.callContext();
+  const ctxNow = async () => s.account.callContext(s.device);
   const counterNow = async () => s.account.resolveUseCounter(s.device);
 
   // (a) wrong sig.s
@@ -160,7 +160,7 @@ await runScenario('auth-conformance', async () => {
   // ── Test 5: deposit independence (AUTH-8) ─────────────────────────────────
 
   step('test 5: a deposit lands between signing and submission; the authorisation survives');
-  const ctx = await s.account.callContext();
+  const ctx = await s.account.callContext(s.device);
   const pending = s.device.sign(
     k256Challenges.withdrawUnshielded(ctx, s.device.pk, NIGHT, SPEND, recipient),
     await s.account.resolveUseCounter(s.device),

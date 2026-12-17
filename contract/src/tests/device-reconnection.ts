@@ -7,7 +7,10 @@ import {
   CustodyAccount, DeviceCounterCursorError, DeviceCounterSearchExhaustedError,
   type DeviceCounterCursor, type DeviceCounterHint, type DeviceCounterSearchResult,
 } from '../wallet/account.js';
-import { JubjubDevice, K256Device, P256Device, authArgs, deviceAtId, jubjubChallenges, type AnyDevice } from '../wallet/signer.js';
+import {
+  type AnyDevice, type EnrolledDevice, JubjubDevice, JubjubGrantee, K256Device, P256Device,
+  authArgs, deviceAtId, jubjubChallenges, openingOf, spendScope,
+} from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { AccountSim } from './sim.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
@@ -43,7 +46,7 @@ function membership() {
   };
   return {
     address, account: client(address, state), fresh: () => client(address, state),
-    put: (device: AnyDevice, counter: bigint) => entries.set(device.deviceId ?? 0n, device.entryAt(address, epoch, counter)),
+    put: (device: EnrolledDevice, counter: bigint) => entries.set(device.deviceId, device.entryAt(address, epoch, counter)),
     clear: () => entries.clear(),
     changeEpoch: () => { epoch++; authNonce++; entries.clear(); },
     changeNonce: () => { authNonce++; },
@@ -59,7 +62,7 @@ function exhausted(result: DeviceCounterSearchResult): DeviceCounterCursor {
 }
 
 test('fresh pages cover 4095, 4096, and 20000, and survive a client restart', async () => {
-  const device = new JubjubDevice(11n);
+  const device = deviceAtId(new JubjubDevice(11n), 0n);
   for (const counter of [4095n, 4096n, 20000n]) {
     const h = membership(); h.put(device, counter);
     let account = h.account;
@@ -82,7 +85,7 @@ test('fresh pages cover 4095, 4096, and 20000, and survive a client restart', as
 });
 
 test('a missing ID fails immediately and an unmatched live entry exhausts one search page', async () => {
-  const h = membership(), device = new JubjubDevice(12n);
+  const h = membership(), device = deviceAtId(new JubjubDevice(12n), 0n);
   await assert.rejects(h.account.resolveUseCounter(deviceAtId(device, 1n)), /unknown device entry/);
   await assert.rejects(() => h.account.resolveUseCounter(device, { maxProbes: 3 }), (error: unknown) => {
     assert.ok(error instanceof DeviceCounterSearchExhaustedError);
@@ -125,7 +128,7 @@ test('full K256 envelopes and both P256 policy fields isolate cached counters', 
 });
 
 test('stale high hints support both forward advancement and lower-counter resumption', async () => {
-  const h = membership(), device = new JubjubDevice(14n);
+  const h = membership(), device = deviceAtId(new JubjubDevice(14n), 0n);
   h.put(device, 9000n);
   let result = await h.account.discoverUseCounter(device);
   while (result.status === 'exhausted') result = await h.account.discoverUseCounter(device, { cursor: exhausted(result) });
@@ -149,9 +152,10 @@ test('stale high hints support both forward advancement and lower-counter resump
 });
 
 test('cursor and hint scope, epoch, and numeric bounds are checked', async () => {
-  const h = membership(), device = new JubjubDevice(15n), other = new JubjubDevice(16n);
+  const h = membership(), device = deviceAtId(new JubjubDevice(15n), 0n), other = deviceAtId(new JubjubDevice(16n), 0n);
   const cursor = exhausted(await h.account.discoverUseCounter(device, { maxProbes: 1 }));
   const malformed = [
+    { ...cursor, deviceId: undefined },
     { ...cursor, version: 2 }, { ...cursor, account: '00' }, { ...cursor, epoch: '-1' },
     { ...cursor, epoch: '01' }, { ...cursor, nextCounter: (MAX + 1n).toString() },
     { ...cursor, nextCounter: '1e3' }, { ...cursor, nextCounter: 1 },
@@ -167,7 +171,9 @@ test('cursor and hint scope, epoch, and numeric bounds are checked', async () =>
   const current = exhausted(await h.account.discoverUseCounter(device, { maxProbes: 1 }));
   h.changeEpoch(); h.put(device, 0n);
   await assert.rejects(() => h.account.discoverUseCounter(device, { cursor: current }), /epoch changed/);
-  const oldHint: DeviceCounterHint = { version: 1, account: cursor.account, credential: cursor.credential, epoch: '0', counter: '9000' };
+  const oldHint: DeviceCounterHint = { version: 1, account: cursor.account, credential: cursor.credential,
+    deviceId: '0', epoch: '0', counter: '9000' };
+  await assert.rejects(h.account.discoverUseCounter(device, { hint: { ...oldHint, deviceId: undefined } }), DeviceCounterCursorError);
   const result = await h.account.discoverUseCounter(device, { hint: oldHint, maxProbes: 1 });
   assert.equal(result.status, 'found'); assert.equal(result.probes, 1);
   await assert.rejects(() => h.account.discoverUseCounter(device, { cursor, hint: oldHint }), /not both/);
@@ -176,7 +182,7 @@ test('cursor and hint scope, epoch, and numeric bounds are checked', async () =>
 });
 
 test('Uint64 end is bounded and never produces an overflowing cursor', async () => {
-  const h = membership(), device = new JubjubDevice(17n);
+  const h = membership(), device = deviceAtId(new JubjubDevice(17n), 0n);
   const cursor = exhausted(await h.account.discoverUseCounter(device, { maxProbes: 1 }));
   cursor.nextCounter = MAX.toString();
   let result = await h.account.discoverUseCounter(device, { cursor });
@@ -188,7 +194,7 @@ test('Uint64 end is bounded and never produces an overflowing cursor', async () 
 });
 
 test('legacy registration resets hints without assigning a signing profile', async () => {
-  const h = membership(), device = new K256Device(18n, 1n);
+  const h = membership(), device = deviceAtId(new K256Device(18n, 1n), 0n);
   const unrelated = deviceAtId(new JubjubDevice(25n), 1n);
   h.put(unrelated, 5000n);
   let found = await h.account.discoverUseCounter(unrelated);
@@ -236,19 +242,62 @@ test('fresh discovery authorises real simulated calls and resynchronises after a
   assert.deepEqual(sim.ledger().devices.lookup(device.deviceId), device.entryAt(sim.address, 0n, 8197n));
 });
 
+for (const raw of [JubjubDevice.generate(), K256Device.generate(), softwarePasskey().device]) {
+  test(`addDevice returns a usable ${raw.arm} signer and an unbound credential never probes ID 0`, async t => {
+    const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+    const account = simulationClient(sim);
+    const { device, deviceId } = await account.addDevice(sim.device, raw);
+    assert.equal(device.deviceId, deviceId);
+    assert.equal(raw.deviceId, undefined);
+    const color = new Uint8Array(32), recipient = new Uint8Array(32).fill(5);
+    await sim.call('deposit_unshielded', color, 2n);
+    const probe = t.mock.method(raw, 'entryAt');
+    // @ts-expect-error JavaScript callers can still supply an unbound credential.
+    await assert.rejects(account.withdrawUnshielded(raw, color, 1n, recipient), /explicit device ID/);
+    // @ts-expect-error Discovery must reject this before a counter search.
+    await assert.rejects(account.resolveUseCounter(raw), /explicit device ID/);
+    assert.equal(probe.mock.callCount(), 0);
+    probe.mock.restore();
+    await account.withdrawUnshielded(device, color, 1n, recipient);
+    assert.equal(sim.ledger().unshielded_balances.lookup(color), 1n);
+    assert.equal(sim.ledger().device_nonces.lookup(deviceId), 1n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
+  });
+}
+
+test('a duplicate credential cannot silently issue a grant as ID 0', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const phone = new JubjubDevice(sim.device.sk);
+  const { device: enrolled, deviceId } = await account.addDevice(sim.device, phone);
+  const color = new Uint8Array(32), salt = new Uint8Array(32).fill(2), origin = new Uint8Array(32).fill(3);
+  const scope = spendScope({ withdrawUnshielded: true, color, cap: 2n, expiresAt: 0n });
+  const grantee = new JubjubGrantee(25n);
+  const id = grantee.grantId(sim.address, origin, 0n);
+  // @ts-expect-error A matching public key is insufficient to choose an issuer.
+  await assert.rejects(account.issueGrant(phone, id, scope, salt), /explicit device ID/);
+  assert.equal(sim.ledger().grant_issuers.member(id), false);
+  await account.issueGrant(enrolled, id, scope, salt);
+  assert.equal(sim.ledger().grant_issuers.lookup(id), deviceId);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
+  await account.removeDeviceById(sim.device, deviceId);
+  assert.equal(sim.ledger().devices.member(0n), true);
+  await assert.rejects(account.withdrawUnshieldedWithGrant(grantee, openingOf(scope, salt, origin, 0n),
+    color, 1n, new Uint8Array(32).fill(4)), /grant issuer removed/);
+});
+
 test('the same key in two slots has independent hints and supports rotation and removal by ID', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const account = simulationClient(sim);
-  const { deviceId } = await account.addDevice(sim.device, sim.device);
+  const { deviceId, device: second } = await account.addDevice(sim.device, sim.device);
   assert.equal(deviceId, 1n);
-  const second = deviceAtId(sim.device, deviceId);
   assert.equal(account.deviceCounterHint(sim.device)?.counter, '1');
   assert.equal(account.deviceCounterHint(second)?.counter, '0');
   await assert.rejects(account.discoverUseCounter(second, { hint: account.deviceCounterHint(sim.device) }), DeviceCounterCursorError);
   const replacement = K256Device.generate();
   const rotated = await account.rotateDevice(second, replacement);
   assert.equal(rotated.deviceId, deviceId);
-  await account.rotateEncKey(deviceAtId(replacement, deviceId), new Uint8Array(32).fill(8));
+  await account.rotateEncKey(rotated.device, new Uint8Array(32).fill(8));
   // The surviving device needs only the target ID after a key and counter change.
   await simulationClient(sim).removeDeviceById(sim.device, deviceId);
   assert.equal(sim.ledger().devices.member(deviceId), false);
@@ -264,8 +313,8 @@ test('the wallet submits the original removal after the target rotates twice', a
       assert.equal(phoneSign.mock.callCount(), 1);
       const other = simulationClient(sim);
       const next = K256Device.generate();
-      await other.rotateDevice(laptop, next);
-      await other.rotateDevice(deviceAtId(next, laptop.deviceId), JubjubDevice.generate());
+      const rotated = await other.rotateDevice(laptop, next);
+      await other.rotateDevice(rotated.device, JubjubDevice.generate());
       const result = await sim.call('remove_device_with_jubjub', ...args);
       return { public: { txId: 'removal' }, private: { result } };
     },
@@ -280,13 +329,12 @@ test('removing a shared credential requires an explicit target ID, including zer
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(28n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const account = simulationClient(sim);
   const duplicate = await account.addDevice(sim.device, sim.device);
-  const other = new JubjubDevice(29n);
-  const { deviceId } = await account.addDevice(sim.device, other);
-  const owner = deviceAtId(other, deviceId);
+  const { device: owner } = await account.addDevice(sim.device, new JubjubDevice(29n));
   const before = sim.state;
-  await assert.rejects(account.removeDevice(owner, sim.device), /explicit.*device ID/);
+  // @ts-expect-error Check that untyped callers must also provide the target ID.
+  await assert.rejects(account.removeDevice(owner, new JubjubDevice(sim.device.sk)), /explicit.*device ID/);
   assert.equal(sim.state, before);
-  await account.removeDevice(owner, deviceAtId(sim.device, duplicate.deviceId));
+  await account.removeDevice(owner, duplicate.device);
   assert.equal(sim.ledger().devices.member(duplicate.deviceId), false);
   assert.equal(sim.ledger().devices.member(0n), true);
   await account.removeDevice(owner, deviceAtId(sim.device, 0n));

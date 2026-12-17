@@ -70,9 +70,9 @@ await runScenario('inbox-view-envelope localnet', async () => {
     };
     let aAvailable = true;
     const a = softwarePasskey(), b = softwarePasskey();
-    const aDevice = new P256Device(a.pk, TEST_RP, TEST_ORIGIN, challenge => {
+    const aDevice = deviceAtId(new P256Device(a.pk, TEST_RP, TEST_ORIGIN, challenge => {
       assert.ok(aAvailable, 'A must be unavailable during fresh B restore'); return a.assertion(challenge);
-    });
+    }), 0n);
     const aPrf = random(), bPrf = random();
     const initialView = generateEncKeyPair();
     const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), aDevice, initialView);
@@ -109,7 +109,9 @@ await runScenario('inbox-view-envelope localnet', async () => {
     }
     step('same account: provision A and enrol independent ES256 credential B');
     await appendEnvelope('envelope A / generation 0', await sealViewEnvelope(context, roster.a.readPk, initialView.secretKey, roster.a.signingPk));
-    label = 'enrol B'; await record(label, (await account.addDevice(aDevice, b.device)).txId);
+    label = 'enrol B';
+    const enrolledB = await account.addDevice(aDevice, b.device);
+    await record(label, enrolledB.txId);
     await appendEnvelope('envelope B / generation 0', await sealViewEnvelope(context, roster.b.readPk, initialView.secretKey, roster.b.signingPk));
     label = 'faucet deployment';
     const faucet = await deployFaucet(ctx.walletCtx);
@@ -144,7 +146,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       reader.secretKey.fill(0);
       const finalChallenge = random();
       assertionMaterial(finalChallenge, b.policy, recovered.signingKey, await b.assertion(finalChallenge));
-      const restoredDevice = deviceAtId(new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion), 1n);
+      const restoredDevice = deviceAtId(new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion), enrolledB.deviceId);
       await freshProviders.privateStateProvider.set(fresh.privateStateId, emptyCoinStore(recovered.viewSecret));
       const coins = inboxWalk(ledger, recovered.viewSecret); assert.equal(coins.length, 1);
       const history = await enumerateContractActions(account.address);

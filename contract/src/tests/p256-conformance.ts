@@ -65,23 +65,28 @@ await runScenario('P-256/WebAuthn on-node', async () => {
 
   step('deploy passkey-first account; activate enrolled RP/origin');
   const f = softwarePasskey();
-  const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), f.device, generateEncKeyPair());
-  const j = deviceAtId(JubjubDevice.generate(), 1n), k = deviceAtId(K256Device.generate(), 2n);
-  label = 'p256 adds jubjub'; await record(label, await account.addDevice(f.device, j));
-  label = 'jubjub adds k256'; await record(label, await account.addDevice(j, k));
+  const initial = deviceAtId(f.device, 0n);
+  const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), initial, generateEncKeyPair());
+  label = 'p256 adds jubjub';
+  const jubjub = await account.addDevice(initial, JubjubDevice.generate());
+  await record(label, jubjub);
+  label = 'jubjub adds k256';
+  const k256 = await account.addDevice(jubjub.device, K256Device.generate());
+  await record(label, k256);
+  const j = jubjub.device, k = k256.device;
   const second = softwarePasskey();
   label = 'k256 adds p256'; await record(label, await account.addDevice(k, second.device));
 
   step('same operation under every arm: first observation plus two repeats');
-  for (const device of [j, k, f.device]) {
+  for (const device of [j, k, initial]) {
     for (let i = 0; i < 3; i++) {
       label = `rotate_enc_key_with_${device.arm}/${i}`;
       await record(label, await account.rotateEncKey(device, rnd()));
     }
   }
   step('bypass adapter: tampered policy, argument, signature and stale authorisation fail locally');
-  const key = rnd(), context = await account.callContext();
-  const auth = await f.device.sign(p256Challenges.rotateEncKey(context, f.pk, key), await account.resolveUseCounter(f.device));
+  const key = rnd(), context = await account.callContext(initial);
+  const auth = await initial.sign(p256Challenges.rotateEncKey(context, f.pk, key), await account.resolveUseCounter(initial));
   const before = (await account.ledgerState()).device_nonces.lookup(0n);
   await assert.rejects(() => account.rotateEncKeyWithAuth(key, { ...auth, policy: { ...auth.policy, rp_id_hash: rnd() } }));
   await assert.rejects(() => account.rotateEncKeyWithAuth(rnd(), auth));
@@ -93,9 +98,9 @@ await runScenario('P-256/WebAuthn on-node', async () => {
   step('passkey-authorised grant lifecycle');
   const grantId = second.grantee.grantId(account.addressBytes, originHash(TEST_ORIGIN), 0n);
   label = 'issue_grant_with_p256';
-  await record(label, await account.issueGrant(f.device, grantId,
+  await record(label, await account.issueGrant(initial, grantId,
     readOnlyScope({ expiresAt: 0n, readPkHash: rnd(), rpIdHash: second.policy.rp_id_hash }), rnd()));
-  label = 'revoke_grant_with_p256'; await record(label, await account.revokeGrant(f.device, grantId));
+  label = 'revoke_grant_with_p256'; await record(label, await account.revokeGrant(initial, grantId));
 
   step('native P-256 and complete WebAuthn verifier probes: captured real high-S assertion');
   const providers = await createProviders<keyof Probe.ProvableCircuits<{}>>(ctx.walletCtx, path.join(managedPath, 'probe-p256'));

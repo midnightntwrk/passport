@@ -55,7 +55,6 @@ import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/contract.js';
 import {
-  deviceAtId,
   JubjubDevice,
   K256Device,
   SECP256K1_N,
@@ -81,8 +80,7 @@ await runScenario('auth-coinless (both arms)', async () => {
 
   step('cross-arm enrolment: the k256 device adds a jubjub device');
   const fresh = JubjubDevice.generate();
-  const { txId, deviceId } = await s.account.addDevice(s.device, fresh);
-  const j1 = deviceAtId(fresh, deviceId);
+  const { txId, device: j1 } = await s.account.addDevice(s.device, fresh);
   const l1 = await waitForLedger(
     () => s.account.ledgerState(),
     'device nonce advanced',
@@ -123,7 +121,7 @@ await runScenario('auth-coinless (both arms)', async () => {
   step('gated add_device with tampered k256 sig.s aborts');
   {
     const probe = K256Device.generate();
-    const ctx = await s.account.callContext();
+    const ctx = await s.account.callContext(s.device);
     const counter = await s.account.resolveUseCounter(s.device);
     const newEntry = probe.entryAt(s.account.addressBytes, l2.device_epoch, 0n);
     const auth = s.device.sign(k256Challenges.addDevice(ctx, s.device.pk, newEntry), counter);
@@ -161,7 +159,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     );
     details.identityEntryPlantedTx = planted.txId;
 
-    const ctx = await s.account.callContext();
+    const ctx = await s.account.callContext(s.device);
     const probe = K256Device.generate();
     const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
     const challenge = k256AddDeviceChallengeFixture(ctx.contractAddress, identity, newEntry, ctx.authNonce);
@@ -172,7 +170,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const w = secp256k1ScalarInv(sForged);
     const rForged = secp256k1PointX(secp256k1MulGenerator(secp256k1ScalarMul(z, w))) % SECP256K1_N;
     const forged: K256Authorisation = {
-      arm: 'k256', pk: identity, use_counter: 0n, sig: { r: rForged, s: sForged },
+      arm: 'k256', pk: identity, device_id: 0n, use_counter: 0n, sig: { r: rForged, s: sForged },
       envelope: K256_ENVELOPE_NONE,
     };
     details.identityForgeryAbort = await expectAbort('forged signature under pk = O', () =>
@@ -224,7 +222,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
     const sForged = 0xfeedfacen;
     const forged: JubjubAuthorisation = {
-      arm: 'jubjub', pk: identityJ, use_counter: 0n,
+      arm: 'jubjub', pk: identityJ, device_id: 0n, use_counter: 0n,
       sig_r: ecMulGenerator(sForged), sig_s: sForged, grind_nonce: 0n,
     };
     details.jubjubIdentityForgeryAbort = await expectAbort('forged Schnorr under pk = O', () =>
@@ -368,11 +366,12 @@ await runScenario('auth-coinless (both arms)', async () => {
 
   step('cross-arm enrolment, reverse: the jubjub device adds a k256 device');
   const k2 = K256Device.generate();
+  const previousNonce = (await s.account.callContext(j1)).authNonce;
   const r3 = await s.account.addDevice(j1, k2);
   const l3 = await waitForLedger(
     () => s.account.ledgerState(),
-    'second Jubjub approval',
-    (l) => l.device_nonces.lookup(j1.deviceId) === l2.device_nonces.lookup(j1.deviceId) + 1n,
+    'Jubjub approval after the earlier enrolments',
+    (l) => l.device_nonces.lookup(j1.deviceId) === previousNonce + 1n,
   );
   // 6 entries: the k256 bootstrap device, j1, j2, the two identity entries
   // planted by S12, and k2. The identity entries are unusable but still
@@ -380,7 +379,7 @@ await runScenario('auth-coinless (both arms)', async () => {
   // that AUTH-5 rests on the caller rather than the count.
   if (l3.device_count !== 6n) throw new Error('reverse cross-arm entry did not land');
   details.reverseCrossArmAddTx = r3.txId;
-  console.log(`  accepted tx ${r3.txId}; device nonce ${l2.device_nonces.lookup(j1.deviceId)} -> ${l3.device_nonces.lookup(j1.deviceId)}; devices ${l3.device_count}`);
+  console.log(`  accepted tx ${r3.txId}; device nonce ${previousNonce} -> ${l3.device_nonces.lookup(j1.deviceId)}; devices ${l3.device_count}`);
 
   writeEvidence({
     testId: 'AUTH-COINLESS-ARMS',

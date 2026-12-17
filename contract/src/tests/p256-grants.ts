@@ -10,6 +10,7 @@ import { userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import {
+  deviceAtId,
   originHash, spendScope, readOnlyScope, openingOf, RECIPIENT_USER_ADDRESS,
   type GrantOpening, type PlainScope,
 } from '../wallet/signer.js';
@@ -65,7 +66,8 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
 
   step('deploy passkey-owned v5 account; fund a real unshielded balance');
   const owner = softwarePasskey(), delegate = softwarePasskey();
-  const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner.device, generateEncKeyPair());
+  const initial = deviceAtId(owner.device, 0n);
+  const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), initial, generateEncKeyPair());
   assert.equal((await account.ledgerState()).spec_version, 8n);
   const snapshot = async () => {
     const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
@@ -99,11 +101,11 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   const scope = spendScope({ expiresAt: 0n, withdrawUnshielded: true, color, cap: 12n, perCallCap: 10n,
     recipientKind: RECIPIENT_USER_ADDRESS, recipient, rpIdHash: delegate.policy.rp_id_hash });
   let salt = rnd(), opening = openingOf(scope, salt, origin, 0n);
-  await record('P-256 owner issues P-256 spend grant', await account.issueGrant(owner.device, id, scope, salt));
+  await record('P-256 owner issues P-256 spend grant', await account.issueGrant(initial, id, scope, salt));
   const originalRecord = await account.grantRecord(id);
   assert.ok(originalRecord);
-  const ownerCounter = await account.resolveUseCounter(owner.device);
-  const ownerEntry = owner.device.entryAt(account.addressBytes, (await account.ledgerState()).device_epoch, ownerCounter);
+  const ownerCounter = await account.resolveUseCounter(initial);
+  const ownerEntry = initial.entryAt(account.addressBytes, (await account.ledgerState()).device_epoch, ownerCounter);
   const originalDeviceNonce = (await account.ledgerState()).device_nonces.lookup(0n);
   const sign = async (amount = 5n, grantId = id) => {
     const challenge = p256GrantChallenges.withdrawUnshielded(await account.grantContext(grantId), delegate.pk, color, amount, recipient);
@@ -141,8 +143,8 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
 
   step('accepted spend, nonce replay rejection, and owner-signature independence');
   const nextEnc = rnd();
-  const pendingOwner = await owner.device.sign(
-    p256Challenges.rotateEncKey(await account.callContext(), owner.pk, nextEnc), ownerCounter);
+  const pendingOwner = await initial.sign(
+    p256Challenges.rotateEncKey(await account.callContext(initial), owner.pk, nextEnc), ownerCounter);
   await record('P-256 grantee spends 5 units', await spend(first.auth));
   opening = { ...opening, spentPrev: 5n };
   let ledger = await account.ledgerState();
@@ -164,10 +166,10 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
 
   step('revocation and re-issuance bind distinct incarnations of the same grant');
   const beforeRevocation = await sign(1n);
-  await record('P-256 owner revokes grant', await account.revokeGrant(owner.device, id));
+  await record('P-256 owner revokes grant', await account.revokeGrant(initial, id));
   await reject('revoked grant with pre-revocation signature', () => spend(beforeRevocation.auth, opening, 1n), /grant revoked/);
   salt = rnd();
-  await record('P-256 owner reissues same grant id', await account.issueGrant(owner.device, id, scope, salt));
+  await record('P-256 owner reissues same grant id', await account.issueGrant(initial, id, scope, salt));
   opening = openingOf(scope, salt, origin, 0n);
   const reissued = await account.grantRecord(id);
   assert.ok(reissued);
@@ -183,7 +185,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   step('read-only and caller-restricted grants do not admit a root spend');
   const restricted = async (slot: bigint, restrictedScope: PlainScope, label: string, expected: RegExp) => {
     const restrictedId = delegate.grantee.grantId(account.addressBytes, origin, slot), restrictedSalt = rnd();
-    await record(`issue ${label}`, await account.issueGrant(owner.device, restrictedId, restrictedScope, restrictedSalt));
+    await record(`issue ${label}`, await account.issueGrant(initial, restrictedId, restrictedScope, restrictedSalt));
     const material = await sign(5n, restrictedId);
     const restrictedOpening: GrantOpening = openingOf(restrictedScope, restrictedSalt, origin, slot);
     await reject(label, () => spend(material.auth, restrictedOpening), expected);

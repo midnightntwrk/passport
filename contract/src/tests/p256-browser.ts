@@ -11,7 +11,7 @@ import { inspect } from 'node:util';
 import { build } from 'esbuild';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { P256Device, p256Challenges } from '../wallet/signer-p256.js';
+import { deviceAtId, P256Device, p256Challenges } from '../wallet/signer.js';
 import { type WebAuthnAssertion, type P256PublicKey, validateP256Key, WEBAUTHN_PROFILE } from '../wallet/webauthn.js';
 import { setupWallet, compiledAccountContract } from '../node/setup.js';
 import { serialiseError } from './evidence.js';
@@ -158,7 +158,7 @@ async function scenario() {
     if (!state.account) progress('deploying', `Submitting account deployment transaction ${submissions} (ten waves)…`);
     return submit(...args);
   };
-  const device = new P256Device(credential.pk, rpId, origin, requestAssertion);
+  const device = deviceAtId(new P256Device(credential.pk, rpId, origin, requestAssertion), 0n);
   const dormant = await CustodyAccount.deployDormant(ctx.providers, compiledAccountContract(), device, generateEncKeyPair());
   state.account = dormant.address; evidence.account = dormant.address; save();
   const activation: any = await dormant.activate(device, dormant.salt);
@@ -175,7 +175,7 @@ async function scenario() {
   };
   const before = await snapshot(); evidence.before = before;
   const newKey = generateEncKeyPair().publicKey;
-  const context = await account.callContext(), counter = await account.resolveUseCounter(device);
+  const context = await account.callContext(device), counter = await account.resolveUseCounter(device);
   state.operation = { name: 'Rotate this test account’s encryption key', newKey: hex(newKey), authNonce: context.authNonce.toString() };
   let auth: Awaited<ReturnType<typeof device.sign>>;
   for (;;) {
@@ -218,7 +218,7 @@ async function scenario() {
   // NotAllowedError can also mean timeout/denial; record that distinction.
   purpose = 'cancel';
   const cancelKey = generateEncKeyPair().publicKey;
-  const cancelContext = await account.callContext();
+  const cancelContext = await account.callContext(device);
   state.operation = { name: 'Cancellation check — no change will be submitted', newKey: hex(cancelKey), authNonce: cancelContext.authNonce.toString() };
   for (;;) {
     const proofCount = proofCalls, submittedCount = submissions;

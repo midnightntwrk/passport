@@ -20,7 +20,7 @@ historical copies; it does not maintain a second lifecycle register.
 | [Account recovery](mips/mip-xxxx-account-recovery.md) | Canonical pointer; upstream MIP-0022. |
 | [Signature schemes](mips/mip-xxxx-signature-schemes.md) | Canonical pointer; upstream MIP-0030 supersedes the former general registry draft. |
 | [Prover-key regeneration](mips/mip-xxxx-prover-key-regeneration.md) | Canonical pointer; upstream MIP-0020 under MPS-0039. |
-| [Scoped grants](mips/mip-xxxx-scoped-grants.md) | Local draft; spend scope, lifecycle, connection ceremony and CAIP-25/OWS mapping. |
+| [Scoped grants](mips/mip-xxxx-scoped-grants.md) | Historical draft. [Accepted MIP-0033](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md) is canonical. The [schema 8 wallet](../../contract/README.md#device-ids) follows a [proposed change to GR-2](mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal). |
 | [Grant key authentication amendment](mips/mip-0033-grant-key-authentication-amendment.md) | Schema 6 implements caller-scoped grant authentication. The proposed extension covers on-chain use of grants held by the removed device's key. [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233) · [Upstream review #230](https://github.com/midnightntwrk/passport/issues/230) |
 
 The broader [circuit-artefact reproducibility draft (PR #172)](https://github.com/midnightntwrk/passport/pull/172)

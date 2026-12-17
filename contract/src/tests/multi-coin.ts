@@ -12,6 +12,7 @@ import {
   type CoinStorePrivateState,
 } from '../wallet/witnesses.js';
 import {
+  deviceAtId,
   JubjubDevice, K256Device, JubjubGrantee, K256Grantee,
   jubjubChallenges, k256Challenges, p256Challenges,
   jubjubGrantChallenges, k256GrantChallenges, p256GrantChallenges,
@@ -161,8 +162,8 @@ type Twin = 'user' | 'contract';
 
 function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin = 'user') {
   const signer: any = mode === 'owner'
-    ? profile === 'jubjub' ? new JubjubDevice(31n) : profile === 'p256' ? softwarePasskey().device
-      : new K256Device(32n, profile === 'connector' ? 1n : 0n)
+    ? deviceAtId(profile === 'jubjub' ? new JubjubDevice(31n) : profile === 'p256' ? softwarePasskey().device
+      : new K256Device(32n, profile === 'connector' ? 1n : 0n), 0n)
     : profile === 'jubjub' ? new JubjubGrantee(33n) : profile === 'p256' ? softwarePasskey().grantee
       : new K256Grantee(34n);
   let state: CoinStorePrivateState = twoCoins();

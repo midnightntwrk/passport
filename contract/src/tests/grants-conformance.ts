@@ -835,10 +835,10 @@ function setVerdict(name: string, verdict: Verdict): void {
 const GROUP_META: Record<string, { testId: string; description: string; note: string }> = {
   deploy: {
     testId: 'grants-e2-deploy',
-    description: 'Scoped grants Testing 6: the spec_version = 2 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
+    description: 'Scoped grants Testing 6: the schema 8 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
     // `{waveCount}` is substituted by flushEvidence from the plan this run
     // actually followed, so the note can never disagree with the chain again.
-    note: 'The 30-circuit spec_version = 2 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
+    note: 'The schema 8 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
   },
   issue: {
     testId: 'grants-e2-issue',
@@ -1044,7 +1044,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     circuits: w.circuits,
   }));
 
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   let encKeys: EncKeyPair = generateEncKeyPair();
   const deployLines: string[] = [];
   const account = await withConsoleCapture(deployLines, () =>
@@ -1087,16 +1087,16 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   deployDetails.specVersion1Control =
     'NOT RUN. Testing item 6 also asks that a spec_version = 1 account be shown unable to gain grants. ' +
     'That control needs a compiled v1 (pre-grants) build of the contract, which this tree does not carry: ' +
-    'contracts/account.compact is the spec_version = 6 source with caller-bound grants. ' +
+    'contracts/account.compact targets schema 8. ' +
     'The control is therefore outstanding, and the deploy leg of item 6 is reported without it.';
   setVerdict('deploy', 'PARTIAL');
 
   // ══ S1 cross-arm enrolment ════════════════════════════════════════════════
 
   step('S1: the k256 owner device enrols a jubjub device (cross-arm)');
-  const jDevice = deviceAtId(JubjubDevice.generate(), 1n);
   const addTx = await timed('add_device_with_k256 (enrol jubjub device)', () =>
-    account.addDevice(device, jDevice));
+    account.addDevice(device, JubjubDevice.generate()));
+  const jDevice = addTx.device;
   const l1 = await waitForLedger(
     () => account.ledgerState(),
     'device nonce advanced by the enrolment',
@@ -1148,7 +1148,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     const after = await waitForLedger(
       () => account.ledgerState(),
       `grant ${name} recorded`,
-      (l) => l.grants.member(id) && l.device_nonces.lookup(signer.deviceId ?? 0n) === before.device_nonces.lookup(signer.deviceId ?? 0n) + 1n,
+      (l) => l.grants.member(id) && l.device_nonces.lookup(signer.deviceId) === before.device_nonces.lookup(signer.deviceId) + 1n,
     );
     const rec = recordOf(after, id)!;
     const row = {
@@ -1160,8 +1160,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       grantId: bytesToHex(id),
       txId: tx.txId,
       record: rec,
-      authNonceBefore: before.device_nonces.lookup(signer.deviceId ?? 0n).toString(),
-      authNonceAfter: after.device_nonces.lookup(signer.deviceId ?? 0n).toString(),
+      authNonceBefore: before.device_nonces.lookup(signer.deviceId).toString(),
+      authNonceAfter: after.device_nonces.lookup(signer.deviceId).toString(),
       roundBefore: before.round.toString(),
       roundAfter: after.round.toString(),
       issuedAtEqualsRound: rec.issued_at === after.round.toString(),
@@ -1175,7 +1175,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: record fields wrong — ${JSON.stringify(row)}`);
     }
-    if (after.device_nonces.lookup(signer.deviceId ?? 0n) !== before.device_nonces.lookup(signer.deviceId ?? 0n) + 1n) {
+    if (after.device_nonces.lookup(signer.deviceId) !== before.device_nonces.lookup(signer.deviceId) + 1n) {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: device nonce did not advance by one`);
     }
@@ -1612,7 +1612,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   // (9) a grantee key against a device-gated circuit
   {
     const fakeDevice = new JubjubDevice((jGrantee as any).sk);
-    const callCtx = await account.callContext();
+    const callCtx = await account.callContext(device);
     const probeKey = rnd32();
     const auth: JubjubAuthorisation = fakeDevice.sign(
       jubjubChallenges.rotateEncKey(callCtx, fakeDevice.pk, probeKey), 0n,
@@ -1714,7 +1714,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
 
   // (a) an owner signature pending across a grant call
   const pendingEntry = sealInboxEntry(encKeys.publicKey, { nonce: rnd32(), color: colorMain, value: 0n });
-  const ownerCtx = await account.callContext();
+  const ownerCtx = await account.callContext(device);
   const ownerCounter = await account.resolveUseCounter(device);
   const pendingAuth = device.sign(k256Challenges.appendInbox(ownerCtx, device.pk, pendingEntry), ownerCounter);
   livenessDetails.pendingOwnerSignatureAt = {

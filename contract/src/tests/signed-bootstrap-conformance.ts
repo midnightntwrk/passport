@@ -13,7 +13,7 @@ import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/acc
 import { TemporaryBootstrapKey, deserializeSignedBootstrapRecord, serializeSignedBootstrapRecord,
   signedBootstrapActivationArgs, type BootstrapNetworkConfig } from '../wallet/signed-bootstrap.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
+import { JubjubDevice } from '../wallet/signer.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
@@ -197,7 +197,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     label = 'add_device_with_p256';
     const enrolled = await account.addDevice(installedDevice, secondKey);
     await recordTx(label, enrolled);
-    const secondDevice = deviceAtId(secondKey, enrolled.deviceId);
+    const secondDevice = enrolled.device;
     label = 'withdraw_unshielded_with_jubjub';
     await recordTx(label, await account.withdrawUnshielded(secondDevice, color, 100n, recipient));
     label = 'remove_device_with_p256';

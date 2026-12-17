@@ -18,8 +18,9 @@ import { coinPublicKeyBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { coinId } from '../wallet/witnesses.js';
 import {
+  deviceAtId,
   K256Device, jubjubChallenges, k256Challenges, p256Challenges, scopeDigest,
-  type AnyDevice, type PlainScope,
+  type EnrolledDevice, type PlainScope,
 } from '../wallet/signer.js';
 import {
   generateEncKeyPair,
@@ -41,7 +42,7 @@ export interface MintedCoin extends PlainCoin {
  *  Each call resolves the current owner counter and challenge again. */
 export async function issueGrantForCircuitTest(
   account: CustodyAccount,
-  device: AnyDevice,
+  device: EnrolledDevice,
   grantId: Uint8Array,
   scope: PlainScope,
   salt: Uint8Array,
@@ -83,7 +84,7 @@ export interface AccountSetup {
   ctx: TestContext;
   faucet: FaucetHandle;
   account: CustodyAccount;
-  device: K256Device;
+  device: EnrolledDevice<K256Device>;
   encKeys: EncKeyPair;
 }
 
@@ -92,7 +93,7 @@ export async function standardSetup(): Promise<AccountSetup> {
   const ctx = await setupWallet();
   const faucet = await deployFaucet(ctx.walletCtx);
   console.log(`  faucet  @ ${faucet.address}`);
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   const encKeys = generateEncKeyPair();
   const account = await deployAccount(ctx, device, encKeys);
   console.log(`  account @ ${account.address}`);
@@ -143,7 +144,7 @@ export async function depositAndCapture(
  */
 export async function captureChange(
   account: CustodyAccount,
-  device: K256Device,
+  device: EnrolledDevice<K256Device>,
   encKeys: EncKeyPair,
   spendTxId: string,
   change: PlainCoin,
@@ -174,7 +175,7 @@ export interface RetrySpendOutcome {
  */
 export async function withdrawShieldedWithRetry(
   account: CustodyAccount,
-  device: K256Device,
+  device: EnrolledDevice<K256Device>,
   recipient: Uint8Array,
   coin: PlainCoin,
   amount: bigint,

@@ -399,7 +399,8 @@ for (const activity of ['withdrawal', 'device enrolment'] as const) {
     assert.equal(await r.session.activate(), r.account);
     assert.equal(r.record.retired, true); assert.equal(r.record.transactionId, undefined);
     assert.equal(r.seen.registered, 2); assert.equal(r.seen.submitted, 0);
-    assert.equal(await r.account.resolveUseCounter(f.passkey.device), 1n, 'normal discovery resolves the rolled entry');
+    assert.equal(r.session.device?.deviceId, 0n);
+    assert.equal(await r.account.resolveUseCounter(r.session.device!), 1n, 'normal discovery resolves the rolled entry');
   });
 }
 
@@ -411,7 +412,7 @@ test('historical completion survives removal of the initial device and grants no
   const r = f.resume(); assert.equal(await r.session.inspect(), true);
   assert.equal(r.seen.registered, 1);
   assert.equal(f.sim.ledger().devices.member(0n), false);
-  await assert.rejects(r.account.discoverUseCounter(f.passkey.device), /unknown device entry/);
+  await assert.rejects(r.account.discoverUseCounter(r.session.device!), /unknown device entry/);
 });
 
 for (const initiallyActivated of [false, true]) test(`recovery replacement has a distinct outcome (initial activation=${initiallyActivated})`, async () => {

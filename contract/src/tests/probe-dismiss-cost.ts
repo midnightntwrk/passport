@@ -573,7 +573,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
   details.faucetAddress = faucet.address;
   console.log(`  non-native color = ${bytesToHex(color)}`);
 
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   const encKeys = generateEncKeyPair();
   const account: CustodyAccount = await deployAccount(ctx, device, encKeys);
   console.log(`  account @ ${account.address}`);
@@ -584,9 +584,9 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
   const providersAll = [ctx.providers, faucet.providers];
 
   step('prerequisite: the k256 owner enrols a jubjub device (cross-arm, coinless)');
-  const jDevice = deviceAtId(JubjubDevice.generate(), 1n);
   const l0 = await account.ledgerState();
-  const enrol = await account.addDevice(device, jDevice);
+  const enrol = await account.addDevice(device, JubjubDevice.generate());
+  const jDevice = enrol.device;
   await waitForLedger(
     () => account.ledgerState(),
     'jubjub device enrolled',

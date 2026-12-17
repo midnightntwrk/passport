@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { runScenario, step, waitForLedger } from './runner.js';
 import { standardSetup } from './flow.js';
-import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
+import { JubjubDevice } from '../wallet/signer.js';
 
 await runScenario('independent device enrolments', async () => {
   const { account, device } = await standardSetup();
@@ -21,5 +21,5 @@ await runScenario('independent device enrolments', async () => {
   const after = await waitForLedger(() => account.ledgerState(), 'first ID removed', l => !l.devices.member(first.deviceId));
   assert.equal(after.device_count, before.device_count - 1n);
   assert.deepEqual(after.devices.lookup(second.deviceId), before.devices.lookup(second.deviceId));
-  assert.equal(await account.resolveUseCounter(deviceAtId(credential, second.deviceId)), 0n);
+  assert.equal(await account.resolveUseCounter(second.device), 0n);
 });
