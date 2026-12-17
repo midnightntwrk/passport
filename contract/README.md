@@ -66,7 +66,8 @@ The grant pins the immediate payee by
 default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
 Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
 Pass the grantee's public credential. The wallet checks the installed spend verifier and asks
-`confirm` to present the requested permission, recipient description, color, caps, and expiry.
+`confirm` to present the requested permission, recipient description, color,
+caps, expiry and `keyReuseWarning`.
 Return true only for an approved request. A wildcard must be explicitly selected with
 `recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
 For a scope that permits both user and contract withdrawals, specify `recipientKind`
@@ -229,6 +230,9 @@ IDs are public and link activity across counter and key changes. They do not
 prove key uniqueness or hide a known candidate key. Under the
 [revocation scope agreed in #192](https://github.com/midnightntwrk/passport/issues/192),
 separate enrolments can use the same key and removal leaves those other IDs intact.
+An enrolled key can also hold a grant. Only an owner enrolment can issue grants.
+Display the key reuse warning during consent and keep device secrets out of
+apps. For a grant issued directly by ID, the caller must explain the same risk.
 
 Both grant types record the issuing ID in `grant_issuers`. Removal immediately
 disables grants **issued by** that ID before or after rotation, including grants

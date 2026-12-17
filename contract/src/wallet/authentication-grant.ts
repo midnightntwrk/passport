@@ -31,6 +31,8 @@ export interface AuthenticationConsent {
   chain: string;
   account: string;
   grantee: AuthenticationCredential;
+  /** Show with the scope even when no matching device is known locally. */
+  keyReuseWarning: string;
   slot: number;
   scope: AuthenticationScope;
 }

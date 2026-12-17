@@ -22,6 +22,8 @@ export interface ContractPaymentGrantTarget {
     grantId: string;
     scope: PlainScope;
     recipientDescription: string;
+    /** Show with the scope even when no matching device is known locally. */
+    keyReuseWarning: string;
   }) => boolean | Promise<boolean>;
 }
 

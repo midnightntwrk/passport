@@ -16,7 +16,7 @@ import {
 } from '../wallet/authentication-grant.js';
 import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { bytesToBigIntLE, deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR } from '../wallet/signer.js';
+import { bytesToBigIntLE, deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR, spendScope } from '../wallet/signer.js';
 
 function vector(name: string) {
   return JSON.parse(readFileSync(new URL(`../../../docs/mps-mip/mips/${name}.json`, import.meta.url), 'utf8'));
@@ -213,6 +213,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
       assert.equal(consent.clientId, fixture.client_id);
       assert.equal(consent.chain, config.caip2Id);
       assert.equal('sk' in consent.grantee, false);
+      assert.match(consent.keyReuseWarning, /both owner and grantee/);
       return { ...consent.scope, callers: [scope.caller1] };
     } };
   await assert.rejects(wallet.authenticationGrantCapabilities(trusted), /retired maintenance authority/);
@@ -227,7 +228,6 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   assert.equal(capabilities.permission, AUTHENTICATE);
   assert.deepEqual(capabilities.granteeSchemes, [{ scheme: 'ecdsa_secp256k1_sha256', envelope: 0 }]);
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, confirm: () => false }, trusted), /access_denied/);
-  await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: sim.device }, trusted), /known device key/);
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: new JubjubGrantee(29n) }, trusted), /unsupported_scheme/);
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, request, { network: config,
     observeNetwork: async () => ({ ...config, anchorHeight: config.anchorHeight + 1n }) }), /chain\/configuration mismatch/);
@@ -263,35 +263,52 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   sim.setCounter('auth_nonce', 8192n);
   assert.equal(sim.ledger().auth_nonce, 8192n);
 
-  // A key can become a device while consent is open. The second ledger read
-  // checks the device's connector envelope even when the grantee uses envelope 0.
+  // A connector can be enrolled while consent is open. The owner can still
+  // issue to that key on the grant envelope, using the latest owner nonce.
   const connector = new K256Device(37n, K256_ENVELOPE_CONNECTOR);
   const connectorAsGrantee = new K256Grantee(37n);
   const sign = t.mock.method(sim.device, 'sign');
-  await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
+  const held = await wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
     confirm: async consent => {
-      await wallet.addDeviceEntry(sim.device, connector.entryAt(sim.address, sim.ledger().device_epoch, 0n));
+      assert.match(consent.keyReuseWarning, /only invalidates grants it issued/);
+      await wallet.addDevice(sim.device, connector);
       return consent.scope;
-    } }, trusted), /known device key/);
-
-  assert.equal(sign.mock.callCount(), 1, 'the owner signed only the device enrolment');
+    } }, trusted);
+  assert.equal(sign.mock.callCount(), 2, 'the owner signed enrolment and issuance separately');
   sign.mock.restore();
+  assert.equal(sim.ledger().grant_issuers.lookup(hexToBytes(held.grant_id)), 0n);
 
-  // The second device has already signed once. A fresh wallet knows neither
-  // the enrolment nor its counter and must check the rolling commitments.
+  // The issuer can also hold a grant. Approval still exposes only public data.
   roster.set('authenticate_with_grant_jubjub', fixtureVK);
+  const self = await wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: sim.device }, trusted);
+  assert.equal(sim.ledger().grant_issuers.lookup(hexToBytes(self.grant_id)), 0n);
+
+  // Payment grants use the same warning and retain their own scope and ID.
+  roster.set('withdraw_unshielded_to_contract_with_grant_jubjub', fixtureVK);
+  const paymentKey = new JubjubGrantee(sim.device.sk);
+  const paymentOrigin = new Uint8Array(32).fill(8);
+  const paymentId = paymentKey.grantId(sim.address, paymentOrigin, 0n);
+  await wallet.issueGrant(sim.device, { grantee: paymentKey, originHash: paymentOrigin, slot: 0n,
+    confirm: consent => {
+      assert.match(consent.keyReuseWarning, /both owner and grantee/);
+      assert.equal(consent.grantId, bytesToHex(paymentId));
+      return true;
+    } }, spendScope({ withdrawUnshieldedToContract: true, recipientKind: 0n,
+    color: new Uint8Array(32), cap: 20n, expiresAt: 0n }), new Uint8Array(32).fill(10));
+  assert.equal(sim.ledger().grant_issuers.lookup(paymentId), 0n);
+  assert.equal(sim.ledger().grants.member(paymentId), true);
+
   const otherKey = JubjubDevice.generate();
   const { deviceId } = await wallet.addDevice(sim.device, otherKey);
   const other = deviceAtId(otherKey, deviceId);
   await wallet.rotateEncKey(other, new Uint8Array(32).fill(5));
   assert.deepEqual(sim.ledger().devices.lookup(deviceId), other.entryAt(sim.address, sim.ledger().device_epoch, 1n));
   const fresh = newWallet();
-  for (const enrolled of [other, connectorAsGrantee]) {
-    await assert.rejects(fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: enrolled,
-      confirm: () => assert.fail('known device keys must be refused before consent') }, trusted), /known device key/);
-  }
-
-  // The same fresh wallet can issue to a distinct key at this high account nonce.
+  // A grants to B's key, and B issues a different grant. Removing B must
+  // preserve A's grant and disable B's, including on a fresh connection.
+  const otherAsGrantee = new JubjubGrantee(otherKey.sk);
+  const fromInitial = await fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: otherAsGrantee }, trusted);
+  assert.equal(sim.ledger().grant_issuers.lookup(hexToBytes(fromInitial.grant_id)), 0n);
   const novel = new JubjubGrantee(43n);
   const receipt = await fresh.issueAuthenticationGrant(other, { ...request, grantee: novel }, trusted);
   const id = hexToBytes(receipt.grant_id);
@@ -304,6 +321,11 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   await prepare();
   await fresh.removeDeviceById(sim.device, deviceId);
   await assert.rejects(prepare(), /grant_mismatch/);
+  const useFromInitial = () => fresh.prepareGrantAuthentication(otherAsGrantee, fixture.client_id, requested,
+    fromInitial, hexToBytes(scope.caller1), argsHash, trusted);
+  await useFromInitial();
+  await fresh.revokeGrant(sim.device, hexToBytes(fromInitial.grant_id));
+  await assert.rejects(useFromInitial(), /grant_mismatch/);
   const reissued = await fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: novel }, trusted);
   assert.equal(reissued.grant_id, receipt.grant_id);
   assert.equal(sim.ledger().grant_issuers.lookup(id), 0n);

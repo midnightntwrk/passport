@@ -80,7 +80,17 @@ const receipt = await account.issueAuthenticationGrant(device, {
 
 Here `configuration` supplies the pinned network and an `observeNetwork` function that independently reads the chain. For finite expiry, supply the trusted head-time reader and admission and proving budgets used by grant preflight. The consent callback displays the verified client, chain, ACC, grantee public key and arm, operation bytes, caller addresses, and expiry. It returns the owner's approved bounds or `false`. The owner can drop a caller or shorten the expiry. Each issuance draws a fresh scope salt. Save the returned `grant_id`, `scope_salt`, and approved `scope` as the receipt. [Timing options](README.md#grant-preflight-and-explicit-expiry)
 
-Generate a separate grantee key for each account and origin. Under GR-2 the wallet refuses the signing device and keys in its roster for the current epoch. Before consent and again before signing, it checks the ACC's rolling device commitments across both k256 device envelopes or the Jubjub arm. For a key absent from its roster, the wallet checks device counters from zero through the smaller of 4,095 and the account's `auth_nonce`. If no commitment matches, issuance can proceed at any account age. This check is best-effort. A fresh wallet can miss a device whose own counter has reached 4,096, or an externally enrolled device whose starting counter lies outside the searched range. [MIP-0033 §3.2](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#32-grantee-forms) · [Device enrolment and revocation #192](https://github.com/midnightntwrk/passport/issues/192)
+Keep separate keys across accounts and origins. Within one account, the wallet
+accepts a grantee key already enrolled as a device, including the issuing
+device's key. This follows the [proposed change to GR-2](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal)
+and the [scope of #192](https://github.com/midnightntwrk/passport/issues/192).
+The owner still approves issuance. A grant cannot create another grant.
+
+Display `consent.keyReuseWarning` with the requested scope. The same secret
+can sign as an owner and as a grantee. Give apps only the grant-specific
+signing interface. Never send a device secret to an app. If A grants to B's
+key, removing B leaves that grant usable until it expires or is revoked.
+To end both authorities, remove B and revoke that grant by ID.
 
 For CAIP-25, call `authenticationGrantProperties(chain, elements)` to carry the request under
 `scopedProperties[chain]["midnight:account:grants"]`. The helper preserves ordinary sibling slots.

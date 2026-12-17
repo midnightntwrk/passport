@@ -78,8 +78,6 @@ import {
 } from './authentication-grant.js';
 import {
   JubjubDevice,
-  K256_ENVELOPE_CONNECTOR,
-  K256_ENVELOPE_NONE,
   jubjubChallenges,
   k256Challenges,
   p256Challenges,
@@ -276,6 +274,11 @@ export interface DirectSpendOutcome extends SpendOutcome {
   /** The coin sent to the recipient contract — the payee's claim argument. */
   sent: ShieldedCoin;
 }
+
+// An owner can enrol a grant key before or after consent. Scanning current
+// device commitments cannot guarantee that a key has only one role.
+const KEY_REUSE_WARNING = 'If this key is also enrolled as a device, the holder of its secret can sign as both owner and grantee. '
+  + 'Removing a device only invalidates grants it issued. Never give an app your device secret.';
 
 /** Maximum membership probes in one discovery page, including hints. */
 const COUNTER_PAGE_LIMIT = 4096;
@@ -1877,7 +1880,8 @@ export class CustodyAccount {
       }
       await checkGrantExpiry(scope.expiresAt, options);
       if (await target.confirm({ permission: CONTRACT_PAYMENT_PERMISSION, payer: this.address, grantId: bytesToHex(grantId),
-        scope: structuredClone(scope), recipientDescription: describeContractGrantRecipient(scope) }) !== true) {
+        scope: structuredClone(scope), recipientDescription: describeContractGrantRecipient(scope),
+        keyReuseWarning: KEY_REUSE_WARNING }) !== true) {
         throw new Error('user_rejected: contract payment grant declined');
       }
     } else {
@@ -1914,9 +1918,6 @@ export class CustodyAccount {
     const grantee: AuthenticationCredential = key.arm === 'jubjub' ? { arm: key.arm, pk }
       : { arm: key.arm, pk: { ...pk, identity: key.pk.identity }, envelope: key.envelope };
     const { id } = authenticationIdentity(this.addressBytes, grantee, clientId, element.slot);
-    if (device.arm === grantee.arm && device.pk.x === pk.x && device.pk.y === pk.y) {
-      throw new Error('invalid_request: grantee is a known device key of this account');
-    }
     const context: AuthenticationNetwork = { network: structuredClone(configuration.network),
       observeNetwork: height => configuration.observeNetwork(height) };
     const read = async () => {
@@ -1924,9 +1925,6 @@ export class CustodyAccount {
       if (!available.profiles.includes(grantee.arm)) throw new Error('unsupported_scheme: grantee verifier unavailable');
       if (!available.issuers.includes(device.arm)) throw new Error('account_not_capable: owner issuer unavailable');
       const state = available.snapshot;
-      if (this.isKnownAuthenticationDevice(grantee, state)) {
-        throw new Error('invalid_request: grantee is a known device key of this account');
-      }
       for (const records of [state.auth_grants, state.grants]) {
         if (!records.member(id)) continue;
         const g = records.lookup(id);
@@ -1940,7 +1938,7 @@ export class CustodyAccount {
     const { chain } = await read();
     await checkGrantExpiry(BigInt(element.bounds.expires_at), timing);
     const approved = await request.confirm({ permission: AUTHENTICATE, clientId, chain, account: this.address,
-      grantee: structuredClone(grantee), slot: element.slot, scope: structuredClone(element.bounds) });
+      grantee: structuredClone(grantee), slot: element.slot, scope: structuredClone(element.bounds), keyReuseWarning: KEY_REUSE_WARNING });
     if (approved === false) throw new Error('access_denied: authentication grant declined');
     const scope = structuredClone(approved);
     checkAuthenticationApproval(element.bounds, scope);
@@ -1956,38 +1954,6 @@ export class CustodyAccount {
     const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r), grant_id: bytesToHex(id), scope_salt: bytesToHex(salt), scope };
-  }
-
-  /** GR-2 applies to the key across all device envelopes. The ledger exposes
-   * rolling commitments, so discovery on a fresh connection is bounded. */
-  private isKnownAuthenticationDevice(grantee: AuthenticationCredential, state: Ledger): boolean {
-    const { pk } = grantee;
-    const epoch = state.device_epoch;
-    const address = { bytes: this.addressBytes };
-    // Snapshot each commitment once. Different enrolments of the same
-    // credential can have different rolling counters and bindings.
-    const slots = Array.from(state.devices);
-    const matches = (inner: Uint8Array) =>
-      slots.some(([id, stored]) => equalBytes(stored, pureCircuits.bind_device_entry(id, inner)));
-    const knownAt = (counter: bigint) => {
-      if (grantee.arm === 'jubjub') {
-        return matches(pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter));
-      }
-      return [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR].some(envelope =>
-        matches(pureCircuits.derive_device_entry_with_k256(address, grantee.pk, envelope, epoch, counter)));
-    };
-    // A cached credential may have been removed or rotated by another
-    // wallet. Recheck even a high counter against the current ledger.
-    const prefix = `${grantee.arm}:${pk.x.toString(16)}:${pk.y.toString(16)}:`;
-    for (const hint of this.counters.values()) {
-      if (BigInt(hint.epoch) === epoch && hint.credential.startsWith(prefix) && knownAt(BigInt(hint.counter))) return true;
-    }
-    const pageEnd = BigInt(COUNTER_PAGE_LIMIT - 1);
-    const maxCounter = state.auth_nonce < pageEnd ? state.auth_nonce : pageEnd;
-    for (let counter = 0n; counter <= maxCounter; counter++) {
-      if (knownAt(counter)) return true;
-    }
-    return false;
   }
 
   /** Prepare a signed invocation. batchPosition counts earlier uses of this
