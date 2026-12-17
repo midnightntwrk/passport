@@ -1,6 +1,6 @@
 # Authenticate an application action with a Passport grant
 
-A schema-6 or schema-7 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
+A schema-7 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
 
 ## Store ownership across key rotation
 
@@ -26,7 +26,12 @@ Existing sign-in sessions remain subject to relying-party policy. Removing an
 ID does not rotate viewing material. For suspected compromise, follow the
 account-wide revocation guidance below.
 
-On schema 6, `revoke_grant_with_<device_arm>` accepts the ID of either an ordinary grant or an authentication grant. For suspected compromise, the owner's client must call `revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal. This also invalidates grants to independent grantees. Recovery invalidates grants from earlier epochs. Schema-6 capability discovery identifies the grant-authentication verifiers shipped in #233. Those deployments lack the selective-removal guarantee. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
+An owner can revoke an individual ordinary or authentication grant with
+`revoke_grant_with_<device_arm>`. To invalidate every issuer's grants, including
+grants to independent grantees, use `revoke_all_grants_with_<device_arm>`.
+Recovery invalidates grants from earlier epochs. The reference wallet rejects
+earlier deployments, including the schema 6 implementation that lacked
+issuer-based invalidation. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
 
 The separate MIP-0033 proposal concerns the holder of a grant. It blocks on-chain spending and authentication with existing grants held by the removed device's key as soon as removal takes effect. Independent grantees retain their authorisation, including grants issued by the removed device. To end ordinary grant-backed sign-in, revoke the affected IDs or revoke all grants. Rotate the viewing key to end future viewing access. [Selective device removal](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
 

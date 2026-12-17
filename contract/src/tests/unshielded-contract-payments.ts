@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { requirePaymentOperation } from '../wallet/unshielded-contract-payment.js';
 import { pureCircuits } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import {
@@ -14,6 +16,15 @@ import {
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
 import { contractPaymentProvenance, writeContractPaymentEvidence } from './evidence.js';
+
+test('payments reject retired payer and recipient accounts before loading keys', async () => {
+  const archived = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
+  const providers = { zkConfigProvider: { getVerifierKey: () => assert.fail('unexpected key lookup') } } as any;
+  await assert.rejects(requirePaymentOperation(providers, 'old', 'withdraw_unshielded_to_contract_with_jubjub', 'payer', archived),
+    /account_not_capable: schema 7 required/);
+  await assert.rejects(requirePaymentOperation(providers, 'old', 'deposit_unshielded', 'recipient', archived),
+    /unsupported_recipient: schema 7 required/);
+});
 
 const fixtures = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json',
   import.meta.url), 'utf8'));

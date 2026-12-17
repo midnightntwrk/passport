@@ -118,7 +118,6 @@
     "@noble/curves": "2.2.0",
     "@noble/hashes": "2.2.0",
     "effect": "3.22.2",
-    "passport-reference-account-schema5": "file:vendor/passport-reference-account-schema5.tgz",
     "rxjs": "^7.8.2",
     "ws": "^8.19.0"
   }

@@ -472,17 +472,16 @@ export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): D 
 
 /** The trailing circuit arguments an Authorisation expands to, in the
  *  order the arm's gated circuits declare them. */
-export function authArgs(a: Authorisation, specVersion = 7n): unknown[] {
+export function authArgs(a: Authorisation): unknown[] {
   const deviceId = a.device_id ?? 0n;
-  if (specVersion < 7n && deviceId !== 0n) throw new Error('account_not_capable: device IDs require schema 7');
   if (a.arm === 'p256') {
-    const { arm, device_id, ...auth } = a;
-    return [specVersion < 7n ? auth : { ...auth, device_id: deviceId }];
+    const { arm, ...auth } = a;
+    return [{ ...auth, device_id: deviceId }];
   }
   const args = a.arm === 'jubjub'
     ? [a.pk, a.use_counter, a.sig_r, a.sig_s, a.grind_nonce]
     : [a.pk, a.use_counter, a.sig, a.envelope];
-  return specVersion < 7n ? args : [...args, deviceId];
+  return [...args, deviceId];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

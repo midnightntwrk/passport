@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { jubjub } from '@noble/curves/misc.js';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
-import { ledger, readAccountLedger, viewingSnapshot } from '../index.js';
+import { ledger, readAccountLedger } from '../index.js';
 import { ContractMaintenanceAuthority, ContractOperation, ContractState as LedgerContractState,
   sampleSigningKey, signatureVerifyingKey } from '@midnightntwrk/ledger-v9';
 import { CustodyAccount } from '../wallet/account.js';
@@ -159,25 +159,9 @@ test('response must open the live auth map; both use arms reproduce the publicat
   }
 });
 
-test('schema 5 preserves the v3 contract-payment grant and recovery state and refuses authentication', () => {
-  // Serialised by the unmodified schema-5 account at ec5f0479, after activation
-  // and issue_grant_v3_with_jubjub for id 09..09, cap 45, never expiring.
+test('an archived schema 5 account fails before grant or recovery fields are read', () => {
   const state = RuntimeContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
-  const legacy = readAccountLedger(state.data);
-  assert.equal(legacy.spec_version, 5n);
-  assert.equal(legacy.booted, true);
-  assert.equal(legacy.bootstrap_mode, 0n);
-  assert.equal(legacy.veto_window, 123n);
-  assert.equal(legacy.grant_generation, 0n);
-  const snapshot = viewingSnapshot(issuance.self, legacy);
-  assert.equal(snapshot.recoveryVersion, 1n);
-  assert.equal(snapshot.pendingRecovery, false);
-  const record = legacy.grants.lookup(new Uint8Array(32).fill(9));
-  assert.equal(record.active, true);
-  assert.equal(record.scope.op_withdraw_unshielded_to_contract, true);
-  assert.equal(record.scope.cap, 45n);
-  assert.throws(() => legacy.auth_grants, /account_not_capable/);
-  assert.throws(() => legacy.network_context, /account_not_capable/);
+  assert.throws(() => readAccountLedger(state.data), /schema 7/);
 });
 
 test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async t => {

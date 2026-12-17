@@ -18,7 +18,7 @@ export interface StoredCoin {
 export interface CoinIdentity { nonce: Uint8Array; color: Uint8Array; value: bigint }
 export interface CoinStorePrivateState {
   encSecretKeyHex: string | null;
-  /** Public network configuration sealed by a schema-6 deployment. */
+  /** Public network configuration sealed at deployment. */
   deploymentNetwork?: StoredBootstrapNetwork;
   /** Trusted local verification history, bound to an exact recovery artefact set. */
   viewingWrapVerification?: ViewingWrapVerification;

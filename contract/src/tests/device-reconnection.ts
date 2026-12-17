@@ -18,11 +18,11 @@ const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 // Exercise the real constructor and its initial empty roster. The private
 // constructor is reached reflectively only to replace network transport.
-function client(address: Uint8Array, ledgerState: () => unknown, callTx: object = {}, deviceAbi = 7n): CustodyAccount {
+function client(address: Uint8Array, ledgerState: () => unknown, callTx: object = {}): CustodyAccount {
   let privateState = emptyCoinStore();
   const providers = { privateStateProvider: { get: async () => privateState, set: async (_id: string, state: typeof privateState) => { privateState = state; } } };
   const account = Reflect.construct(CustodyAccount, [
-    bytesToHex(address), address, providers, 'test', { callTx }, undefined, undefined, undefined, undefined, deviceAbi,
+    bytesToHex(address), address, providers, 'test', { callTx },
   ]) as CustodyAccount;
   account.ledgerState = async () => ledgerState() as any;
   return account;
@@ -30,21 +30,23 @@ function client(address: Uint8Array, ledgerState: () => unknown, callTx: object 
 
 function membership() {
   const address = new Uint8Array(32).fill(7);
-  let epoch = 0n, authNonce = 0n, probes = 0;
-  const entries = new Set<string>();
+  let epoch = 0n, authNonce = 0n, lookups = 0;
+  // A live ID with a different commitment exercises bounded discovery.
+  const entries = new Map<bigint, Uint8Array>([[0n, new Uint8Array(32)]]);
   const state = () => {
-    const snapshot = new Set(entries);
-    return { spec_version: 6n, device_epoch: epoch, auth_nonce: authNonce, devices: {
-      member: (entry: Uint8Array) => { probes++; return snapshot.has(bytesToHex(entry)); },
+    const snapshot = new Map(entries);
+    return { spec_version: 7n, device_epoch: epoch, auth_nonce: authNonce, devices: {
+      member: (id: bigint) => snapshot.has(id),
+      lookup: (id: bigint) => { lookups++; return snapshot.get(id); },
     } };
   };
   return {
     address, account: client(address, state), fresh: () => client(address, state),
-    put: (device: AnyDevice, counter: bigint) => entries.add(bytesToHex(device.entryAt(address, epoch, counter))),
+    put: (device: AnyDevice, counter: bigint) => entries.set(device.deviceId ?? 0n, device.entryAt(address, epoch, counter)),
     clear: () => entries.clear(),
     changeEpoch: () => { epoch++; authNonce++; entries.clear(); },
     changeNonce: () => { authNonce++; },
-    probes: () => probes,
+    lookups: () => lookups,
   };
 }
 
@@ -70,7 +72,7 @@ test('fresh pages cover 4095, 4096, and 20000, and survive a client restart', as
       pages++;
     }
     assert.equal(result.counter, counter);
-    assert.equal(h.probes(), Number(counter) + 1);
+    assert.equal(h.lookups(), pages);
     assert.equal(pages, Number(counter / 4096n) + 1);
     const restored = await h.fresh().discoverUseCounter(device, { hint: jsonCopy(result.hint), maxProbes: 1 });
     assert.equal(restored.status, 'found');
@@ -78,8 +80,9 @@ test('fresh pages cover 4095, 4096, and 20000, and survive a client restart', as
   }
 });
 
-test('missing entries report bounded exhaustion, not non-registration', async () => {
+test('a missing ID fails immediately and an unmatched live entry exhausts one search page', async () => {
   const h = membership(), device = new JubjubDevice(12n);
+  await assert.rejects(h.account.resolveUseCounter(deviceAtId(device, 1n)), /unknown device entry/);
   await assert.rejects(() => h.account.resolveUseCounter(device, { maxProbes: 3 }), (error: unknown) => {
     assert.ok(error instanceof DeviceCounterSearchExhaustedError);
     assert.equal(error.result.probes, 3);
@@ -87,11 +90,11 @@ test('missing entries report bounded exhaustion, not non-registration', async ()
     assert.match(error.message, /registration is undetermined/);
     return true;
   });
-  assert.equal(h.probes(), 3);
+  assert.equal(h.lookups(), 1);
   for (const maxProbes of [0, -1, 1.5, 4097, NaN, Infinity]) {
     await assert.rejects(() => h.account.discoverUseCounter(device, { maxProbes }), RangeError);
   }
-  assert.equal(h.probes(), 3);
+  assert.equal(h.lookups(), 1);
 });
 
 test('full K256 envelopes and both P256 policy fields isolate cached counters', async () => {
@@ -103,7 +106,8 @@ test('full K256 envelopes and both P256 policy fields isolate cached counters', 
     [new K256Device(13n, 0n), new K256Device(13n, 1n)],
     [passkey.device, originVariant, rpVariant],
   ];
-  for (const devices of groups) {
+  for (const group of groups) {
+    const devices = group.map((device, i) => deviceAtId(device, BigInt(i)));
     const h = membership();
     devices.forEach((device, index) => h.put(device, BigInt(9 - index * 4)));
     for (let turn = 0; turn < 2; turn++) {
@@ -184,7 +188,7 @@ test('Uint64 end is bounded and never produces an overflowing cursor', async () 
 
 test('legacy registration resets hints without assigning a signing profile', async () => {
   const h = membership(), device = new K256Device(18n, 1n);
-  const unrelated = new JubjubDevice(25n);
+  const unrelated = deviceAtId(new JubjubDevice(25n), 1n);
   h.put(unrelated, 5000n);
   let found = await h.account.discoverUseCounter(unrelated);
   while (found.status === 'exhausted') found = await h.account.discoverUseCounter(unrelated, { cursor: exhausted(found) });
@@ -201,7 +205,7 @@ function simulationClient(sim: AccountSim): CustodyAccount {
     const result = await sim.call(name, ...args);
     return { public: { txId: `simulated-${++calls}` }, private: { result } };
   } });
-  return client(sim.address, () => sim.ledger(), callTx, sim.ledger().spec_version);
+  return client(sim.address, () => sim.ledger(), callTx);
 }
 
 test('fresh discovery authorises real simulated calls and resynchronises after another client acts', async () => {
@@ -265,34 +269,6 @@ test('removing a shared credential requires an explicit target ID, including zer
   assert.equal(sim.ledger().devices.member(0n), true);
   await account.removeDevice(owner, deviceAtId(sim.device, 0n));
   assert.equal(sim.ledger().devices.member(0n), false);
-});
-
-test('the original schema-5 bundle can still enrol and remove devices by key, entry and pre-signed entry', async () => {
-  const { Contract } = await import('passport-reference-account-schema5');
-  const sim = await AccountSim.create({ schema5Contract: Contract, initialRecoveryPk: new JubjubDevice(30n).pk,
-    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const account = simulationClient(sim);
-  const target = new K256Device(31n);
-  const entry = target.entryAt(sim.address, 0n, 0n);
-  const added = await account.addDevice(sim.device, target);
-  assert.equal(added.deviceId, undefined);
-  assert.equal(await account.resolveUseCounter(target), 0n);
-  await account.rotateEncKey(target, new Uint8Array(32).fill(9));
-  await account.removeDevice(sim.device, target);
-  assert.equal(sim.ledger().device_count, 1n);
-
-  const readded = await account.addDeviceEntry(sim.device, entry);
-  assert.equal(readded.deviceId, undefined);
-  await account.removeDeviceEntry(sim.device, entry);
-  assert.equal(sim.ledger().device_count, 1n);
-  await account.addDeviceEntry(sim.device, entry);
-  const auth = sim.device.sign(jubjubChallenges.removeDevice(sim.callContext(), sim.device.pk, entry),
-    await account.resolveUseCounter(sim.device));
-  await assert.rejects(account.removeDeviceById(sim.device, 1n), /require schema 7/);
-  await assert.rejects(account.removeDeviceByIdWithAuth(1n, auth), /require schema 7/);
-  await assert.rejects(account.rotateDeviceWithAuth(entry, auth), /require schema 7/);
-  await account.removeDeviceEntryWithAuth(entry, auth);
-  assert.equal(sim.ledger().device_count, 1n);
 });
 
 test('lost-device removal works with independently restored high-counter owner and target', async () => {

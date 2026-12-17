@@ -3,16 +3,19 @@
 // This suite does not establish browser, proof, or node admission behaviour.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { ChargedState, CompactTypeBoolean, CompactTypeBytes, CompactTypeJubjubPoint, CompactTypeUnsignedInteger, StateMap, StateValue, type CompactType } from '@midnight-ntwrk/compact-runtime';
+import { readFileSync } from 'node:fs';
+import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { Contract, type Witnesses } from '../wallet/contract.js';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
-import { readAccountLedger, type HistoricalLedgerReaders } from '../index.js';
+import { readAccountLedger } from '../index.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
   type AnyGrantee } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
-import { emptyCoinStore, withCoin, type CoinStorePrivateState } from '../wallet/witnesses.js';
+import { emptyCoinStore, makeWitnesses, withCoin, type CoinStorePrivateState } from '../wallet/witnesses.js';
 
 const b = (n: number) => new Uint8Array(32).fill(n);
 const MAX = (1n << 64n) - 1n;
@@ -48,8 +51,9 @@ function fixture(arm: typeof arms[number] = 'jubjub') {
   account.ledgerState = async () => {
     state.ledgerReads++;
     const record = { ...state.record, scope: { ...state.record.scope } };
-    return { spec_version: 4n, auth_nonce: 0n, device_epoch: state.epoch,
+    return { spec_version: 7n, auth_nonce: 0n, device_epoch: state.epoch,
       grant_generation: state.generation, enc_key: new Uint8Array(state.encKey),
+      grant_issuers: { member: () => true, lookup: () => 0n }, devices: { member: () => true },
       grants: { member: () => state.present, lookup: () => record } } as any;
   };
   const sign = grantee.sign.bind(grantee);
@@ -330,107 +334,35 @@ test('K256 contract payment refuses envelope 1 before signing', async t => {
   assert.equal(f.state.submissions, 0);
 });
 
-const historicalDevice = new JubjubDevice(19n);
-
-function historicalState(version: bigint, recovery: boolean | 'commitment' = version >= 3n): ChargedState {
-  // Compact stored the early v1/v2 accounts in one flat array. Adding recovery split
-  // the fields into two rows. Signed bootstrap later added two cells before grants.
-  const array = (fields: StateValue[]) => fields.reduce((a, f) => a.arrayPush(f), StateValue.newArray());
-  const cell = <T>(type: CompactType<T>, value: T) => StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
-  const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
-  const uint64 = new CompactTypeUnsignedInteger(MAX, 8);
-  const bytes32 = new CompactTypeBytes(32);
-  const keyedMap = (key: Uint8Array) => StateValue.newMap(new StateMap().insert(
-    { alignment: bytes32.alignment(), value: bytes32.toValue(key) }, StateValue.newNull()));
-  const missing = StateValue.newNull();
-  const fields = [missing, missing, missing, missing, missing, cell(uint32, version),
-    keyedMap(historicalDevice.entryAt(b(1), 2n, 0n)), cell(uint32, 2n), missing, cell(uint64, 7n),
-    cell(bytes32, b(8)), cell(CompactTypeBoolean, true)];
-  if (version >= 4n) fields.push(missing, missing);
-  if (version >= 2n) fields.push(keyedMap(b(6)), cell(uint32, 0n));
-  if (recovery) {
-    const key = recovery === 'commitment' ? cell(bytes32, b(3)) : cell(CompactTypeJubjubPoint, historicalDevice.pk);
-    fields.push(key, ...Array<StateValue>(10).fill(missing));
+test('connect checks the live account before touching private state, even without a checkpoint', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(41n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const compile = (ctor: typeof Contract) => CompiledContract.make('account', ctor).pipe(
+    CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets('contracts/managed/account'));
+  const compiled = compile(Contract);
+  const connect = (data: ContractState['data'], bundle = compiled) => CustodyAccount.connect({
+    publicDataProvider: { queryContractState: async () => ({ data }) },
+    privateStateProvider: {
+      setContractAddress: () => { throw new Error('reached private state'); },
+      set: () => assert.fail('unexpected private state write'),
+    },
+  }, bundle, sim.addressHex);
+  for (const name of ['account-schema1.bin', 'account-schema5.bin']) {
+    const { data } = ContractState.deserialize(readFileSync(new URL(`./vectors/${name}`, import.meta.url)));
+    await assert.rejects(connect(data), /schema 7 account layout/);
   }
-  const split = version >= 4n ? 12 : 10;
-  const root = recovery ? array([array(fields.slice(0, split)), array(fields.slice(split))]) : array(fields);
-  return new ChargedState(root);
-}
-
-function historicalAccount(version: bigint, readers?: HistoricalLedgerReaders,
-  recovery: boolean | 'commitment' = version >= 3n): CustodyAccount {
-  const data = historicalState(version, recovery);
-  const providers = { publicDataProvider: { queryContractState: async () => ({ data }) },
-    privateStateProvider: { get: async () => emptyCoinStore(), set: async () => {} } };
-  const handle = { callTx: { withdraw_unshielded_with_jubjub: async () => ({ public: { txId: 'withdrawal' } }) } };
-  return Reflect.construct(CustodyAccount, [bytesToHex(b(1)), b(1), providers, 'test', handle, undefined, undefined, readers]);
-}
-
-test('ordinary historical operations read flat and grouped Compact state without grant readers', async () => {
-  const scope = readOnlyScope({ readPkHash: b(5), expiresAt: 0n });
-  const unused = () => { throw new Error('unrelated reader was called'); };
-  for (const [version, recovery] of [[1n, false], [2n, false], [2n, true], [3n, true], [4n, true], [5n, true]] as const) {
-    const account = historicalAccount(version, { schema3Ledger: unused, schema4Ledger: unused }, recovery);
-    assert.equal((await account.callContext()).authNonce, 7n);
-    const l = await account.ledgerState();
-    assert.deepEqual(l.boot, b(8));
-    assert.equal(l.booted, true);
-    if (recovery) assert.deepEqual(l.recovery_pk, historicalDevice.pk);
-    assert.equal(await account.resolveUseCounter(historicalDevice), 0n);
-    assert.deepEqual(await account.withdrawUnshielded(historicalDevice, b(2), 1n, b(9)), { txId: 'withdrawal' });
-    if (version < 3n) {
-      await assert.rejects(() => account.issueGrant(historicalDevice, b(6), scope, b(1)),
-        /account_not_capable: scoped grants require spec_version >= 3/);
-      await assert.rejects(() => account.grantRecord(b(6)), /account_not_capable/);
+  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 8n]) {
+    // Even a matching layout must declare the supported version.
+    sim.setCounter('spec_version', version);
+    await assert.rejects(connect(sim.state), new RegExp(`schema 7 required, found ${version}`));
+  }
+  sim.setCounter('spec_version', 7n);
+  assert.equal(readAccountLedger(sim.state).spec_version, 7n);
+  class IncompleteBundle<PS, W extends Witnesses<PS>> extends Contract<PS, W> {
+    constructor(witnesses: W) {
+      super(witnesses);
+      Reflect.deleteProperty(this.provableCircuits, 'rotate_device_with_p256');
     }
   }
-  const earlyRecovery = await historicalAccount(2n, {}, 'commitment').ledgerState();
-  assert.equal(earlyRecovery.auth_nonce, 7n);
-  assert.throws(() => earlyRecovery.recovery_pk, /expected JubjubPoint/);
-});
-
-test('only grant lookup and iteration require the matching historical reader', async () => {
-  const unused = () => { throw new Error('unrelated reader was called'); };
-  for (const version of [3n, 4n]) {
-    const readers = version === 3n ? { schema4Ledger: unused } : { schema3Ledger: unused };
-    const account = historicalAccount(version, readers);
-    const l = await account.ledgerState();
-    assert.equal(l.grants.size(), 1n);
-    assert.equal(await account.grantRecord(b(7)), null);
-    const needsReader = new RegExp(`account_not_capable: schema ${version} grant records require options\\.schema${version}Ledger`);
-    await assert.rejects(() => account.grantRecord(b(6)), needsReader);
-    assert.throws(() => [...l.grants], needsReader);
-  }
-  const unknown = historicalAccount(8n, { schema3Ledger: unused, schema4Ledger: unused });
-  assert.equal((await unknown.callContext()).authNonce, 7n);
-  await assert.rejects(() => unknown.grantRecord(b(6)), /unsupported grant record schema 8/);
-  const misplaced = () => ({ spec_version: 3n, bootstrap_mode: 0n, bootstrap_network: b(0) }) as any;
-  const wrong = historicalAccount(3n, { schema3Ledger: misplaced });
-  await assert.rejects(() => wrong.grantRecord(b(6)), /historical reader layout/);
-  const currentDecoder = () => ({ spec_version: 4n, bootstrap_mode: 0n, bootstrap_network: b(0),
-    grants: { lookup: () => ({ scope: { op_withdraw_unshielded_to_contract: false } }) } }) as any;
-  const wrongLedger = await historicalAccount(4n, { schema4Ledger: currentDecoder }).ledgerState();
-  assert.throws(() => wrongLedger.grants.lookup(b(6)), /expected a historical grant scope/);
-});
-
-test('matching schema-3 and schema-4 readers preserve grant openings and expose an absent contract payment permission', async () => {
-  const tag = b(6), record = { active: true, scope: { op_withdraw_unshielded: true, object_commit: b(3) } };
-  for (const version of [3n, 4n]) {
-    const old = { spec_version: version, ...(version === 4n ? { bootstrap_mode: 0n, bootstrap_network: b(0) } : {}),
-      grants: { member: () => true, lookup: () => record,
-      *[Symbol.iterator]() { yield [tag, record]; } } };
-    const read = () => old as any;
-    const unused = () => { throw new Error('reader from a different schema was selected'); };
-    const readers = { schema3Ledger: version === 3n ? read : unused, schema4Ledger: version === 4n ? read : unused };
-    const account = historicalAccount(version, readers);
-    const current = readAccountLedger(historicalState(version), readers);
-    const lookup = (await account.grantRecord(tag))!;
-    assert.deepEqual(current.grants.lookup(tag), lookup);
-    assert.equal(lookup.scope.op_withdraw_unshielded_to_contract, false);
-    assert.equal(lookup.scope.op_withdraw_unshielded, true);
-    assert.deepEqual(lookup.scope.object_commit, b(3));
-    assert.deepEqual([...current.grants], [[tag, lookup]]);
-    if (version === 3n) assert.throws(() => current.bootstrap_mode, /schema 3 has no signed bootstrap/);
-  }
-  assert.equal('op_withdraw_unshielded_to_contract' in record.scope, false);
+  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 7 account bundle required/);
+  await assert.rejects(connect(sim.state), /reached private state/);
 });

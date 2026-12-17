@@ -186,8 +186,10 @@ function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin =
   const providers = { privateStateProvider: provider };
   const client = () => {
     const account = Reflect.construct(CustodyAccount, [bytesToHex(address), address, { ...providers }, 'multi-coin', { callTx }]) as CustodyAccount;
-    account.ledgerState = async () => ({ spec_version: 4n, auth_nonce: 0n, device_epoch: 0n,
-      grant_generation: 0n, enc_key: enc, devices: { member: () => true },
+    account.ledgerState = async () => ({ spec_version: 7n, auth_nonce: 0n, device_epoch: 0n,
+      grant_generation: 0n, enc_key: enc,
+      devices: { member: () => true, lookup: () => signer.entryAt(address, 0n, 0n) },
+      grant_issuers: { member: () => true, lookup: () => 0n },
       grants: { member: () => true, lookup: () => ({ active: true, epoch: 0n, gen: 0n,
         issued_at: 4n, nonce: 5n, scope: { expires_at: observations.expiresAt } }) },
     }) as any;

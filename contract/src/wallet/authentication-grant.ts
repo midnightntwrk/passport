@@ -225,7 +225,6 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   deploymentNetwork?: BootstrapNetworkConfig) {
   if (!state) throw new Error('account_not_capable: missing Passport account');
   const snapshot = readAccountLedger(state.data);
-  if (snapshot.spec_version !== 6n && snapshot.spec_version !== 7n) throw new Error('account_not_capable: authentication requires schema 6 or 7');
   const expected = structuredClone(configuration.network);
   deploymentNetwork = structuredClone(deploymentNetwork);
   let network = assertBootstrapNetwork(expected, await configuration.observeNetwork(expected.anchorHeight));
@@ -246,9 +245,9 @@ export async function authenticationCapabilities(state: RuntimeState | null,
     throw new Error('account_not_capable: grant authentication requires a retired maintenance authority');
   }
   const installed = new Set(deployed.operations());
-  const allowed = new Set(allCircuits(snapshot.spec_version));
+  const allowed = new Set(allCircuits());
   // An unexpected operation could write either grant map. Each installed key
-  // must match the locally trusted account bundle, including legacy issuers.
+  // must match the locally trusted account bundle, including all issuers.
   for (const id of installed) {
     if (typeof id !== 'string' || !allowed.has(id)) throw new Error('account_not_capable: unrecognised account operation');
     const vk = deployed.operation(id)?.verifierKey;

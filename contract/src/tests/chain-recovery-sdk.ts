@@ -126,15 +126,12 @@ async function fixture(t: TestContext) {
   return { replies, observed, options, adapter, open, inspect, event, spentRow, index, input, sim, keys, entry };
 }
 
-test('SDK reads the encryption key and inbox from a flat schema-1 account', async t => {
+test('SDK refuses a flat schema-1 account before exposing a recovery snapshot', async t => {
   const f = await fixture(t);
   // Compact 0.33.0-rc.2, Passport 0b8a228: activate, deposit unshielded, then deposit shielded.
   const historical = readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url));
   f.replies.contractState = historical.toString('hex');
-  const snapshot = await f.adapter().openSnapshot({ address: hex(7) });
-  assert.deepEqual(snapshot.encKey, new Uint8Array(32).fill(5));
-  assert.equal(snapshot.inboxCount, 1n);
-  assert.deepEqual(await snapshot.readInbox(0n), new Uint8Array(192).fill(12));
+  await assert.rejects(f.adapter().openSnapshot({ address: hex(7) }), /schema 7 account layout/);
 });
 
 test('SDK uses an indexed finalised snapshot, real inbox bytes, checked membership, and completed nullifier absence', async t => {

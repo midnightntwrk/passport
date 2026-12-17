@@ -24,11 +24,11 @@ const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
 const shortObservation = { observationTimeoutMs: 20, pollIntervalMs: 1 };
 // Allow delayed-visibility fixtures to tolerate timer scheduling under CI load.
 const observationGrace = { observationTimeoutMs: 1_000, pollIntervalMs: 1 };
-// Checkpoint fixtures compare key bytes only. Use two archived verifiers so
-// the historical roster checks also run without generating new keys.
-const fixtureKeys = new URL('../keys/', import.meta.resolve('passport-reference-account-schema5'));
-const verifier = new Uint8Array(readFileSync(new URL('deposit_unshielded.verifier', fixtureKeys)));
-const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw_unshielded_to_contract_with_jubjub.verifier', fixtureKeys)));
+// These tests compare two distinct serialised verifier keys without proving.
+// Use the same committed fixture directory as the grant-authentication tests.
+const fixtures = new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/', import.meta.url);
+const verifier = new Uint8Array(readFileSync(new URL('deposit.verifier', fixtures)));
+const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', fixtures)));
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
@@ -78,24 +78,10 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
     setKey: (value: typeof key | undefined) => { storedKey = value; } };
 }
 
-for (const schema of [4n, 5n, 6n]) test(`B11: schema ${schema} resumes with its original roster and matching keys`, async () => {
+for (const schema of [4n, 5n, 6n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
   const f = await fixture(1n, true, schema);
-  const original = allCircuits(schema);
-  assert.equal(original.length, schema === 4n ? 53 : schema === 5n ? 62 : 67);
-  assert.equal(original.some(name => /auth_grant|authenticate_with_grant/.test(name)), schema === 6n);
-  assert.equal(original.includes('issue_grant_v3_with_p256'), schema >= 5n);
-  assert.ok(!original.some(name => name.startsWith('rotate_device_')));
-  for (const name of original) f.live().setOperation(name, operation());
-  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
-  const requested: string[] = [];
-  const providers = { ...f.providers, zkConfigProvider: { getVerifierKey: async (name: string) => {
-    requested.push(name); return verifier;
-  } } };
-  assert.equal(await resumeAccountInWaves(providers, f.checkpoint, immediate), f.checkpoint.address);
-  assert.deepEqual(new Set(requested), new Set(original));
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 7/);
   assert.equal(f.submitted.length, 0);
-  f.live().setOperation(schema === 6n ? 'rotate_device_with_jubjub' : 'authenticate_with_grant_jubjub', operation());
-  await assert.rejects(() => resumeAccountInWaves(providers, f.checkpoint, immediate), /unexpected deployed verifier/);
 });
 
 test('B11: a complete retired deployment resumes without its erased maintenance key', async () => {

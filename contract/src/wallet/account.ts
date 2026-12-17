@@ -21,7 +21,7 @@ import {
   contractPaymentGrantId, describeContractGrantRecipient, checkContractGrantPayment, CONTRACT_PAYMENT_PERMISSION,
   type ContractPaymentGrantTarget,
 } from './contract-payment-grant.js';
-import { hasLiveGrantIssuer, legacyDevices, readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
+import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
@@ -29,7 +29,7 @@ import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { catchError, defer, filter, firstValueFrom, map, timeout, type Observable } from 'rxjs';
 
-import { deployAccountInWaves, resumeAccountInWaves } from './wave-deploy.js';
+import { accountExecutable, deployAccountInWaves, resumeAccountInWaves } from './wave-deploy.js';
 
 import {
   pureCircuits,
@@ -171,7 +171,7 @@ export interface DurableChangesOptions {
   }) => DurableTransactionAdapter);
 }
 
-export interface ConnectOptions extends HistoricalLedgerReaders {
+export interface ConnectOptions {
   /** Required for durable mode. Reopens existing private state without replacing it. */
   privateStateId?: string;
   /** Public deployment checkpoint, available from the deploying account's deploymentNetwork. */
@@ -262,8 +262,7 @@ export interface TxResult {
 }
 
 export interface DeviceEnrolmentResult extends TxResult {
-  /** Only schema 7 allocates a public ID. Older accounts return the transaction alone. */
-  deviceId?: bigint;
+  deviceId: bigint;
 }
 
 export interface SpendOutcome extends TxResult {
@@ -397,11 +396,7 @@ export class CustodyAccount {
     private readonly handle: any,
     private readonly compiledContract?: any,
     durableChanges?: DurableChangesOptions,
-    private readonly ledgerReaders?: HistoricalLedgerReaders,
     private readonly storedDeploymentNetwork?: StoredBootstrapNetwork,
-    // Schema 7 added a device ID to the owner ABI. The historical bundles
-    // share the earlier argument layout for operations they implement.
-    private readonly deviceAbi = 7n,
   ) {
     if (durableChanges) {
       if (!durableChanges.networkId?.trim() || !durableChanges.journalStore || !durableChanges.adapter) {
@@ -531,7 +526,7 @@ export class CustodyAccount {
         initialPrivateState,
       });
       const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
-        opts?.durableChanges, undefined, initialPrivateState.deploymentNetwork);
+        opts?.durableChanges, initialPrivateState.deploymentNetwork);
       account.registerDevice(deviceAtId(initialDevice, 0n), 0n);
       return { address, salt,
         activate: (device, s) => account.activateInitialDevice(device, s),
@@ -576,7 +571,7 @@ export class CustodyAccount {
       });
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
       const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
-        options.durableChanges, undefined, initialPrivateState.deploymentNetwork);
+        options.durableChanges, initialPrivateState.deploymentNetwork);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -596,6 +591,7 @@ export class CustodyAccount {
     if (!equalBytes(network, record.network)) throw new Error('bootstrap record network mismatch');
     createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
     const birth = readAccountLedger(ContractState.deserialize(record.deployment.initialState).data);
+    accountExecutable(compiledContract);
     if (birth.bootstrap_mode !== 1n || !equalBytes(birth.bootstrap_network, network) || !equalBytes(birth.boot, record.boot) ||
         birth.booted || birth.device_count !== 0n || birth.devices.size() !== 0n || birth.device_epoch !== 0n || birth.auth_nonce !== 0n) {
       throw new Error('bootstrap record does not match deployment constructor state');
@@ -608,7 +604,7 @@ export class CustodyAccount {
       const initialPrivateState = { ...stored, deploymentNetwork: storeBootstrapNetwork(configuration) };
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
       const account = new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
-        options.durableChanges, undefined, initialPrivateState.deploymentNetwork, birth.spec_version);
+        options.durableChanges, initialPrivateState.deploymentNetwork);
       await options.persist(record);
       return account.signedBootstrapSession(record, options, temporaryKey);
     });
@@ -820,6 +816,12 @@ export class CustodyAccount {
     if (options.durableChanges && !options.privateStateId) throw new Error('durable reconnect requires a stable privateStateId');
     const privateStateId = options.privateStateId ?? freshPrivateStateId();
     const suppliedNetwork = structuredClone(options.deploymentNetwork);
+    // Verify the live layout and the local ABI before the SDK seeds private
+    // state, even for a reconnect without a saved network checkpoint.
+    const live = await providers.publicDataProvider.queryContractState(address);
+    if (!live) throw new Error(`no contract state found at ${address}`);
+    readAccountLedger(live.data);
+    accountExecutable(compiledContract);
     return withProviderGuard(providers.privateStateProvider, address, async () => {
       const stored = options.privateStateId ? await providers.privateStateProvider.get(privateStateId) : null;
       const initialPrivateState = migrateCoinStore(stored ?? initialState);
@@ -829,7 +831,7 @@ export class CustodyAccount {
         // findDeployedContract seeds private state. Check the preimage before it can write.
         const birth = await providers.publicDataProvider.queryDeployContractState(address);
         const account = birth && readAccountLedger(birth.data);
-        if ((account?.spec_version !== 6n && account?.spec_version !== 7n) || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
+        if (!account || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
           throw new Error('deployment network context mismatch');
         }
         initialPrivateState.deploymentNetwork = storeBootstrapNetwork(deployment);
@@ -840,12 +842,8 @@ export class CustodyAccount {
         privateStateId,
         initialPrivateState,
       });
-      // The SDK builds callTx from the connected executable's circuit IDs.
-      // Select the calling convention even for a pre-signed first call.
-      const deviceAbi = Object.hasOwn(found.callTx, 'rotate_device_with_jubjub') ? 7n : 6n;
-      const { schema3Ledger, schema4Ledger } = options;
-      return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract, options.durableChanges,
-        { schema3Ledger, schema4Ledger }, initialPrivateState.deploymentNetwork, deviceAbi);
+      return new CustodyAccount(address, addressToBytes(address), providers, privateStateId, found, compiledContract,
+        options.durableChanges, initialPrivateState.deploymentNetwork);
     });
   }
 
@@ -854,7 +852,7 @@ export class CustodyAccount {
   async ledgerState(): Promise<Ledger> {
     const state = await this.providers.publicDataProvider.queryContractState(this.address);
     if (!state) throw new Error(`no contract state found at ${this.address}`);
-    return readAccountLedger(state.data, this.ledgerReaders);
+    return readAccountLedger(state.data);
   }
 
   /** The signing context for the next authorised call (MIP-0013 §5.1). */
@@ -1199,7 +1197,7 @@ export class CustodyAccount {
         const result = await submitWithDustRetry(name, async () => {
           assertViewingSnapshot(snapshot, viewingSnapshot(this.address, await this.ledgerState()));
           return this.handle.callTx[name](prepared.recoveryPk, prepared.sessionNonce,
-            slots[0], slots[1], slots[2], slots[3], BigInt(prepared.phi.length), wrap, ...authArgs(auth, this.deviceAbi));
+            slots[0], slots[1], slots[2], slots[3], BigInt(prepared.phi.length), wrap, ...authArgs(auth));
         });
         this.advanceCounter(device, counter, epoch);
         const after = viewingSnapshot(this.address, await this.ledgerState());
@@ -1308,7 +1306,7 @@ export class CustodyAccount {
       const auth = device.arm === 'jubjub'
         ? device.sign(jubjubChallenges.appendInbox(ctx, device.pk, entry), counter)
         : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).appendInbox(ctx, device.pk, entry), counter);
-      return this.durableAdapter!.prepare(`append_inbox_with_${auth.arm}`, [entry, ...authArgs(auth, this.deviceAbi)]);
+      return this.durableAdapter!.prepare(`append_inbox_with_${auth.arm}`, [entry, ...authArgs(auth)]);
     };
   }
 
@@ -1424,7 +1422,7 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
         .withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter);
-    const result = await pay.submit(authArgs(auth, pay.payerLedger.spec_version), async current => {
+    const result = await pay.submit(authArgs(auth), async current => {
       if (current.auth_nonce !== ctx.authNonce || current.device_epoch !== epoch || !entryMatcher(current, device.deviceId ?? 0n)?.(entry)) {
         throw new Error('device authorisation changed before payment submission');
       }
@@ -1448,7 +1446,7 @@ export class CustodyAccount {
         ? device.sign(jubjubChallenges.withdrawShielded(ctx, device.pk, recipient, color, amount, coin), counter)
         : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).withdrawShielded(ctx, device.pk, recipient, color, amount, coin), counter);
       const name = `withdraw_shielded_with_${auth.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth, this.deviceAbi)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth)], true);
       this.advanceCounter(device, counter, epoch);
       return { txId: txId(r), change: changeOf(r) };
     }, device);
@@ -1469,7 +1467,7 @@ export class CustodyAccount {
         ? device.sign(jubjubChallenges.withdrawShieldedToContract(ctx, device.pk, recipient, color, amount, coin), counter)
         : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).withdrawShieldedToContract(ctx, device.pk, recipient, color, amount, coin), counter);
       const name = `withdraw_shielded_to_contract_with_${auth.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth, this.deviceAbi)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(auth)], true);
       this.advanceCounter(device, counter, epoch);
       return { txId: txId(r), ...directOutcomeOf(r, name) };
     }, device);
@@ -1497,14 +1495,14 @@ export class CustodyAccount {
     return r;
   }
 
-  /** On schema 7 use deviceAtId(newDevice, result.deviceId) for subsequent calls.
+  /** Use deviceAtId(newDevice, result.deviceId) for subsequent calls.
    * Enrolment and rotation submit an inner commitment. The circuit binds
    * it to its assigned ID, independently of any existing enrolment. */
   async addDevice(device: AnyDevice, newDevice: AnyDevice): Promise<DeviceEnrolmentResult> {
     const state = await this.ledgerState();
     const entry = deviceAtId(newDevice, 0n).entryAt(this.addressBytes, state.device_epoch, 0n);
     const result = await this.enrolDevice(device, entry, state);
-    const enrolled = result.deviceId === undefined ? newDevice : deviceAtId(newDevice, result.deviceId);
+    const enrolled = deviceAtId(newDevice, result.deviceId);
     this.registerDevice(enrolled, state.device_epoch);
     return result;
   }
@@ -1515,8 +1513,8 @@ export class CustodyAccount {
   }
 
   private async enrolDevice(device: AnyDevice, newEntry: Uint8Array, state: Ledger): Promise<DeviceEnrolmentResult> {
-    const deviceId = state.spec_version === 7n ? state.next_device_id : undefined;
-    if (deviceId !== undefined && deviceId > 0xffffn) throw new RangeError('device IDs exhausted');
+    const deviceId = state.next_device_id;
+    if (deviceId > 0xffffn) throw new RangeError('device IDs exhausted');
     // Every allocation also advances auth_nonce. A competing enrolment
     // invalidates this approval before it can allocate a different ID.
     const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
@@ -1526,13 +1524,12 @@ export class CustodyAccount {
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).addDevice(ctx, device.pk, newEntry), counter);
     const r = await this.addDeviceWithAuth(newEntry, auth);
     this.advanceCounter(device, counter, epoch);
-    return deviceId === undefined ? r : { ...r, deviceId };
+    return { ...r, deviceId };
   }
 
   /** Replace this device's credential, retaining the ID and grants. */
   async rotateDevice(device: AnyDevice, replacement: AnyDevice): Promise<TxResult & { deviceId: bigint }> {
     const state = await this.ledgerState();
-    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
     const deviceId = device.deviceId ?? 0n;
     const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
     const { counter, epoch } = await this.requireUseCounter(device, {}, state);
@@ -1548,29 +1545,20 @@ export class CustodyAccount {
   /** Remove an enrolment and retire its grants without the target key or counter. */
   async removeDeviceById(device: AnyDevice, targetId: bigint): Promise<TxResult> {
     const state = await this.ledgerState();
-    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
     return this.removeTarget(device, targetId, state);
   }
 
-  private async removeTarget(device: AnyDevice, target: bigint | Uint8Array, state: Ledger): Promise<TxResult> {
-    let intent: Uint8Array;
-    if (state.spec_version === 7n) {
-      if (typeof target !== 'bigint' || target < 0n || target > 0xffffn) throw new RangeError('device id must be a Uint16');
-      if (target === (device.deviceId ?? 0n)) throw new Error('cannot remove the authorising device');
-      if (!state.devices.member(target)) throw new Error('unknown device entry');
-      intent = pureCircuits.device_removal_intent(target);
-    } else {
-      if (typeof target === 'bigint') throw new Error('account_not_capable: device IDs require schema 7');
-      intent = target;
-    }
+  private async removeTarget(device: AnyDevice, target: bigint, state: Ledger): Promise<TxResult> {
+    if (typeof target !== 'bigint' || target < 0n || target > 0xffffn) throw new RangeError('device id must be a Uint16');
+    if (target === (device.deviceId ?? 0n)) throw new Error('cannot remove the authorising device');
+    if (!state.devices.member(target)) throw new Error('unknown device entry');
+    const intent = pureCircuits.device_removal_intent(target);
     const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
     const { counter, epoch } = await this.requireUseCounter(device, {}, state);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.removeDevice(ctx, device.pk, intent), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).removeDevice(ctx, device.pk, intent), counter);
-    const result = typeof target === 'bigint'
-      ? await this.removeDeviceByIdWithAuth(target, auth)
-      : await this.removeDeviceEntryWithAuth(target, auth);
+    const result = await this.removeDeviceByIdWithAuth(target, auth);
     this.advanceCounter(device, counter, epoch);
     return result;
   }
@@ -1580,17 +1568,17 @@ export class CustodyAccount {
   async removeDevice(device: AnyDevice, target: AnyDevice, search: DeviceCounterSearchOptions = {}): Promise<TxResult> {
     const state = await this.ledgerState();
     const id = target.deviceId;
-    if (state.spec_version === 7n && id === undefined) {
+    if (id === undefined) {
       throw new Error('removal requires an explicit target device ID. Use deviceAtId or removeDeviceById');
     }
-    const { entry } = await this.requireUseCounter(target, search, state);
-    return this.removeTarget(device, state.spec_version === 7n ? id : entry, state);
+    await this.requireUseCounter(target, search, state);
+    return this.removeTarget(device, id, state);
   }
 
   /** Resolve a current bound entry on the same snapshot used for signing. */
   async removeDeviceEntry(device: AnyDevice, entry: Uint8Array): Promise<TxResult> {
     const state = await this.ledgerState();
-    const target = state.spec_version === 7n ? deviceIdForEntry(state, entry) : new Uint8Array(entry);
+    const target = deviceIdForEntry(state, entry);
     return this.removeTarget(device, target, state);
   }
 
@@ -1613,7 +1601,7 @@ export class CustodyAccount {
   ): Promise<TxResult> {
     const name = `withdraw_unshielded_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name,
-      color, amount, { bytes: recipient }, ...authArgs(a, this.deviceAbi),
+      color, amount, { bytes: recipient }, ...authArgs(a),
     ));
     return { txId: txId(r) };
   }
@@ -1627,7 +1615,7 @@ export class CustodyAccount {
   ): Promise<SpendOutcome> {
     return this.withSelectedSpend(color, expectedCoin, async (_coin, submit) => {
       const name = `withdraw_shielded_with_${a.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a, this.deviceAbi)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a)], true);
       return { txId: txId(r), change: changeOf(r) };
     });
   }
@@ -1641,54 +1629,46 @@ export class CustodyAccount {
   ): Promise<DirectSpendOutcome> {
     return this.withSelectedSpend(color, expectedCoin, async (_coin, submit) => {
       const name = `withdraw_shielded_to_contract_with_${a.arm}`;
-      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a, this.deviceAbi)], true);
+      const r = await submit(name, [{ bytes: recipient }, color, amount, ...authArgs(a)], true);
       return { txId: txId(r), ...directOutcomeOf(r, name) };
     });
   }
 
   async appendInboxWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `append_inbox_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a)));
     return { txId: txId(r) };
   }
 
   async rotateEncKeyWithAuth(newKey: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `rotate_enc_key_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, newKey, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newKey, ...authArgs(a)));
     return { txId: txId(r) };
   }
 
   async addDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `add_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
     return { txId: txId(r) };
   }
 
   async rotateDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    if (this.deviceAbi < 7n) throw new Error('account_not_capable: device IDs require schema 7');
     const name = `rotate_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
     this.forgetDeviceId(a.device_id ?? 0n);
     return { txId: txId(r) };
   }
 
   async removeDeviceByIdWithAuth(targetId: bigint, a: Authorisation): Promise<TxResult> {
-    if (this.deviceAbi < 7n) throw new Error('account_not_capable: device IDs require schema 7');
     const name = `remove_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, targetId, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, targetId, ...authArgs(a)));
     this.forgetDeviceId(targetId);
     return { txId: txId(r) };
   }
 
-  /** Earlier bundles sign and receive the literal entry. Schema 7 signatures
-   * cover device_removal_intent(targetId) for the entry's current ID. */
+  /** The supplied signature must cover device_removal_intent(targetId). */
   async removeDeviceEntryWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    if (this.deviceAbi === 7n) {
-      return this.removeDeviceByIdWithAuth(deviceIdForEntry(await this.ledgerState(), entry), a);
-    }
-    const name = `remove_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a, this.deviceAbi)));
-    return { txId: txId(r) };
+    return this.removeDeviceByIdWithAuth(deviceIdForEntry(await this.ledgerState(), entry), a);
   }
 
   // ── Recovery (recovery MIP): the session, the gate, the veto ─────────────
@@ -1730,7 +1710,7 @@ export class CustodyAccount {
       this.dispatch(name,
         artefacts.recoveryPk, artefacts.sessionNonce,
         slots[0], slots[1], slots[2], slots[3], phiLen, artefacts.wrap,
-        ...authArgs(auth, this.deviceAbi),
+        ...authArgs(auth),
       ));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r) };
@@ -1780,7 +1760,7 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).recoverCancel(ctx, device.pk), counter);
     const name = `recover_cancel_with_${auth.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(auth, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(auth)));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r) };
   }
@@ -1794,17 +1774,6 @@ export class CustodyAccount {
   }
 
   // ── Scoped grants (scoped-grants MIP): ledger reads ──────────────────────
-
-  /** Refuse an older schema before asking a device to approve a v3 grant.
-   *  GrantScope gained caller_commit in v3, including for unrestricted
-   *  grants, so a v2 account cannot consume this client's scope digest. */
-  private async requireGrantCapability(): Promise<void> {
-    const version = (await this.ledgerState()).spec_version;
-    if (typeof version !== 'bigint' || version < 3n) {
-      throw new Error('account_not_capable: scoped grants require spec_version >= 3');
-    }
-    if (version > 7n) throw new Error(`account_not_capable: unsupported grant record schema ${version}`);
-  }
 
   /** The record under a grant id, or null when the map has no entry (a
    *  revoked grant is a record with `active == false`, not null). */
@@ -1912,8 +1881,7 @@ export class CustodyAccount {
         throw new Error('user_rejected: contract payment grant declined');
       }
     } else {
-      if (!(target instanceof Uint8Array)) throw new Error('expected grantId for legacy issuance');
-      await this.requireGrantCapability();
+      if (!(target instanceof Uint8Array)) throw new Error('expected grantId for ordinary issuance');
       grantId = new Uint8Array(target);
     }
     const ctx = await this.callContext();
@@ -1923,7 +1891,7 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges[issue](ctx, device.pk, grantId, digest), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)[issue](ctx, device.pk, grantId, digest), counter);
     await checkGrantExpiry(scope.expiresAt, options);
-    const submitted = await this.dispatch(name, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(auth, this.deviceAbi));
+    const submitted = await this.dispatch(name, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(auth));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(submitted) };
   }
@@ -1985,7 +1953,7 @@ export class CustodyAccount {
     await checkGrantExpiry(expiresAt, timing);
     const auth = await signAuthenticationIssue(device, this.addressBytes, id, digest, snapshot.auth_nonce, counter);
     await checkGrantExpiry(expiresAt, timing);
-    const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth, this.deviceAbi));
+    const r = await this.dispatch(`issue_auth_grant_with_${device.arm}`, id, operation, count, c0, c1, expiresAt, salt, ...authArgs(auth));
     this.advanceCounter(device, counter, epoch);
     return { txId: txId(r), grant_id: bytesToHex(id), scope_salt: bytesToHex(salt), scope };
   }
@@ -1998,11 +1966,9 @@ export class CustodyAccount {
     const address = { bytes: this.addressBytes };
     // Snapshot each commitment once. Different enrolments of the same
     // credential can have different rolling counters and bindings.
-    const slots = state.spec_version === 7n ? Array.from(state.devices) : undefined;
-    const legacy = slots ? undefined : new Set(Array.from(legacyDevices(state), bytesToHex));
-    const matches = (inner: Uint8Array) => slots
-      ? slots.some(([id, stored]) => equalBytes(stored, pureCircuits.bind_device_entry(id, inner)))
-      : legacy!.has(bytesToHex(inner));
+    const slots = Array.from(state.devices);
+    const matches = (inner: Uint8Array) =>
+      slots.some(([id, stored]) => equalBytes(stored, pureCircuits.bind_device_entry(id, inner)));
     const knownAt = (counter: bigint) => {
       if (grantee.arm === 'jubjub') {
         return matches(pureCircuits.derive_device_entry_with_jubjub(address, pk, epoch, counter));
@@ -2072,23 +2038,23 @@ export class CustodyAccount {
       await requirePaymentOperation(this.providers, this.address, name, 'payer',
         await this.providers.publicDataProvider.queryContractState(this.address));
     } else {
-      await this.requireGrantCapability();
+      await this.ledgerState();
     }
     const r = await submitWithDustRetry(name, () => this.dispatch(name,
-      grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(a, this.deviceAbi),
+      grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(a),
     ));
     return { txId: txId(r) };
   }
 
   async revokeGrantWithAuth(grantId: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `revoke_grant_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, grantId, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, grantId, ...authArgs(a)));
     return { txId: txId(r) };
   }
 
   async revokeAllGrantsWithAuth(a: Authorisation): Promise<TxResult> {
     const name = `revoke_all_grants_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(a, this.deviceAbi)));
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(a)));
     return { txId: txId(r) };
   }
 
@@ -2288,17 +2254,14 @@ function activationArgs(device: AnyDevice, salt: Uint8Array): unknown[] {
   return device.arm === 'k256' ? [device.pk, salt, device.envelope] : [device.pk, salt];
 }
 
-/** Read a schema-7 slot once for an entire counter search. Earlier schemas
- * expose a set of commitments without IDs. */
+/* Read the slot once for an entire counter search. */
 function entryMatcher(state: Ledger, id: bigint): ((candidate: Uint8Array) => boolean) | undefined {
-  if (state.spec_version !== 7n) return entry => id === 0n && legacyDevices(state).member(entry);
   if (!state.devices.member(id)) return undefined;
   const current = state.devices.lookup(id);
   return entry => equalBytes(current, entry);
 }
 
 function deviceIdForEntry(state: Ledger, entry: Uint8Array): bigint {
-  if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
   for (const [id, current] of state.devices) {
     if (equalBytes(current, entry)) return id;
   }
