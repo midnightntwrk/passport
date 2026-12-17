@@ -5,7 +5,7 @@
 
 Midnight Passport is the user-facing identity and wallet layer for the Midnight network. The goal: a user scans a QR code and lands on a fully functional account — named, authenticated, ready to transact — without ever seeing a seed phrase, an address, or a gas-token purchase screen.
 
-This repository holds the plan, the research that backs it, the reference material we build from, runnable demos, and early experiments that de-risk the cryptographic foundations.
+This repository holds the plan, the research that backs it, the reference implementation, and experiments that test the cryptographic foundations.
 
 ## What to read first
 
@@ -25,8 +25,6 @@ This repository holds the plan, the research that backs it, the reference materi
 
 ```
 passport/
-├── demo/                        Client-facing runnable demos
-│   └── mn-passport-foundations/ End-to-end MN Passport foundations demo
 ├── site/                        Static web artefacts deployed to GitHub Pages
 │   ├── index.html               Landing page — what Passport is, status, role routing
 │   ├── demo.html                How Passport works, plus the October demo plan

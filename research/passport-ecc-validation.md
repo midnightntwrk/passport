@@ -265,7 +265,7 @@ provides native node/toolkit binaries as a possible local-network route. Their
 complete proving/indexing setup has not been exercised in this review.
 
 **Critical if used for real custody, already documented:** the
-foundations demo (source: [demo/mn-passport-foundations/contracts/account.compact](../demo/mn-passport-foundations/contracts/account.compact))
+foundations demo [at the reviewed revision](https://github.com/midnightntwrk/passport/blob/2b60da77a00de69d04456c291fd213f827966cde/demo/mn-passport-foundations/contracts/account.compact)
 publishes plaintext recovery shares. Anyone can reconstruct the recovery secret
 and invoke recovery to install their own device. Its authentication uses secret
 hash preimages rather than on-chain ECC signature verification; point validation

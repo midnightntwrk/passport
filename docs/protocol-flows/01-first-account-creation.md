@@ -101,8 +101,6 @@ path is available. An incomplete verifier roster is not a ready account.
   itself a fresh execution result; the recorded run used matching cached keys.
 - [Account-custody prototype](../../experiments/account-custody-prototype/README.md):
   separate passkey/recovery UX evidence with earlier contract semantics.
-- [Foundations demo](../../demo/mn-passport-foundations/README.md): separate
-  contracts and recovery placeholders, not this reference account.
 - [Standards register](../plans/MIPS.md) and [arc42](../arc42.md): canonical
   MIP-0012/0013/0022 links, implementation boundaries and remaining review gates.
 
