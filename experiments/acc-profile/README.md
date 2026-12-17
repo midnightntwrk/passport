@@ -15,13 +15,21 @@ Times are arithmetic means from a local proof server on a shared host. A request
 
 ## Run
 
-From the repository root, run the following with Bash, Python 3, Compact 0.35.0, Node.js 22, npm and Docker. Allow disk space for the temporary build (the account keys alone occupy about 12 GiB). The script uses the contract’s locked npm dependencies and mounts the local Midnight public parameter cache into the proof server. Set `MIDNIGHT_PP` if the cache is outside its standard location. Set `COMPACT_DIR` if the Compact release binaries are outside the standard installation.
+Check the reference fixtures from the repository root with Bash, Compact 0.35.0, Node.js 22 and npm. This exercises every proof-bearing account export and four standalone probes. It skips key generation, Docker and timing, then discards the private fixtures.
 
 ```sh
-./experiments/acc-profile/run.sh --prefixes --sharing --out /tmp/passport-benchmark
+./experiments/acc-profile/run.sh --fixtures-only
 ```
 
-Use a new output directory each time. The command above produces the [results.csv](results.csv) format, per-request timings, the compiled sizes, and the per-stage row counts. Omit `--sharing` and `--prefixes` for just the baseline. To reuse existing account keys, set `ACC_KEYED_ACCOUNT` to the full `contract/contracts/managed/account` build directory. The runner checks it against freshly compiled circuit IR.
+For the baseline benchmark, also install Python 3 and Docker. Allow disk space for the temporary build (the account keys alone occupy about 12 GiB). The script uses the contract’s locked npm dependencies and mounts the local Midnight public parameter cache into the proof server. Set `MIDNIGHT_PP` if the cache is outside its standard location. Set `COMPACT_DIR` if the Compact release binaries are outside the standard installation.
+
+```sh
+./experiments/acc-profile/run.sh --prefixes --out /tmp/passport-benchmark
+```
+
+Use a new output directory each time. The command above produces the [results.csv](results.csv) format, per-request timings, the compiled sizes, and the per-stage row counts. Omit `--prefixes` for just the baseline. To reuse existing account keys, set `ACC_KEYED_ACCOUNT` to the full `contract/contracts/managed/account` build directory. The runner checks it against freshly compiled circuit IR.
+
+Use `--sharing` only when reproducing the November comparison at the revision above. The current WebAuthn verifier already shares the encoding.
 
 For circuit sizes alone, use Bash, Python and Compact.
 

@@ -4,11 +4,12 @@ set -euo pipefail
 
 usage() {
   cat <<'HELP'
-Usage: run.sh [--sizes-only] [--prefixes] [--sharing] [--out NEW_DIRECTORY]
+Usage: run.sh [--sizes-only | --fixtures-only] [--prefixes] [--sharing] [--out NEW_DIRECTORY]
 
 Default: measure all account and verifier circuit sizes, then run the inventory
 sweep and paired raw-signature and rotation comparisons.
   --sizes-only  Skip keys, Node fixtures, Docker and timing.
+  --fixtures-only  Exercise every compiled circuit without keys, measurements or Docker.
   --prefixes    Also measure ordered verifier and rotation instruction prefixes.
   --sharing     Also measure the common-encoding WebAuthn probe and rotation.
   --out DIR     Save measurements in a new directory (default: a temp directory).
@@ -23,6 +24,7 @@ HELP
 
 fail() { echo "$*" >&2; exit 1; }
 sizes_only=false
+fixtures_only=false
 prefixes=false
 sharing=false
 output=
@@ -30,6 +32,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
     --sizes-only) sizes_only=true ;;
+    --fixtures-only) fixtures_only=true ;;
     --prefixes) prefixes=true ;;
     --sharing) sharing=true ;;
     --out) [[ $# -ge 2 && -n "$2" ]] || fail "--out needs a directory"; output=$2; shift ;;
@@ -37,6 +40,9 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+if "$fixtures_only" && { "$sizes_only" || "$prefixes" || "$sharing"; }; then
+  fail "--fixtures-only cannot be combined with measurement options"
+fi
 
 bench=$(cd "$(dirname "$0")" && pwd -P)
 source_contract=$(cd "${ACC_CONTRACT_DIR:-$bench/../../contract}" && pwd -P)
@@ -58,15 +64,19 @@ version=$("$toolchain/compactc" --version)
 
 if ! "$sizes_only"; then
   command -v node >/dev/null || fail "Install Node.js 22 or later."
-  docker info >/dev/null
+  if ! "$fixtures_only"; then docker info >/dev/null; fi
 fi
-if [[ -n "$output" ]]; then
+if "$fixtures_only"; then
+  [[ -z "$output" ]] || fail "--fixtures-only does not produce benchmark output"
+elif [[ -n "$output" ]]; then
   mkdir "$output"
 else
   output=$(mktemp -d "${TMPDIR:-/tmp}/acc-results.XXXXXXXX")
 fi
-output=$(cd "$output" && pwd -P)
-echo "Writing benchmark results to $output"
+if ! "$fixtures_only"; then
+  output=$(cd "$output" && pwd -P)
+  echo "Writing benchmark results to $output"
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/acc-work.XXXXXXXX")
 scratch=$(cd "$scratch" && pwd -P)
 container=
@@ -90,14 +100,14 @@ cp "$source_contract"/contracts/*.compact "$contract/contracts/"
 export PATH="$toolchain:$PATH"
 compile() {
   echo "Compiling $(basename "$1") to $2" >&2
-  if "$sizes_only"; then
+  if "$sizes_only" || "$fixtures_only"; then
     "$toolchain/compactc" --feature-zkir-v3 --skip-zk "$1" "$2"
   else
     "$toolchain/compactc" --feature-zkir-v3 "$1" "$2"
   fi
 }
 
-if ! "$sizes_only" && [[ -n "${ACC_KEYED_ACCOUNT:-}" ]]; then
+if ! "$sizes_only" && ! "$fixtures_only" && [[ -n "${ACC_KEYED_ACCOUNT:-}" ]]; then
   cached=$(cd "$ACC_KEYED_ACCOUNT" && pwd -P)
   "$toolchain/compactc" --feature-zkir-v3 --skip-zk "$contract/contracts/account.compact" "$scratch/source-account"
   # Only reuse keys paired with exactly the current circuit IR and export set.
@@ -126,7 +136,9 @@ if "$sharing"; then
   compile "$scratch/shared-src/account.compact" "$shared_rotation"
   models+=(--shared "$shared_probe" "$shared_rotation")
 fi
-python3 "$bench/models.py" "$toolchain/zkir-v3" "${models[@]}" > "$output/models.csv"
+if ! "$fixtures_only"; then
+  python3 "$bench/models.py" "$toolchain/zkir-v3" "${models[@]}" > "$output/models.csv"
+fi
 if "$prefixes"; then
   python3 "$bench/primitives/profile.py" --zkir "$toolchain/zkir-v3" \
     "$k1/zkir/verify_k1.zkir" "$p256/zkir/verify_ecdsa.zkir" \
@@ -145,6 +157,7 @@ else
   npm ci --prefix "$contract"
 fi
 node --import "$contract/node_modules/tsx/dist/loader.mjs" "$bench/fixtures/generate.mjs" "$contract" "$scratch"
+if "$fixtures_only"; then exit 0; fi
 if "$sharing"; then
   ln -s "$contract/node_modules" "$scratch/node_modules"
   echo '{"type":"module"}' > "$scratch/package.json"

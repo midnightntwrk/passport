@@ -34,13 +34,13 @@ function captureCalls(circuits) {
   }
 }
 
-await accountFixtures(contract, captureCalls);
+await accountFixtures(contract, captureCalls, runtime);
 const info = JSON.parse(readFileSync(path.join(contract, 'contracts/managed/account/compiler/contract-info.json')));
 const accountNames = info.circuits.filter(circuit => circuit.proof).map(circuit => circuit.name).sort();
 assert(accountNames.length > 0, 'Compiled account has no proof-bearing circuits');
 assert.deepEqual([...fixtures.keys()].sort(), accountNames, 'Fixture coverage differs from the compiled account');
 
-const { K256Device } = await import(path.join(contract, 'src/wallet/signer.ts'));
+const { deviceAtId, K256Device } = await import(path.join(contract, 'src/wallet/signer.ts'));
 const { softwarePasskey } = await import(path.join(contract, 'src/tests/p256-fixtures.ts'));
 const { parseES256Signature } = await import(path.join(contract, 'src/wallet/webauthn.ts'));
 const vector = JSON.parse(readFileSync(path.join(contract, '../experiments/p256-in-circuit/webauthn/vector.json')));
@@ -52,7 +52,7 @@ const digest = sha256(Buffer.concat([authData, sha256(Buffer.from(vector.client_
 const signature = parseES256Signature(hex(vector.signature_der_hex));
 const pk = { x: BigInt('0x' + vector.pk_x_hex), y: BigInt('0x' + vector.pk_y_hex), identity: false };
 const { policy } = softwarePasskey();
-const k1 = K256Device.generate();
+const k1 = deviceAtId(K256Device.generate(), 0n);
 const webauthn = [challenge, policy, authData, signature, pk];
 
 const probes = [
