@@ -29,17 +29,17 @@ const otherVerifier = new Uint8Array(readFileSync(new URL('../../contracts/manag
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 6n) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 7n) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
-    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    new Uint8Array(32).fill(1), generateEncKeyPair().publicKey, pureCircuits.compute_public_point_with_jubjub(1n),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
   if (schema === 4n || schema === 5n) {
     // Both original layouts stored the same empty birth maps and two rows
     // split at 12. Restore those rows and their schema cell for the checkpoint.
-    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, -2);
+    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, -4);
     const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
     cells[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(schema) });
     const row = (values: StateValue[]) => values.reduce((a, v) => a.arrayPush(v), StateValue.newArray());

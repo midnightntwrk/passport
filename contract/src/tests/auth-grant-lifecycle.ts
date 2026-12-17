@@ -1,4 +1,4 @@
-// Execute the schema-6 Compact issuers and revocation paths against local ledger state.
+// Execute the current Compact issuers and revocation paths against local ledger state.
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -172,7 +172,7 @@ async function lifecycle(owner: AnyDevice) {
       addr(callers[0]), addr(callers[1])) });
   assert.equal(sim.ledger().grants.member(id), false);
   assert.equal(ordinarySignIn(sim, id, authRecord.issued_at), false);
-  await assert.rejects(() => submitOrdinary(false, racingOrdinary), /unknown device/);
+  await assert.rejects(() => submitOrdinary(false, racingOrdinary), /unknown device|invalid WebAuthn signature/);
   for (const v3 of [false, true]) await assert.rejects(() => issueOrdinary(v3), /grant already active/);
   assert.equal(sim.ledger().auth_nonce, 1n);
   await revoke();
@@ -185,7 +185,7 @@ async function lifecycle(owner: AnyDevice) {
     assert.equal(sim.ledger().auth_grants.lookup(id).active, false);
     assert.equal(ordinarySignIn(sim, id, ordinary.issued_at), true);
     assert.equal(ordinarySignIn(sim, id, authRecord.issued_at), false);
-    await assert.rejects(() => submitAuth(racingAuth), /unknown device/);
+    await assert.rejects(() => submitAuth(racingAuth), /unknown device|invalid WebAuthn signature/);
     await assert.rejects(() => issueAuth(), /grant already active/);
     await revoke();
     assert.equal(ordinarySignIn(sim, id, ordinary.issued_at), false);

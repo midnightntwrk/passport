@@ -1,3 +1,4 @@
+import { deviceId } from '../wallet/device-identity.js';
 // Targeted follow-ups. Run each stage separately: nonces, encodings, recovery.
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -163,18 +164,23 @@ if (stage === 'recovery') {
     assert.notEqual(before, '[object Object]');
     await assert.rejects(() => sim.call('recover_submit', ...args), /identity/);
     assert.equal(sim.state.toString(false), before);
-    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes()), [bytes()]);
+    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes(32, 4)), [bytes(32, 4)]);
   });
-  await test('dead enrolled entry cannot let authoriser remove itself', async () => {
+  await test('weak enrolment and self-removal are refused independently', async () => {
     const sim = await make();
-    const dead = c.derive_device_entry_with_jubjub({ bytes: sim.address }, { x: 0n, y: 1n }, 0n, 0n);
-    await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, dead), [dead]);
-    // Enrolment rolled counter 0 -> 1; removal would roll 1 -> 2 first.
-    const callerAfterRoll = sim.device.entryAt(sim.address, 0n, 2n);
-    await assert.rejects(() => sim.authorised('remove_device',
-      (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, callerAfterRoll), [callerAfterRoll]), /authorising device/);
-    assert.equal(sim.ledger().device_count, 2n);
-    await sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, dead), [dead]);
+    const identity = { x: 0n, y: 1n };
+    const dead = c.derive_device_entry_with_jubjub({ bytes: sim.address }, identity, 0n, 0n);
+    await assert.rejects(() => sim.addDeviceWithJubjub(dead, { arm: 'jubjub', pk: identity }), /identity|small order/);
+    assert.equal(sim.ledger().device_count, 1n);
+    const second = await sim.enrolDevice();
+    for (const target of [sim.device, second]) {
+      const id = deviceId(sim.address, target);
+      const intent = c.removal_intent(id, false);
+      const remove = () => sim.authorised('remove_device',
+        (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, intent), [id, false]);
+      if (target === sim.device) await assert.rejects(remove, /authorising device/);
+      else await remove();
+    }
     assert.equal(sim.ledger().device_count, 1n);
   });
   await test('pending recovery permits encryption rotation and device veto', async () => {
@@ -188,16 +194,16 @@ if (stage === 'recovery') {
     sim.advanceTime(11);
     await assert.rejects(() => sim.call('recover_finalise'), /no recovery pending/);
   });
-  await test('finalisation retires old device and successor repairs an unusable inbox key', async () => {
+  await test('finalisation retires old device and successor rotates the inbox key', async () => {
     const sim = await make();
-    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes()), [bytes()]);
+    await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes(32, 4)), [bytes(32, 4)]);
     await sim.recoverSubmit(owner, successor, nextRecovery, BigInt(sim.now));
     await assert.rejects(() => sim.call('recover_finalise'), /veto window/);
     sim.advanceTime(10);
     await sim.call('recover_finalise');
     assert.equal(sim.ledger().device_epoch, 1n);
     assert.equal(sim.ledger().device_count, 1n);
-    await assert.rejects(() => sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes()), [bytes()]), /unknown device/);
+    await assert.rejects(() => sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, bytes(32, 4)), [bytes(32, 4)]), /unknown device/);
     sim.adoptRecoveredDevice(successor);
     const pair = generateEncKeyPair();
     await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, pair.publicKey), [pair.publicKey], successor);

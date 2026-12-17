@@ -194,12 +194,12 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     label = 'withdraw_unshielded_with_p256';
     await recordTx(label, await account.withdrawUnshielded(installedDevice, color, 100n, recipient));
     const secondDevice = JubjubDevice.generate();
-    label = 'add_device_with_p256';
+    label = 'add_device_with_p256_target_jubjub';
     await recordTx(label, await account.addDevice(installedDevice, secondDevice));
     label = 'withdraw_unshielded_with_jubjub';
     await recordTx(label, await account.withdrawUnshielded(secondDevice, color, 100n, recipient));
     label = 'remove_device_with_p256';
-    await recordTx(label, await account.removeDevice(installedDevice, secondDevice));
+    await recordTx(label, await account.removeDevice(installedDevice, secondDevice, 'retirement'));
     const afterLifecycle = await account.ledgerState();
     assert.equal(afterLifecycle.device_count, 1n);
     assert.equal(afterLifecycle.unshielded_balances.lookup(color), 800n);

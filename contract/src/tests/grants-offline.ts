@@ -41,6 +41,7 @@
 // point is a public key no signer will construct.
 
 import { randomBytes } from 'node:crypto';
+import { generateEncKeyPair } from '../wallet/inbox.js';
 import {
   createCircuitContext,
   createConstructorContext,
@@ -234,7 +235,7 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
   const init = await contract.initialState(
     createConstructorContext<PrivateState>(emptyCoinStore(), coinPk),
     owner.bootCommitment(salt),
-    rnd(32),
+    generateEncKeyPair().publicKey,
     JubjubDevice.generate().pk, // birth recovery key (opaque here)
     new Uint8Array(64),  // birth wrap
     259_200n,            // veto window, seconds
@@ -348,8 +349,6 @@ interface SpendOptions {
   nonce?: bigint;
   /** k256 only: the envelope presented in the trailer, signature aside. */
   envelope?: bigint;
-  /** jubjub only: the grind nonce presented in the trailer, signature aside. */
-  grindNonce?: bigint;
   /** A prebuilt authorisation, for keys no signer will construct. */
   auth?: GrantAuthorisation;
 }
@@ -379,7 +378,6 @@ async function grantSpend(acc: Account, o: SpendOptions): Promise<unknown> {
   }
 
   if (o.envelope !== undefined && a.arm === 'k256') a = { ...a, envelope: o.envelope as 0n | 1n };
-  if (o.grindNonce !== undefined && a.arm === 'jubjub') a = { ...a, grind_nonce: o.grindNonce };
 
   return acc.call(
     `withdraw_unshielded_with_grant_${a.arm}`,
@@ -399,7 +397,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 6n, `${tag} spec_version is 6`);
+  ok(L().spec_version === 7n, `${tag} spec_version is 7`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();
@@ -835,9 +833,8 @@ async function armNegatives(): Promise<void> {
   }
 
   // ── jubjub: weak keys ────────────────────────────────────────────────────
-  // The identity (0, 1) has coordinates and yields a well-formed grant_id
-  // (GRANTS-E1.md section 8 item 3), so the cofactor-clearing guard of
-  // `authenticate_grant_with_jubjub` is the only thing that rejects it.
+  // The identity (0, 1) has coordinates and yields a well-formed grant_id,
+  // but the strict Jubjub guard rejects it before signature verification.
   {
     const idPk = { x: 0n, y: 1n } as JubjubPoint;
     const salt = rnd(32);
@@ -854,17 +851,12 @@ async function armNegatives(): Promise<void> {
           opening: openingOf(scope, salt, origin, 12n),
           auth: { arm: 'jubjub', pk: idPk, sig_r: dummySigR, sig_s: 0n, grind_nonce: 0n },
         }),
-      'grantee key has small order',
+      'identity Jubjub point',
     );
   }
 
   // The order-2 point (0, -1) is on the curve and hashes to a well-formed
-  // grant_id, but the runtime's curve built-ins refuse to operate on a
-  // point outside the prime-order subgroup at all, so the call traps in
-  // `ecMul` before the guard's comparison is reached. Off-node the
-  // rejection is therefore the runtime's, not the assert's; the needle is
-  // left open because the trap message is a runtime detail. On a node the
-  // proof would not be produced for the same reason.
+  // grant_id, but the strict cofactor guard refuses it before verification.
   {
     const smallOrder = { x: 0n, y: JUBJUB_Q - 1n } as JubjubPoint;
     const salt = rnd(32);
@@ -890,17 +882,21 @@ async function armNegatives(): Promise<void> {
   const gidJ = jGrantee.grantId(acc.address, origin, 4n);
   await acc.issue(scope, gidJ, saltJ);
   const openingJ = openingOf(scope, saltJ, origin, 4n);
+  const liveJ = acc.L().grants.lookup(gidJ);
+  const validJ = jGrantee.sign(jubjubGrantChallenges.withdrawUnshielded({
+    contractAddress: acc.address, grantId: gidJ,
+    issuedAt: liveJ.issued_at, grantNonce: liveJ.nonce,
+  }, jGrantee.pk, color, 10n, recipient));
   await expectAbort(
     '[jubjub] signature presented under the wrong grind nonce',
     () =>
       grantSpend(acc, {
-        grantee: jGrantee,
         grantId: gidJ,
         color,
         amount: 10n,
         recipient,
         opening: openingJ,
-        grindNonce: 99n,
+        auth: { ...validJ, grind_nonce: validJ.grind_nonce + 1n },
       }),
     badSignatureNeedles('jubjub'),
   );

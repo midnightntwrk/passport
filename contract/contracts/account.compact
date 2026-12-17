@@ -6,6 +6,7 @@ include "webauthn";
 // crossOrigin=false. Other origin widths require a separately compiled profile.
 import WebAuthn<21>;
 export { WebAuthnPolicy, webauthn_challenge_base64, webauthn_client_data_hash };
+include "account-devices";
 include "account-p256";
 include "account-bootstrap";
 include "account-auth-grants";
@@ -41,12 +42,11 @@ include "account-auth-grant-use";
 //     - a dedicated `auth_nonce` advanced only by gated calls (R4), so
 //       permissionless deposits cannot invalidate a pending authorisation
 //       (AUTH-8);
-//     - device lifecycle: add_device inserts a new entry at use counter 0;
-//       remove_device consumes a literal set element, and may not remove the
-//       entry the caller authorised with, which is what carries the
-//       last-device rule (AUTH-5, S13) now that entries arrive already
-//       derived; the epoch mechanism (AUTH-6) is present in state, and its
-//       only bump site is the recovery finalisation circuit;
+//     - device lifecycle: each validated key has one account-scoped stable
+//       identifier and one live rolling entry. Removal takes the identifier,
+//       retires its current entry, and preserves the last-device rule.
+//       Re-enrolment advances past the retired counter. Recovery clears both
+//       indexes and advances the epoch;
 //     - all seams reject device keys of small order (S12). MIP-0013 §4 does
 //       not require this, and both schemes degenerate at their curve
 //       identity (ECDSA loses its key-dependent term; Schnorr reduces to
@@ -137,22 +137,8 @@ include "account-auth-grant-use";
 // spans the arms: the invariant is that the account retains at least one
 // usable device of ANY arm, and it is carried by the rule that a removal may
 // not remove the device that authorised it — the authorising device has just
-// proved itself, so a usable device always survives. `device_count` is a
-// redundant floor rather than the guarantee, because entries arrive already
-// derived and the contract cannot tell a usable one from dead weight.
-// Cross-arm
-// enrolment is first-class: add_device binds the NEW device as its derived
-// ENTRY (a Bytes<32>, computed client-side with the new device's arm's
-// exported derivation circuit), so a JubJub device authorises the
-// enrolment of a k256 device and vice versa — this is the migration path
-// between arms. The contract cannot inspect an entry argument's epoch or
-// counter; clients MUST derive enrolment entries with the CURRENT
-// device_epoch and use counter 0 (a wrong-address or stale-epoch entry is
-// dead weight, and one at the current epoch but a non-zero counter is live
-// at that counter — either way it counts toward device_count until removed,
-// and neither can strand the account. See the §6 note and S11). That rule
-// binds honest clients only: it is not enforceable here, and a device that
-// breaks it survives its own revocation (README erratum 8).
+// proved itself. Cross-arm enrolment verifies the typed key and derives
+// both the stable ID and the rolling entry in account-devices.compact.
 //
 // DST construction (§5.1 as amended by midnight-improvement-proposals#249):
 //   every per-circuit DST is derived unconditionally as
@@ -167,10 +153,9 @@ include "account-auth-grant-use";
 // implementations reproduce persistentHash bit-exactly instead (MIP-0013
 // §2).
 //
-// Toolchain: requires the ZKIR v3 backend (compile with --feature-zkir-v3,
-// Compact toolchain 0.33.0-rc or later; the secp256k1 surface lives in the
-// compiler's zkir-v3-library.compact and is loaded only when the v3 IR is
-// enabled) and a ledger-9 network with a ZKIR-3.0-capable proof server.
+// Toolchain: current Compact 0.37.0 bundles ZKIR 3.2.1. The historical
+// 0.35.0 compatibility build uses --feature-zkir-v3 and bundled ZKIR 3.1.
+// Proof admission still requires matching SDK, ledger and proof-server versions.
 // ---------------------------------------------------------------------------
 
 // ── Witness (MIP-0012 §6.3): the wallet-local coin store ────────────────────
@@ -210,16 +195,10 @@ export ledger devices: Set<Bytes<32>>;
 // Single-use device entries (MIP-0013 §3), of every arm: the arm marker in
 // each entry's DST keeps the arms disjoint. Every gated call consumes the
 // acting device's current entry and inserts its successor (AUTH-9).
-// The set carries no per-device identity, so "one device, one live entry"
-// is not an invariant this shape can enforce; that is what defeats
-// revocation (README erratum 8, and the note above add_device).
+// device_index binds each live credential to exactly one set member.
 
 export ledger device_epoch: Uint<32>;
-// Bumped only by recovery finalisation (MIP-0013 §8). Entries hashed
-// under an OLDER epoch can never match an in-circuit recomputation, so they
-// are inert (AUTH-6). Entries hashed under a FUTURE one are not: nothing
-// binds the epoch at enrolment, so a bump alone does not revoke.
-// Finalisation also clears the set (README erratum 7).
+// Bumped only by recovery finalisation, which also resets both indexes.
 
 export ledger device_count: Uint<8>;
 // Devices active in the current epoch, across all arms. Guards the
@@ -357,6 +336,10 @@ export struct AuthGrant {
 export ledger auth_grants: Map<Bytes<32>, AuthGrant>;
 export sealed ledger network_context: Bytes<32>;
 
+// Schema 7 appends the revocation index and the signed successor identity.
+export ledger device_index: Map<Bytes<32>, DeviceRecord>;
+export ledger pending_device_id: Bytes<32>;
+
 // ── Constructor ─────────────────────────────────────────────────────────────
 //
 // MIP-0013 §3 semantics via the mode-selected boot commitment (see `boot`).
@@ -383,10 +366,13 @@ constructor(
     assert(initial_bootstrap_network == initial_network_context, "network context mismatch");
     assert(initial_device_boot != pad(32, ""), "signed boot commitment must be nonzero");
   }
+  assert(veto_window_seconds > 0, "a recovery veto window is required");
+  require_live_jubjub_point(initial_recovery_pk);
+  require_viewing_key(encryption_key);
   round        = 0 as Uint<64>;
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
-  spec_version = 6 as Uint<32>;
+  spec_version = 7 as Uint<32>;
   boot         = disclose(initial_device_boot);
   booted       = false;
   bootstrap_mode = disclose(initial_bootstrap_mode);
@@ -399,9 +385,8 @@ constructor(
   // Recovery at birth (recovery MIP, Backwards Compatibility): the deploying
   // client samples a birth secret, publishes its public key P = s·G and the
   // wrap of the encryption secret, and discards or prints the secret. No phi
-  // exists until the first guardian session. The birth key is checked for
-  // small order at the gate (recover_submit) rather than here, so a weak
-  // birth key can never authorise anything.
+  // exists until the first guardian session. The submission gate repeats
+  // the birth-key check independently of this constructor.
   recovery_pk         = disclose(initial_recovery_pk);
   recovery_phi_len    = 0 as Uint<8>;
   recovery_session    = pad(32, "");
@@ -409,6 +394,7 @@ constructor(
   recovery_version    = 1 as Uint<32>;
   pending_recovery    = false;
   pending_entry       = pad(32, "");
+  pending_device_id   = pad(32, "");
   pending_recovery_pk = default<JubjubPoint>; // the identity (0, 1); see do_recover_cancel
   pending_not_before  = 0 as Uint<64>;
   veto_window         = disclose(veto_window_seconds);
@@ -424,9 +410,8 @@ constructor(
 // Shared activation tail. The caller has checked the mode, commitment and
 // any signatures. A pending recovery is deliberately preserved: activation
 // may install a device capable of vetoing it, but cannot reset its deadline.
-circuit do_activate_initial_device(entry: Bytes<32>): [] {
-  devices.insert(disclose(entry));
-  device_count = 1 as Uint<8>;
+circuit do_activate_initial_device(id: Bytes<32>, entry: Bytes<32>): [] {
+  register_device(id, entry, 0);
   booted       = true;
   boot         = pad(32, "");
   bump_round();
@@ -435,10 +420,9 @@ circuit do_activate_initial_device(entry: Bytes<32>): [] {
 export circuit activate_initial_device_with_jubjub(pk: JubjubPoint, salt: Bytes<32>): [] {
   assert(bootstrap_mode == 0, "legacy bootstrap mode required");
   assert(!booted, "already activated");
-  assert(ecMul(pk, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar),
-         "device key has small order");
+  require_strict_jubjub_device(pk);
   assert(derive_boot_commitment_with_jubjub(salt, pk) == boot, "boot commitment mismatch");
-  do_activate_initial_device(derive_device_entry_with_jubjub(
+  do_activate_initial_device(device_id_with_jubjub(kernel.self(), pk), derive_device_entry_with_jubjub(
     kernel.self(), pk, device_epoch, 0 as Uint<64>
   ));
 }
@@ -451,9 +435,10 @@ export circuit activate_initial_device_with_k256(
   assert(bootstrap_mode == 0, "legacy bootstrap mode required");
   assert(!booted, "already activated");
   require_live_k256_key(pk);
+  assert(envelope <= 1, "unsupported device envelope");
   assert(derive_boot_commitment_with_k256(salt, pk, envelope) == boot,
          "boot commitment mismatch");
-  do_activate_initial_device(derive_device_entry_with_k256(
+  do_activate_initial_device(device_id_with_k256(kernel.self(), pk), derive_device_entry_with_k256(
     kernel.self(), pk, envelope, device_epoch, 0 as Uint<64>
   ));
 }
@@ -929,11 +914,10 @@ circuit require_authorised_with_jubjub(
   assert(ecMul(pk, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar),
          "device key has small order");
   const entry = disclose(derive_device_entry_with_jubjub(kernel.self(), pk, device_epoch, use_counter));
-  assert(devices.member(entry), "unknown device entry");
-  devices.remove(entry);
-  devices.insert(disclose(derive_device_entry_with_jubjub(
+  roll_device(device_id_with_jubjub(kernel.self(), pk), entry, use_counter,
+    derive_device_entry_with_jubjub(
     kernel.self(), pk, device_epoch, ((use_counter + (1 as Uint<64>)) as Uint<64>)
-  )));
+  ));
   // The signer ground the challenge below the JubJub subgroup order
   // (§5.2), so the scalar image of the cast chain is canonical and matches
   // the scalar the signer used.
@@ -957,12 +941,11 @@ circuit require_authorised_with_k256(
   const entry = disclose(derive_device_entry_with_k256(
     kernel.self(), pk, envelope, device_epoch, use_counter
   ));
-  assert(devices.member(entry), "unknown device entry");
-  devices.remove(entry);
-  devices.insert(disclose(derive_device_entry_with_k256(
+  roll_device(device_id_with_k256(kernel.self(), pk), entry, use_counter,
+    derive_device_entry_with_k256(
     kernel.self(), pk, envelope, device_epoch,
     ((use_counter + (1 as Uint<64>)) as Uint<64>)
-  )));
+  ));
   // The signature covers the envelope digest of the challenge, never the
   // challenge itself. The envelope cannot be equivocated per call: the
   // entry derivation above binds it, so a wrong id fails the membership
@@ -1023,6 +1006,7 @@ circuit do_withdraw_unshielded(
 ): [] {
   const c = disclose(color);
   const a = disclose(amount);
+  assert(a > 0, "withdrawal amount must be positive");
   debit_unshielded(c, a);
   sendUnshielded(c, a, right<ContractAddress, UserAddress>(disclose(recipient)));
 }
@@ -1087,42 +1071,26 @@ circuit do_withdraw_shielded_to_contract(
   return [disclose(result.sent), none<ShieldedCoinInfo>()];
 }
 
+// RFC 7748 §5 decodes u little-endian and ignores bit 255. Exclude the
+// low-order inputs (0, 1, two order-eight u coordinates and p-1) and the
+// noncanonical aliases p and p+1. The ECC suite derives these independently.
+// This cannot establish key possession, ciphertext or wrap consistency.
+export pure circuit require_viewing_key(key: Bytes<32>): [] {
+  const low = slice<16>(key, 0) as Uint<128>;
+  const upper = slice<16>(key, 16) as Uint<128>;
+  const bit = 0x80000000000000000000000000000000;
+  const high = (upper - (upper >= bit ? bit : 0)) as Uint<128>;
+  assert(!(high == 0 && low <= 1)
+      && !(high == 0x00b8495f16056286fdb1329ceb8d09da && low == 0x6ac49ff1fae35616aeb8413b7c7aebe0)
+      && !(high == 0x57119fd0dd4e22d8868e1c58c45c4404 && low == 0x5bef839c55b1d0b1248c50a3bc959c5f)
+      && !(high == 0x7fffffffffffffffffffffffffffffff && low >= 0xffffffffffffffffffffffffffffffec
+           && low <= 0xffffffffffffffffffffffffffffffee), "low-order X25519 viewing key");
+}
+
 // MIP-0012 §6.7: the single enc_key mutation site.
 circuit do_rotate_enc_key(new_key: Bytes<32>): [] {
+  require_viewing_key(new_key);
   enc_key = disclose(new_key);
-}
-
-// MIP-0013 §6: enrol an already-derived entry (any arm).
-circuit do_add_device(new_entry: Bytes<32>): [] {
-  const e = disclose(new_entry);
-  assert(!devices.member(e), "device entry already present");
-  devices.insert(e);
-  device_count = ((device_count + (1 as Uint<8>)) as Uint<8>);
-}
-
-// MIP-0013 §6: remove a literal entry (any arm), last-device rule.
-//
-// AUTH-5 requires that a removal never leaves the account without a device
-// that can authorise. A count alone cannot carry that guarantee here: entries
-// arrive already derived (§6 cross-arm enrolment), so device_count counts
-// entries rather than demonstrably usable keys, and an account holding one
-// real device plus one mis-derived entry would satisfy device_count > 1 while
-// the removal stranded it permanently.
-//
-// The rule is therefore anchored on the caller instead: caller_entry is the
-// authorising device's post-roll entry, and it may not be the entry removed.
-// Every removal is thus authorised by a device that has just proved itself in
-// this same transaction and that survives the removal, so at least one usable
-// device always remains — a guarantee the count could only approximate. The
-// count check is retained as a cheap redundant floor. A mis-derived entry can
-// still inflate device_count until removed; it can no longer cause a lockout.
-circuit do_remove_device(entry: Bytes<32>, caller_entry: Bytes<32>): [] {
-  const e = disclose(entry);
-  assert(device_count > (1 as Uint<8>), "cannot remove last device");
-  assert(e != disclose(caller_entry), "cannot remove the authorising device");
-  assert(devices.member(e), "unknown device entry");
-  devices.remove(e);
-  device_count = ((device_count - (1 as Uint<8>)) as Uint<8>);
 }
 
 // ── Unshielded custody (MIP-0012 §5) ────────────────────────────────────────
@@ -1386,100 +1354,106 @@ export circuit rotate_enc_key_with_k256(
 // deliberately out of scope for the k256 arm (it is one of MIP-0013 R2's
 // grounds for rejecting ECDSA as the standard scheme).
 //
-// The NEW device is passed as its derived entry, computed client-side with
-// the exported derive_device_entry_with_<arm> circuit of the NEW device's
-// arm — so the authorising arm and the enrolled arm are independent, and
-// enrolling a device of a future arm needs no change here. The entry is a
-// collision-resistant commitment to the new key, its arm, the epoch, and
-// the use counter, so the approval covers all four. The contract cannot
-// inspect the entry's preimage: clients MUST derive it with the CURRENT
-// device_epoch and use counter 0.
-//
-// Be precise about what a mis-derived entry does, because the guarantee is
-// weaker than "inert" along two of its three dimensions.
-//
-//   address  An entry bound to a different contract address can never match a
-//            seam recomputation. Genuinely dead weight.
-//   counter  An entry at the CURRENT epoch and use counter k > 0 is NOT dead:
-//            the seam recomputes against the caller-supplied use_counter, so
-//            it authorises as soon as its key signs with use_counter = k.
-//   epoch    An entry at a PAST epoch is dead. An entry at a FUTURE epoch is
-//            dormant, not dead, and this is the sharp edge: nothing here binds
-//            device_epoch, so any authorised device can enrol an entry derived
-//            at device_epoch + 1. It matches nothing today and goes live the
-//            moment the epoch advances.
-//
-// That last case is a live constraint on the MIP-0013 §8 recovery seam, which
-// is the only thing that will ever bump device_epoch. AUTH-6 exists so that a
-// bump revokes a compromised device set WITHOUT enumerating it, and a
-// pre-planted future-epoch entry defeats exactly that: the device being
-// evicted survives its own eviction. Recovery finalisation therefore clears
-// the device set as part of the bump rather than relying on entries going
-// stale (equivalently, entries could be stored stamped with the epoch the
-// CONTRACT observed at enrolment, rather than one carried in a preimage the
-// contract cannot inspect). See README erratum 7.
-//
-// None of these can strand the account, because a removal may not remove the
-// device that authorised it (AUTH-5, do_remove_device), and all of them count
-// toward device_count until removed.
-//
-// LIVENESS IS NOT THE PROBLEM HERE; REVOCATION IS. Nothing constrains a
-// device to exactly one live entry, so an enrolled device can enrol a
-// SECOND entry for its OWN key. The seam consumes its current entry and
-// inserts the successor, then this circuit inserts the planted one, and the
-// device is live at two counters. remove_device retires one set ELEMENT, and
-// resolving which element belongs to a device returns the first live counter
-// found, so a revocation removes one and the device keeps authorising on the
-// other. Measured on-node in src/tests/probe-revocation.ts.
-//
-// Deriving the entry in-circuit from new_pk does NOT fix this: a device whose
-// chain has advanced past counter 0 has left that entry vacant, so enrolling
-// its own key plants exactly the element such a derivation emits. The probe
-// exercises both shapes and both bypass. The contract cannot decide "this key
-// is already enrolled" over the current ledger shape (it holds an opaque
-// entry, or a key whose other entries it cannot search for), and stating the
-// rule as a client obligation (S11) does not help, because the party it binds
-// is the adversary in this threat model. Closing it needs a per-device
-// identity the CONTRACT maintains, which is a ledger-schema change and so a
-// redeploy: see README erratum 8, which carries the shape.
+// Authorise the new rolling entry, then check its entire opening against
+// the account, live epoch and the contract's next counter for this identity.
 
-export circuit add_device_with_jubjub(
-  new_entry:   Bytes<32>,
-  pk:          JubjubPoint,
+export circuit add_device_with_jubjub_target_jubjub(
+  new_entry: Bytes<32>,
+  new_pk: JubjubPoint,
+  pk: JubjubPoint,
   use_counter: Uint<64>,
-  sig_r:       JubjubPoint,
-  sig_s:       Field,
+  sig_r: JubjubPoint,
+  sig_s: Field,
   grind_nonce: Uint<64>,
 ): [] {
   const challenge = challenge_add_device_with_jubjub(
-    kernel.self(), sig_r, pk, new_entry, auth_nonce, grind_nonce
-  );
+    kernel.self(), sig_r, pk, new_entry, auth_nonce, grind_nonce);
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
-  do_add_device(new_entry);
+  do_add_device_jubjub(new_entry, new_pk);
 }
 
-export circuit add_device_with_k256(
-  new_entry:   Bytes<32>,
-  pk:          Secp256k1Point,
+export circuit add_device_with_jubjub_target_k256(
+  new_entry: Bytes<32>,
+  new_pk: Secp256k1Point,
+  new_envelope: Uint<8>,
+  pk: JubjubPoint,
   use_counter: Uint<64>,
-  sig:         Secp256k1EcdsaSignature,
-  envelope:    Uint<8>,
+  sig_r: JubjubPoint,
+  sig_s: Field,
+  grind_nonce: Uint<64>,
+): [] {
+  const challenge = challenge_add_device_with_jubjub(
+    kernel.self(), sig_r, pk, new_entry, auth_nonce, grind_nonce);
+  require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
+  do_add_device_k256(new_entry, new_pk, new_envelope);
+}
+
+export circuit add_device_with_jubjub_target_p256(
+  new_entry: Bytes<32>,
+  new_pk: Secp256r1Point,
+  new_policy: WebAuthnPolicy,
+  pk: JubjubPoint,
+  use_counter: Uint<64>,
+  sig_r: JubjubPoint,
+  sig_s: Field,
+  grind_nonce: Uint<64>,
+): [] {
+  const challenge = challenge_add_device_with_jubjub(
+    kernel.self(), sig_r, pk, new_entry, auth_nonce, grind_nonce);
+  require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
+  do_add_device_p256(new_entry, new_pk, new_policy);
+}
+
+export circuit add_device_with_k256_target_jubjub(
+  new_entry: Bytes<32>,
+  new_pk: JubjubPoint,
+  pk: Secp256k1Point,
+  use_counter: Uint<64>,
+  sig: Secp256k1EcdsaSignature,
+  envelope: Uint<8>,
 ): [] {
   const challenge = challenge_add_device_with_k256(
-    kernel.self(), pk, new_entry, auth_nonce
-  );
+    kernel.self(), pk, new_entry, auth_nonce);
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
-  do_add_device(new_entry);
+  do_add_device_jubjub(new_entry, new_pk);
 }
 
-// Removes a device's CURRENT entry, supplied as the literal set element
-// (MIP-0013 §6): removing a lost device requires its public key and
-// current use counter, recovered from the client roster or the S11
-// rescan. Entry-typed, so a device of either arm removes a device of
-// either arm.
+export circuit add_device_with_k256_target_k256(
+  new_entry: Bytes<32>,
+  new_pk: Secp256k1Point,
+  new_envelope: Uint<8>,
+  pk: Secp256k1Point,
+  use_counter: Uint<64>,
+  sig: Secp256k1EcdsaSignature,
+  envelope: Uint<8>,
+): [] {
+  const challenge = challenge_add_device_with_k256(
+    kernel.self(), pk, new_entry, auth_nonce);
+  require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
+  do_add_device_k256(new_entry, new_pk, new_envelope);
+}
+
+export circuit add_device_with_k256_target_p256(
+  new_entry: Bytes<32>,
+  new_pk: Secp256r1Point,
+  new_policy: WebAuthnPolicy,
+  pk: Secp256k1Point,
+  use_counter: Uint<64>,
+  sig: Secp256k1EcdsaSignature,
+  envelope: Uint<8>,
+): [] {
+  const challenge = challenge_add_device_with_k256(
+    kernel.self(), pk, new_entry, auth_nonce);
+  require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
+  do_add_device_p256(new_entry, new_pk, new_policy);
+}
+
+// Removal binds the stable credential ID and whether to invalidate both
+// grant maps in the same transaction. No target counter is supplied.
 
 export circuit remove_device_with_jubjub(
-  entry:       Bytes<32>,
+  id:          Bytes<32>,
+  compromise:  Boolean,
   pk:          JubjubPoint,
   use_counter: Uint<64>,
   sig_r:       JubjubPoint,
@@ -1487,32 +1461,25 @@ export circuit remove_device_with_jubjub(
   grind_nonce: Uint<64>,
 ): [] {
   const challenge = challenge_remove_device_with_jubjub(
-    kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce
+    kernel.self(), sig_r, pk, removal_intent(id, compromise), auth_nonce, grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
-  // The seam has rolled the caller to use_counter + 1; that entry is the one
-  // it must not remove (removing its pre-roll entry already fails membership).
-  do_remove_device(entry, derive_device_entry_with_jubjub(
-    kernel.self(), pk, device_epoch, ((use_counter + (1 as Uint<64>)) as Uint<64>)
-  ));
+  do_remove_device(id, device_id_with_jubjub(kernel.self(), pk), compromise);
 }
 
 export circuit remove_device_with_k256(
-  entry:       Bytes<32>,
+  id:          Bytes<32>,
+  compromise:  Boolean,
   pk:          Secp256k1Point,
   use_counter: Uint<64>,
   sig:         Secp256k1EcdsaSignature,
   envelope:    Uint<8>,
 ): [] {
   const challenge = challenge_remove_device_with_k256(
-    kernel.self(), pk, entry, auth_nonce
+    kernel.self(), pk, removal_intent(id, compromise), auth_nonce
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
-  // As above: the caller's post-roll entry is off limits.
-  do_remove_device(entry, derive_device_entry_with_k256(
-    kernel.self(), pk, envelope, device_epoch,
-    ((use_counter + (1 as Uint<64>)) as Uint<64>)
-  ));
+  do_remove_device(id, device_id_with_k256(kernel.self(), pk), compromise);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2204,13 +2171,10 @@ circuit authenticate_grant_with_jubjub(
   origin_hash: Bytes<32>,
   slot:        Uint<8>,
 ): [Bytes<32>, GrantRecord] {
-  // Step 1: the cofactor-clearing guard of the jubjub device seam (GR-14,
-  // MIP section 3.3). [8]P == O exactly when P has small order, and a
-  // grantee key of small order would let the key-dependent term of the
-  // Schnorr equation be predicted or erased. The identity (0, 1) yields a
-  // well-formed grant_id, so this guard is the only thing that rejects it.
-  assert(ecMul(pk, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar),
-         "grantee key has small order");
+  // The grant ID can be issued from an opaque commitment. Validate the
+  // presented key before deriving that ID, including canonical coordinates,
+  // curve membership and prime-order subgroup membership.
+  require_strict_jubjub_device(pk);
   // Step 2: identity. The lookup is dominated by the membership assert.
   const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
   assert(grants.member(id), "unknown grant");
@@ -2944,8 +2908,7 @@ export circuit revoke_all_grants_with_jubjub(
 // pending_recovery_pk passes through here first.
 circuit require_live_jubjub_point(x: JubjubPoint): [] {
   assert(x != ecMulGenerator(0 as JubjubScalar), "recovery key is the identity");
-  assert(ecMul(x, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar),
-         "recovery key has small order");
+  require_strict_jubjub_device(x);
 }
 
 // Recover-gate challenge (recovery MIP §6 step 4), under the registered tag
@@ -3221,6 +3184,7 @@ export circuit recover_submit(
   // the inclusive bound is the negation of the strict one.
   assert(!kernel.blockTimeGreaterThan(disclose(now_upper)), "now bound is in the past");
   pending_recovery    = true;
+  pending_device_id   = disclose(device_id_with_jubjub(kernel.self(), successor_pk));
   pending_entry       = disclose(derive_device_entry_with_jubjub(
     kernel.self(), successor_pk, post_epoch, 0 as Uint<64>,
   ));
@@ -3247,6 +3211,7 @@ circuit do_recover_cancel(): [] {
   assert(pending_recovery, "no recovery pending");
   pending_recovery    = false;
   pending_entry       = pad(32, "");
+  pending_device_id   = pad(32, "");
   pending_recovery_pk = ecMul(pending_recovery_pk, 0 as JubjubScalar);
   pending_not_before  = 0 as Uint<64>;
 }
@@ -3294,21 +3259,23 @@ export circuit recover_finalise(): [] {
   require_live_jubjub_point(pending_recovery_pk);
   assert(device_epoch < 0xffffffff, "device epoch exhausted");
   device_epoch = ((device_epoch + (1 as Uint<32>)) as Uint<32>);
-  // Enrolment accepts opaque entries whose embedded epoch is not checked.
-  // Clear every prior entry atomically, including those added while recovery
-  // was pending, before installing the sole authorised successor (AUTH-6).
+  // Retire all identities, including additions during the veto window.
+  // Epoch separation makes it safe to drop earlier tombstones (AUTH-6).
   devices.resetToDefault();
-  devices.insert(pending_entry);
-  device_count = 1 as Uint<8>;
+  device_index.resetToDefault();
+  device_count = 0 as Uint<8>;
+  register_device(pending_device_id, pending_entry, 0);
   // Recovery is available before initial activation. Installing its successor
   // consumes the original bootstrap authority too, so no activation arm can
   // later reintroduce the committed initial device into the recovered epoch.
   booted = true;
   boot = pad(32, "");
   recovery_pk = pending_recovery_pk;
+  recovery_phi.resetToDefault();
   recovery_phi_len = 0 as Uint<8>;
   pending_recovery    = false;
   pending_entry       = pad(32, "");
+  pending_device_id   = pad(32, "");
   pending_recovery_pk = ecMul(pending_recovery_pk, 0 as JubjubScalar); // the identity; see do_recover_cancel
   pending_not_before  = 0 as Uint<64>;
   advance_auth_nonce();

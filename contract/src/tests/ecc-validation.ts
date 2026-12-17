@@ -94,13 +94,15 @@ class Sim {
   async activate() { await this.call('activate_initial_device_with_jubjub', owner.pk, salt); }
   async authorised(operation: string, args: unknown[], build: ReturnType<typeof jubjubChallenges.addDevice>) {
     const sig = schnorr(owner.sk, build);
-    await this.call(`${operation}_with_jubjub`, ...args, owner.pk, this.counter,
+    await this.call(operation.startsWith('add_device_target_')
+      ? `add_device_with_jubjub_target_${operation.slice('add_device_target_'.length)}`
+      : `${operation}_with_jubjub`, ...args, owner.pk, this.counter,
       sig.sig_r, sig.sig_s, sig.grind_nonce);
     this.counter++;
   }
   async enrol(pk: JubjubPoint) {
     const entry = c.derive_device_entry_with_jubjub({ bytes: this.address }, pk, this.L().device_epoch, 0n);
-    await this.authorised('add_device', [entry], jubjubChallenges.addDevice(this.context(), owner.pk, entry));
+    await this.authorised('add_device_target_jubjub', [entry, pk], jubjubChallenges.addDevice(this.context(), owner.pk, entry));
     assert.ok(this.L().devices.member(entry));
   }
 }
@@ -148,8 +150,8 @@ const jubjub = [
   { name: 'mixed torsion P+(0,-1)', pk: mixed, expected: false },
   { name: 'off curve (1,1)', pk: { x: 1n, y: 1n }, expected: false },
   { name: 'P-256 generator as Jubjub', pk: { x: ppk.x, y: ppk.y }, expected: false },
-  // Regression characterization: evaluator accepts this noncanonical pair.
-  { name: 'altered x+2, same y', pk: altered, expected: true },
+  // The schema-7 cofactor guard rejects this noncanonical pair.
+  { name: 'altered x+2, same y', pk: altered, expected: false },
   { name: 'noncanonical x=FQ', pk: { x: FQ, y: 1n }, expected: false },
 ];
 const foreign = (arm: 'k256' | 'p256') => [
@@ -183,16 +185,15 @@ async function main() {
     }
   }
 
-  // The pure commitment helpers accept some invalid Jubjub points. Enrol the
-  // exact commitment first so a later rejection is not just unknown membership.
+  // The valid control is already the owner. Its duplicate must be refused.
   for (const v of jubjub.filter(v => v.name !== 'noncanonical x=FQ')) {
     const s = await Sim.create(); await s.activate();
-    await check('device/enrol commitment', v.name, () => s.enrol(v.pk), true, s);
+    await check('device/enrol commitment', v.name, () => s.enrol(v.pk), false, s);
     const sig = schnorr(v.name === 'identity (0,1)' ? 0n : owner.sk,
       jubjubChallenges.rotateEncKey(s.context(), v.pk, salt));
     await check('device/authorise jubjub', v.name,
       () => s.call('rotate_enc_key_with_jubjub', salt, v.pk, 0n,
-        sig.sig_r, sig.sig_s, sig.grind_nonce), v.expected, s);
+        sig.sig_r, sig.sig_s, sig.grind_nonce), v.pk === owner.pk, s);
   }
 
   for (const arm of ['k256', 'p256'] as const) {
@@ -200,7 +201,7 @@ async function main() {
     for (const v of foreign(arm)) {
       const s = await Sim.create(); await s.activate();
       const entry = device.entryAt(s.address, 0n, 0n);
-      await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
+      await s.authorised(`add_device_target_${device.arm}`, [entry, device.pk, ...(device.arm === 'k256' ? [device.envelope] : [device.policy])], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
       const auth = v.expected
         ? await device.sign((arm === 'k256' ? k256Challenges : p256Challenges)
           .rotateEncKey(s.context(), device.pk, salt), 0n)
@@ -232,16 +233,16 @@ async function main() {
     await check('grant/spend jubjub', v.name,
       () => s.call('withdraw_unshielded_with_grant_jubjub', zero(), 1n, { bytes: salt },
         v.pk, origin, 0n, salt, 0n, zero(), scope.maxCoinValue, 0n,
-        sig.sig_r, sig.sig_s, sig.grind_nonce), v.expected, s);
+        sig.sig_r, sig.sig_s, sig.grind_nonce), v.pk === owner.pk, s);
     if (rows.at(-1)!.accepted) assert.equal(s.L().unshielded_balances.lookup(zero()), 9n);
   }
 
-  // Storage alone need not invoke a curve operation: measure birth acceptance
+  // Constructor and gate each check liveness. Measure birth acceptance
   // separately from whether the stored key can subsequently open recovery.
   for (const v of jubjub.filter(v => v.name !== 'noncanonical x=FQ')) {
     let s: Sim;
     const stored = await check('recovery/birth storage', v.name,
-      async () => { s = await Sim.create(undefined, v.pk); assert.deepEqual(s.L().recovery_pk, v.pk); }, true);
+      async () => { s = await Sim.create(undefined, v.pk); assert.deepEqual(s.L().recovery_pk, v.pk); }, v.expected);
     if (!stored) continue;
     await s.activate();
     const challenge = recoverSubmitChallenge(s.context(), v.pk, successor.pk, freshRecovery, 1n, BigInt(s.now));
@@ -296,7 +297,7 @@ async function main() {
     await check('encryption/rotate key', name, async () => {
       await enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key));
       assert.deepEqual(enc.L().enc_key, key);
-    }, true, enc);
+    }, name === 'valid X25519', enc);
     await check('encryption/seal inbox', name,
       () => sealInboxEntry(key, { nonce: zero(), color: zero(), value: 42n }), name === 'valid X25519');
   }
@@ -392,7 +393,7 @@ async function extendedChecks() {
     for (const variant of ['low s', 'high s', 'zero r', 'zero s', 'r=n', 's=n']) {
       const s = await Sim.create(); await s.activate();
       const entry = device.entryAt(s.address, 0n, 0n);
-      await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
+      await s.authorised(`add_device_target_${device.arm}`, [entry, device.pk, ...(device.arm === 'k256' ? [device.envelope] : [device.policy])], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
       const a = await device.sign((arm === 'k256' ? k256Challenges : p256Challenges).rotateEncKey(s.context(), device.pk, salt), 0n);
       const low = a.sig.s < order - a.sig.s ? a.sig.s : order - a.sig.s;
       a.sig = { r: a.sig.r, s: variant === 'high s' ? order - low : low };
@@ -420,9 +421,9 @@ async function extendedChecks() {
     const name = Buffer.from(key).toString('hex');
     await check('encryption/constructor low-order key', name, async () => {
       const s = await Sim.create(undefined, owner.pk, key); assert.deepEqual(s.L().enc_key, key);
-    }, true);
+    }, false);
     await check('encryption/rotate low-order key', name,
-      () => enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key)), true, enc);
+      () => enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key)), false, enc);
     await check('encryption/seal low-order key', name,
       () => sealInboxEntry(key, { nonce: zero(), color: zero(), value: 42n }), false);
   }

@@ -43,14 +43,7 @@ await runScenario('auth-crossimpl', async () => {
   step('Rust device: keygen out of process; TS registers only the public key');
   const rust = rustKeygenK256();
   details.rustPk = { x: '0x' + rust.pk.x.toString(16), y: '0x' + rust.pk.y.toString(16) };
-  // The Rust device exists only as a public key over the process
-  // boundary, so enrolment travels as its derived entry (current epoch,
-  // use counter 0) — the same path a cross-arm add takes.
-  const l0 = await s.account.ledgerState();
-  const rustEntry = pureCircuits.derive_device_entry_with_k256(
-    { bytes: s.account.addressBytes }, rust.pk, K256_ENVELOPE_NONE, l0.device_epoch, 0n,
-  );
-  await s.account.addDeviceEntry(s.device, rustEntry);
+  await s.account.addDevice(s.device, { arm: 'k256', pk: rust.pk, envelope: K256_ENVELOPE_NONE });
   s.account.registerDevice(rust.pk);
   await waitForLedger(
     () => s.account.ledgerState(),

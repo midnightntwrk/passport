@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { jubjub } from '@noble/curves/misc.js';
-import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
+import { ChargedState, CompactTypeUnsignedInteger, ContractState as RuntimeContractState, StateValue } from '@midnight-ntwrk/compact-runtime';
 import { ledger, readAccountLedger, viewingSnapshot } from '../index.js';
 import { ContractMaintenanceAuthority, ContractOperation, ContractState as LedgerContractState,
   sampleSigningKey, signatureVerifyingKey } from '@midnightntwrk/ledger-v9';
@@ -11,7 +11,7 @@ import { AccountSim } from './sim.js';
 import {
   AUTHENTICATE, authenticationIdentity, authenticationPolicy, checkAuthenticationApproval,
   authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt, decodeAuthenticationReceipt,
-  checkAuthenticationRequest, confirmAuthenticationGrant, signAuthenticationIssue, signAuthenticationUse,
+  checkAuthenticationRequest, confirmAuthenticationGrant, signAuthenticationIssue, signAuthenticationUse, authenticationCapabilities,
   type AuthenticationRequestElement, type AuthenticationConsent,
 } from '../wallet/authentication-grant.js';
 import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
@@ -175,6 +175,54 @@ test('schema 5 preserves the v3 contract-payment grant and recovery state and re
   assert.throws(() => legacy.network_context, /account_not_capable/);
 });
 
+test('authentication capability checks use the deployed schema roster and still reject foreign verifiers', async () => {
+  const config = { caip2Id: fixture.network.id, genesisHash: hexToBytes(fixture.network.genesis),
+    anchorHeight: BigInt(fixture.network.anchor_height), anchorHash: hexToBytes(fixture.network.anchor_hash) };
+  const trusted = { network: config, observeNetwork: async () => config };
+  const sim = await AccountSim.create({ initialRecoveryPk: pureCircuits.compute_public_point_with_jubjub(23n),
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
+  const fixtureVK = readFileSync(new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/deposit.verifier', import.meta.url));
+  const array = (items: StateValue[]) => items.reduce((a, item) => a.arrayPush(item), StateValue.newArray());
+  const schema6State = () => {
+    const fields = (sim.state as ChargedState).state.asArray()!.flatMap(row => row.asArray()!);
+    const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+    fields[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(6n) });
+    // Schema 7 appended the device index and pending-device ID to the schema 6 ledger.
+    fields.splice(-2);
+    const state = new RuntimeContractState();
+    state.data = new ChargedState(array([array(fields.slice(0, 14)), array(fields.slice(14))]));
+    assert.equal(readAccountLedger(state.data).spec_version, 6n);
+    return state;
+  };
+  const withOperations = (state: RuntimeContractState, addDevice: string) => {
+    const deployed = LedgerContractState.deserialize(state.serialize());
+    deployed.maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 1n);
+    for (const id of [addDevice, 'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub',
+      'revoke_all_grants_with_jubjub', 'authenticate_with_grant_k256']) {
+      const op = new ContractOperation(); op.verifierKey = fixtureVK;
+      deployed.setOperation(id, op);
+    }
+    return deployed;
+  };
+  const getVerifierKey = async (_id: string) => fixtureVK;
+  const legacy = withOperations(schema6State(), 'add_device_with_jubjub');
+  const capabilities = await authenticationCapabilities(RuntimeContractState.deserialize(legacy.serialize()), getVerifierKey, trusted);
+  assert.deepEqual(capabilities.issuers, ['jubjub']);
+  assert.deepEqual(capabilities.profiles, ['k256']);
+  await assert.rejects(authenticationCapabilities(RuntimeContractState.deserialize(legacy.serialize()),
+    async id => id === 'add_device_with_jubjub' ? new Uint8Array(1) : fixtureVK, trusted),
+    /verifier mismatch for add_device_with_jubjub/);
+  const foreign = new ContractOperation(); foreign.verifierKey = fixtureVK;
+  legacy.setOperation('add_device_with_jubjub_target_jubjub', foreign);
+  await assert.rejects(authenticationCapabilities(RuntimeContractState.deserialize(legacy.serialize()), getVerifierKey, trusted),
+    /unrecognised account operation/);
+  const current = new RuntimeContractState(); current.data = sim.state;
+  const schema7 = withOperations(current, 'add_device_with_jubjub_target_jubjub');
+  schema7.setOperation('add_device_with_jubjub', foreign);
+  await assert.rejects(authenticationCapabilities(RuntimeContractState.deserialize(schema7.serialize()), getVerifierKey, trusted),
+    /unrecognised account operation/);
+});
+
 test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async t => {
   const config = { caip2Id: fixture.network.id, genesisHash: hexToBytes(fixture.network.genesis),
     anchorHeight: BigInt(fixture.network.anchor_height), anchorHash: hexToBytes(fixture.network.anchor_hash) };
@@ -183,7 +231,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
   assert.equal(ledger, generatedLedger);
   const current = { ...ledger(sim.state) };
-  assert.equal(current.spec_version, 6n);
+  assert.equal(current.spec_version, 7n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
   // The serialised verifier must be valid for the ledger codec. Use a committed
@@ -281,7 +329,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   const sign = t.mock.method(sim.device, 'sign');
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
     confirm: async consent => {
-      await wallet.addDeviceEntry(sim.device, connector.entryAt(sim.address, sim.ledger().device_epoch, 0n));
+      await wallet.addDevice(sim.device, connector);
       return consent.scope;
     } }, trusted), /known device key/);
 

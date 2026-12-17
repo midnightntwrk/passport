@@ -18,6 +18,7 @@ import { authenticationModuleProvider, type PreparedGrantAuthentication } from '
 import { AUTHENTICATE, authenticationIdentity, authenticationPolicy, signAuthenticationIssue,
   type AuthenticationGrantee, type AuthenticationRequestElement } from '../wallet/authentication-grant.js';
 import { authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
+import { generateEncKeyPair } from '../wallet/inbox.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import { recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit } from '../wallet/recovery-gate.js';
@@ -73,7 +74,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   };
   async function passport(owner: JubjubDevice) {
     const birth = await account.initialState(rt.createConstructorContext(emptyCoinStore(), coin),
-      owner.bootCommitment(salt), bytes(17), recovery.pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
+      owner.bootCommitment(salt), generateEncKeyPair().publicKey, recovery.pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
     const address = await deploy('account', Account, birth.currentContractState, ['activate_initial_device_with_jubjub',
       'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'revoke_all_grants_with_jubjub', 'authenticate_with_grant_jubjub',
       'authenticate_with_grant_k256', 'recover_submit', 'recover_finalise']);

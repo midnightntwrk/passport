@@ -889,9 +889,9 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
 
   const l0 = await account.ledgerState();
   fundDetails.specVersion = l0.spec_version.toString();
-  if (l0.spec_version !== 6n) {
+  if (l0.spec_version !== 7n) {
     setVerdict('funding', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 6`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 7`);
   }
   fundDetails.initialLedger = snapshotOf(l0, color);
 
@@ -902,7 +902,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
 
   step('S0: the k256 owner device enrols a jubjub device (cross-arm)');
   const jDevice = JubjubDevice.generate();
-  const addTx = await call('add_device_with_k256 (enrol the jubjub device)', 'add_device_with_k256',
+  const addTx = await call('add_device_with_k256_target_jubjub (enrol the jubjub device)', 'add_device_with_k256_target_jubjub',
     () => account.addDevice(device, jDevice));
   const l1 = await waitForLedger(
     () => account.ledgerState(),

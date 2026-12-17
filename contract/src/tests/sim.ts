@@ -1,3 +1,5 @@
+import { generateEncKeyPair } from '../wallet/inbox.js';
+import type { PublicDevice } from '../wallet/device-identity.js';
 // In-process simulator for the reference contract over
 // @midnight-ntwrk/compact-runtime. Executes circuits (witness evaluation
 // included) against a local QueryContext — no node, indexer, or proof
@@ -91,7 +93,7 @@ export class AccountSim {
     const init = await sim.contract.initialState(
       createConstructorContext(sim.privateState, sim.coinPk),
       boot,
-      new Uint8Array(randomBytes(32)), // enc_key (X25519 pk; opaque here)
+      generateEncKeyPair().publicKey, // a live X25519 viewing key
       opts.initialRecoveryPk,
       opts.initialWrap,
       opts.vetoWindowSeconds,
@@ -133,9 +135,9 @@ export class AccountSim {
     return readAccountLedger(this.state);
   }
 
-  /** Set a schema-6 counter directly for boundary tests, preserving the rest of the ledger. */
-  setSchema6Counter(field: 'auth_nonce' | 'device_epoch' | 'grant_generation', value: bigint): void {
-    const [index, width] = { auth_nonce: [9, 8], device_epoch: [7, 4], grant_generation: [15, 4] }[field];
+  /** Set a counter directly for boundary tests, preserving the rest of the ledger. */
+  setSchema6Counter(field: 'auth_nonce' | 'device_epoch' | 'grant_generation' | 'device_count', value: bigint): void {
+    const [index, width] = { device_count: [8, 1], auth_nonce: [9, 8], device_epoch: [7, 4], grant_generation: [15, 4] }[field];
     const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
     const cell = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
     const root = (this.state as ChargedState).state.asArray()!;
@@ -182,16 +184,23 @@ export class AccountSim {
     return device.entryAt(this.address, this.ledger().device_epoch, 0n);
   }
 
-  /** Enrol a fresh device through the seam and start its counter. The new
-   *  device travels as its derived entry (MIP-0013 as landed on main). */
+  /** Enrol under a typed target circuit; the owner may be any tracked
+   *  Jubjub signer, including a successor installed by recovery. */
+  async addDeviceWithJubjub(entry: Uint8Array, target: PublicDevice, owner = this.device) {
+    const counter = this.counters.get(owner) ?? 0n;
+    const signature = owner.sign(jubjubChallenges.addDevice(this.callContext(), owner.pk, entry), counter);
+    const targetArgs = target.arm === 'jubjub' ? [target.pk]
+      : target.arm === 'k256' ? [target.pk, target.envelope] : [target.pk, target.policy];
+    const result = await this.call(`add_device_with_jubjub_target_${target.arm}`,
+      entry, ...targetArgs, signature.pk, signature.use_counter,
+      signature.sig_r, signature.sig_s, signature.grind_nonce);
+    this.counters.set(owner, counter + 1n);
+    return result;
+  }
+
   async enrolDevice(): Promise<JubjubDevice> {
     const fresh = JubjubDevice.generate();
-    const entry = this.entryFor(fresh);
-    await this.authorised(
-      'add_device',
-      (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry),
-      [entry],
-    );
+    await this.addDeviceWithJubjub(this.entryFor(fresh), fresh);
     this.counters.set(fresh, 0n);
     return fresh;
   }

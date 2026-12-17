@@ -105,7 +105,7 @@ export circuit activate_initial_passkey(
     challenge_signed_boot_passkey(intent), policy, authenticator_data,
     passkey_sig, pk, chrome_grease
   ), "invalid initial passkey signature");
-  do_activate_initial_device(derive_device_entry_with_p256(
+  do_activate_initial_device(device_id_with_p256(kernel.self(), pk), derive_device_entry_with_p256(
     kernel.self(), pk, policy, device_epoch, 0 as Uint<64>
   ));
 }
