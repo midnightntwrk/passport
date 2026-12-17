@@ -206,6 +206,15 @@ current credential, resets its use counter and keeps the ID and grants. Removal
 requires a different live device and only the target ID. It needs neither a
 target signature nor its key or current counter. The caller cannot remove itself.
 
+**Concurrent rotation.** If a laptop rotates its key, a phone can still call
+`removeDeviceById(phone, laptopId)` or `revokeGrant(phone, grantId)` with
+the original ID. Both approvals sign the account's shared `auth_nonce`.
+If the rotation lands first, the nonce advances and the pending approval
+fails. Check the device epoch and, for a grant, its `issued_at` before
+signing again. Recovery can reuse a device ID, and reissue can reuse a grant ID.
+Repeated owner actions can keep forcing retries. Spending or authenticating
+with a grant leaves `auth_nonce` unchanged.
+
 The wallet supplies the inner entry derived for the account, current epoch and
 counter zero on enrolment and rotation. The contract binds the assigned ID to
 the stored commitment and the caller ID to device approvals. ID 0 retains the
@@ -216,8 +225,9 @@ prove key uniqueness or hide a known candidate key. Separate enrolments can
 use the same key and removal leaves those other IDs intact.
 
 Both grant types record the issuing ID in `grant_issuers`. Removal immediately
-disables grants **issued by** that ID, including grants to other keys, without
-scanning either map. A raw record can still say `active`. Readers must check
+disables grants **issued by** that ID before or after rotation, including grants
+to other keys. Removal leaves the grant records in place without scanning
+either map. A raw record can still say `active`. Readers must check
 the issuer mapping and membership in `devices` alongside status, epoch,
 generation and expiry. Grants issued by other IDs remain usable, including
 those held by the removed key. Existing sessions and viewing keys have separate

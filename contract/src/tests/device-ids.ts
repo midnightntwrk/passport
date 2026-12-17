@@ -35,10 +35,19 @@ function remove(sim: AccountSim, id: bigint, owner = sim.device) {
     (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(id)), [id], owner);
 }
 
+async function rotate(sim: AccountSim, device: JubjubDevice, replacement = JubjubDevice.generate()) {
+  const inner = replacement.entryAt(sim.address, sim.ledger().device_epoch, 0n);
+  await sim.authorised('rotate_device', (ctx, d) => jubjubChallenges.rotateDevice(ctx, d.pk, inner), [inner], device);
+  return deviceAtId(replacement, device.deviceId ?? 0n);
+}
+
+function revoke(sim: AccountSim, id: Uint8Array) {
+  return sim.authorised('revoke_grant', (ctx, d) => jubjubChallenges.revokeGrant(ctx, d.pk, id), [id]);
+}
+
 // Both grant kinds share an ID namespace. Sign each use against the current
 // record so a refusal tests issuer liveness with otherwise valid inputs.
-function grant(sim: AccountSim, slot: bigint) {
-  const grantee = new K256Grantee(72n);
+function grant(sim: AccountSim, slot: bigint, grantee = new K256Grantee(72n)) {
   const origin = originHash('https://app.example');
   const id = grantee.grantId(sim.address, origin, slot);
   const self = { bytes: sim.address };
@@ -122,17 +131,24 @@ test('rotation preserves grants and removing the issuer invalidates only its own
   for (const { id } of [otherSpend, otherAuth]) assert.equal(sim.ledger().grant_issuers.lookup(id), 0n);
 
   const replacement = JubjubDevice.generate();
-  const inner = replacement.entryAt(sim.address, 0n, 0n);
-  await sim.authorised('rotate_device', (ctx, d) => jubjubChallenges.rotateDevice(ctx, d.pk, inner), [inner], issuer);
-  assert.deepEqual(sim.ledger().devices.lookup(1n), deviceAtId(replacement, 1n).entryAt(sim.address, 0n, 0n));
+  const rotated = await rotate(sim, issuer, replacement);
+  assert.deepEqual(sim.ledger().devices.lookup(1n), rotated.entryAt(sim.address, 0n, 0n));
   assert.equal(sim.ledger().next_device_id, 2n);
   await assert.rejects(remove(sim, 0n, issuer), /unknown device entry/);
   await spend.spend();
   await auth.authenticate();
+  const laterSpend = grant(sim, 4n), laterAuth = grant(sim, 5n);
+  await laterSpend.issueSpend(rotated);
+  await laterAuth.issueAuth(rotated);
+  await laterSpend.spend();
+  await laterAuth.authenticate();
   await remove(sim, 1n);
   assert.equal(sim.ledger().grant_generation, 0n);
   assert.equal(sim.ledger().grants.lookup(spend.id).active, true);
   assert.equal(sim.ledger().auth_grants.lookup(auth.id).active, true);
+  await assert.rejects(laterSpend.spend(), /grant issuer removed/);
+  await assert.rejects(laterAuth.authenticate(), /grant issuer removed/);
+  await assert.rejects(rotate(sim, rotated), /unknown device entry/);
   const next = await enrol(sim, replacement, 2n);
   await assert.rejects(spend.spend(), /grant issuer removed/);
   await assert.rejects(auth.authenticate(), /grant issuer removed/);
@@ -152,6 +168,65 @@ test('rotation preserves grants and removing the issuer invalidates only its own
   assert.equal(sim.ledger().auth_grants.member(auth.id), false);
   await spend.authenticate();
   await auth.spend();
+});
+
+test('rotation during removal changes the approval nonce but keeps the target ID', async () => {
+  const sim = await create();
+  const target = await sim.enrolDevice();
+  const id = target.deviceId;
+  const owner = sim.device;
+  const ctx = sim.callContext();
+  const signed = owner.sign(jubjubChallenges.removeDevice(ctx, owner.pk, c.device_removal_intent(id)), 1n);
+  const rotated = await rotate(sim, target);
+  assert.equal(sim.ledger().auth_nonce, ctx.authNonce + 1n);
+  const before = sim.state.toString(false);
+  await assert.rejects(sim.call('remove_device_with_jubjub', id, ...authArgs(signed)), /invalid signature|range error/);
+  assert.equal(sim.state.toString(false), before);
+  await remove(sim, id);
+  assert.equal(sim.ledger().devices.member(id), false);
+  await assert.rejects(rotate(sim, rotated), /unknown device entry/);
+});
+
+for (const kind of ['ordinary', 'authentication']) {
+  test(`issuer rotation during ${kind} grant revocation keeps the grant ID`, async () => {
+    const sim = await create();
+    const issuer = await sim.enrolDevice();
+    const g = grant(sim, 0n);
+    if (kind === 'ordinary') await g.issueSpend(issuer);
+    else await g.issueAuth(issuer);
+    const record = () => (kind === 'ordinary' ? sim.ledger().grants : sim.ledger().auth_grants).lookup(g.id);
+    const issuedAt = record().issued_at;
+    const owner = sim.device;
+    const signed = owner.sign(jubjubChallenges.revokeGrant(sim.callContext(), owner.pk, g.id), 1n);
+    await rotate(sim, issuer);
+    const before = sim.state.toString(false);
+    await assert.rejects(sim.call('revoke_grant_with_jubjub', g.id, ...authArgs(signed)), /invalid signature|range error/);
+    assert.equal(sim.state.toString(false), before);
+    assert.equal(record().active, true);
+    await revoke(sim, g.id);
+    assert.equal(record().issued_at, issuedAt);
+    assert.equal(record().active, false);
+    assert.equal(sim.ledger().devices.member(issuer.deviceId), true);
+  });
+}
+
+test('removing a holder preserves grants from another issuer until explicit revocation by ID', async () => {
+  const sim = await create();
+  await sim.call('deposit_unshielded', color, 100n);
+  const holder = K256Device.generate();
+  const grantee = new K256Grantee(holder.sk);
+  const spend = grant(sim, 0n, grantee), auth = grant(sim, 1n, grantee);
+  await spend.issueSpend(sim.device);
+  await auth.issueAuth(sim.device);
+  await enrol(sim, holder, 1n);
+  await remove(sim, 1n);
+  await spend.spend();
+  await auth.authenticate();
+  await revoke(sim, spend.id);
+  await assert.rejects(spend.spend(), /grant revoked/);
+  await auth.authenticate();
+  await revoke(sim, auth.id);
+  await assert.rejects(auth.authenticate(), /authentication grant revoked/);
 });
 
 test('ID 65535 is usable and removal does not recycle it', async () => {
