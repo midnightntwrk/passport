@@ -51,7 +51,7 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
   initial.setOperation('deposit_unshielded', operation());
   if (historicalSignedFirst) initial.setOperation('activate_initial_passkey', operation());
   const deploy = new ContractDeploy(initial);
-  const checkpoint: WaveDeploymentCheckpoint = { version: 1, address: String(deploy.address),
+  const checkpoint: WaveDeploymentCheckpoint = { version: schema === 6n && !historicalSignedFirst ? 2 : 1, address: String(deploy.address),
     initialState: initial.serialize(), deploymentIntent: Intent.new(new Date(Date.now() + 60000)).addDeploy(deploy).serialize(),
     privateStateId: 'bootstrap-checkpoint-test', firstArm: 'p256', retireAuthority: true };
   let live: ContractState | undefined = ContractState.deserialize(initial.serialize());
@@ -72,12 +72,13 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
     setKey: (value: typeof key | undefined) => { storedKey = value; } };
 }
 
-for (const schema of [4n, 5n]) test(`B11: schema ${schema} resumes with its original roster and matching keys`, async () => {
+for (const schema of [4n, 5n, 6n]) test(`B11: schema ${schema} resumes with its original roster and matching keys`, async () => {
   const f = await fixture(1n, true, schema);
-  const original = allCircuits(schema);
-  assert.equal(original.length, schema === 4n ? 53 : 62);
-  assert.ok(!original.some(name => /auth_grant|authenticate_with_grant/.test(name)));
-  assert.equal(original.includes('issue_grant_v3_with_p256'), schema === 5n);
+  const original = allCircuits(schema, 1);
+  assert.equal(original.length, schema === 4n ? 53 : schema === 5n ? 62 : 67);
+  assert.equal(original.some(name => /auth_grant|authenticate_with_grant/.test(name)), schema === 6n);
+  assert.equal(original.includes('issue_grant_v3_with_p256'), schema >= 5n);
+  assert.ok(!original.some(name => name.startsWith('remove_compromised_device_')));
   for (const name of original) f.live().setOperation(name, operation());
   f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
   const requested: string[] = [];
@@ -87,7 +88,9 @@ for (const schema of [4n, 5n]) test(`B11: schema ${schema} resumes with its orig
   assert.equal(await resumeAccountInWaves(providers, f.checkpoint, immediate), f.checkpoint.address);
   assert.deepEqual(new Set(requested), new Set(original));
   assert.equal(f.submitted.length, 0);
-  f.live().setOperation('authenticate_with_grant_jubjub', operation());
+  await assert.rejects(() => resumeAccountInWaves(providers, { ...f.checkpoint, version: 2 }, immediate),
+    schema === 6n ? /no usable maintenance/ : /unsupported deployment checkpoint schema/);
+  f.live().setOperation(schema === 6n ? 'remove_compromised_device_with_jubjub' : 'authenticate_with_grant_jubjub', operation());
   await assert.rejects(() => resumeAccountInWaves(providers, f.checkpoint, immediate), /unexpected deployed verifier/);
 });
 
@@ -159,7 +162,7 @@ test('mode-0 wave 1 prioritises usable first-arm operations; mode 1 prioritises 
 test('B11: earlier mode-0 checkpoints retain their original intent/address despite revised wave ordering', async () => {
   const f = await fixture(0n, true);
   const before = new Uint8Array(f.checkpoint.deploymentIntent);
-  for (const id of allCircuits()) f.live().setOperation(id, operation());
+  for (const id of allCircuits(6n, 1)) f.live().setOperation(id, operation());
   f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
   f.setKey(undefined);
   assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint), f.checkpoint.address);
@@ -388,6 +391,7 @@ test('checkpointed deployment persists recovery material before its pre-submissi
     },
   }), error => error === interruption);
   assert.ok(checkpoint);
+  assert.equal(checkpoint.version, 2);
   assert.deepEqual(f.events, ['scope', 'key', 'state', 'prepared']);
   assert.equal(f.submissions.length, 0);
   assert.ok(f.keys.has(checkpoint.address));

@@ -213,6 +213,10 @@ export const jubjubChallenges = {
     (ctx: CallContext, pk: JubjubPoint, commitment: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_remove_device_with_jubjub(addr(ctx), sigR, pk, commitment, ctx.authNonce, grind),
+  removeCompromisedDevice:
+    (ctx: CallContext, pk: JubjubPoint, commitment: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_remove_compromised_device_with_jubjub(addr(ctx), sigR, pk, commitment, ctx.authNonce, grind),
 
   // Grant lifecycle (scoped-grants MIP section 6.1): device-gated over
   // auth_nonce in the same tag family. The issue challenge's argument list
@@ -408,6 +412,8 @@ export const k256Challenges = {
 
   removeDevice: (ctx: CallContext, pk: Secp256k1Point, commitment: Uint8Array): Uint8Array =>
     pureCircuits.challenge_remove_device_with_k256(addr(ctx), pk, commitment, ctx.authNonce),
+  removeCompromisedDevice: (ctx: CallContext, pk: Secp256k1Point, commitment: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_remove_compromised_device_with_k256(addr(ctx), pk, commitment, ctx.authNonce),
 
   // Grant lifecycle (scoped-grants MIP section 6.1), family
   // `midnight:account:auth:k1:v1:<op>`; see the jubjub builders.

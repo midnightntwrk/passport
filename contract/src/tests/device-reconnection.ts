@@ -2,7 +2,10 @@
 // cases use a snapshot membership provider; the final cases execute actual
 // generated account circuits. No proof server, browser, or node is exercised.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
+import { ContractOperation, ContractState } from '@midnightntwrk/ledger-v9';
 import {
   CustodyAccount, DeviceCounterCursorError, DeviceCounterSearchExhaustedError,
   type DeviceCounterCursor, type DeviceCounterHint, type DeviceCounterSearchResult,
@@ -247,6 +250,43 @@ test('lost-device removal works with independently restored high-counter owner a
   await account.removeDevice(owner, target, { cursor: cursor! });
   assert.equal(sim.ledger().devices.member(entry), false);
   await account.rotateEncKey(owner, new Uint8Array(32).fill(5));
+});
+
+test('compromise removal checks the installed operation before approval and submits once', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(21n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const target = await sim.enrolDevice();
+  const account = simulationClient(sim);
+  const runtime = new RuntimeState();
+  runtime.data = sim.state;
+  const state = ContractState.deserialize(runtime.serialize());
+  // Two valid serialized key fixtures exercise equality only. Circuit
+  // execution below uses the generated runtime, without proving.
+  const key = (name: string) => new Uint8Array(readFileSync(new URL(
+    `../keys/${name}.verifier`, import.meta.resolve('passport-reference-account-schema5'))));
+  const expected = key('deposit_unshielded');
+  Object.assign(account.providers, {
+    publicDataProvider: { queryContractState: async () => RuntimeState.deserialize(state.serialize()) },
+    zkConfigProvider: { getVerifierKey: async () => expected },
+  });
+  const sign = sim.device.sign.bind(sim.device);
+  let prompts = 0;
+  sim.device.sign = (...args) => { prompts++; return sign(...args); };
+  const remove = () => account.removeCompromisedDevice(sim.device, target);
+  const install = (bytes: Uint8Array) => {
+    const op = new ContractOperation();
+    op.verifierKey = bytes;
+    state.setOperation('remove_compromised_device_with_jubjub', op);
+  };
+  await assert.rejects(remove, /account_not_capable/);
+  install(key('withdraw_unshielded_to_contract_with_jubjub'));
+  await assert.rejects(remove, /account_not_capable/);
+  assert.equal(prompts, 0);
+  install(expected);
+  const { txId } = await remove();
+  assert.equal(txId, 'simulated-1');
+  assert.equal(prompts, 1);
+  assert.equal(sim.ledger().devices.member(sim.entryFor(target)), false);
+  assert.equal(sim.ledger().grant_generation, 1n);
 });
 
 test('local and external recovery reset a reused successor in the existing client', async () => {

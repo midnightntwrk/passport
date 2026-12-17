@@ -750,6 +750,22 @@ export pure circuit challenge_remove_device_with_jubjub(
   );
 }
 
+export pure circuit challenge_remove_compromised_device_with_jubjub(
+  self_addr:   ContractAddress,
+  sig_r:       JubjubPoint,
+  pk:          JubjubPoint,
+  entry:       Bytes<32>,
+  nonce_value: Uint<64>,
+  grind_nonce: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:v1:remove_compromised_device")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst, self_addr, sig_r, pk, entry, nonce_value, grind_nonce]
+  );
+}
+
 // ── Challenge constructions, arm k256 ───────────────────────────────────────
 //
 // Preimage:
@@ -889,6 +905,22 @@ export pure circuit challenge_remove_device_with_k256(
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
     [pad(64, "midnight:account:auth:k1:v1:remove_device")]
+  );
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst, self_addr,
+     secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
+     entry, nonce_value]
+  );
+}
+
+export pure circuit challenge_remove_compromised_device_with_k256(
+  self_addr:   ContractAddress,
+  pk:          Secp256k1Point,
+  entry:       Bytes<32>,
+  nonce_value: Uint<64>,
+): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>(
+    [pad(64, "midnight:account:auth:k1:v1:remove_compromised_device")]
   );
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
     [dst, self_addr,
@@ -1497,6 +1529,27 @@ export circuit remove_device_with_jubjub(
   ));
 }
 
+// A separate domain binds approval of the grant reset. One account call
+// consumes the owner's entry once and retires one target entry plus both
+// grant maps atomically. Schema 6 cannot identify sibling entries (erratum 8).
+export circuit remove_compromised_device_with_jubjub(
+  entry:       Bytes<32>,
+  pk:          JubjubPoint,
+  use_counter: Uint<64>,
+  sig_r:       JubjubPoint,
+  sig_s:       Field,
+  grind_nonce: Uint<64>,
+): [] {
+  const challenge = challenge_remove_compromised_device_with_jubjub(
+    kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce
+  );
+  require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
+  do_remove_device(entry, derive_device_entry_with_jubjub(
+    kernel.self(), pk, device_epoch, ((use_counter + (1 as Uint<64>)) as Uint<64>)
+  ));
+  do_revoke_all_grants();
+}
+
 export circuit remove_device_with_k256(
   entry:       Bytes<32>,
   pk:          Secp256k1Point,
@@ -1513,6 +1566,24 @@ export circuit remove_device_with_k256(
     kernel.self(), pk, envelope, device_epoch,
     ((use_counter + (1 as Uint<64>)) as Uint<64>)
   ));
+}
+
+export circuit remove_compromised_device_with_k256(
+  entry:       Bytes<32>,
+  pk:          Secp256k1Point,
+  use_counter: Uint<64>,
+  sig:         Secp256k1EcdsaSignature,
+  envelope:    Uint<8>,
+): [] {
+  const challenge = challenge_remove_compromised_device_with_k256(
+    kernel.self(), pk, entry, auth_nonce
+  );
+  require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
+  do_remove_device(entry, derive_device_entry_with_k256(
+    kernel.self(), pk, envelope, device_epoch,
+    ((use_counter + (1 as Uint<64>)) as Uint<64>)
+  ));
+  do_revoke_all_grants();
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

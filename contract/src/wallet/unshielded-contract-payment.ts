@@ -57,6 +57,14 @@ export async function requirePaymentOperation(providers: Providers, address: str
   role: 'payer' | 'recipient', state: RuntimeState | null) {
   const reason = role === 'recipient' ? 'unsupported_recipient' : 'account_not_capable';
   if (!state) throw new Error(`${reason}: no contract at ${address}`);
+  const operation = await requireInstalledOperation(providers, address, circuit, state, reason);
+  const version = readAccountLedger(state.data).spec_version;
+  if (version !== 5n && version !== 6n) throw new Error(`${reason}: schema 5 or 6 required at ${address}`);
+  return operation;
+}
+
+export async function requireInstalledOperation(providers: Providers, address: string, circuit: string,
+  state: RuntimeState, reason = 'account_not_capable') {
   const operation = ContractState.deserialize(state.serialize()).operation(circuit);
   if (!operation?.verifierKey) {
     throw new Error(`${reason}: missing or unrecognised ${circuit} at ${address}`);
@@ -70,8 +78,6 @@ export async function requirePaymentOperation(providers: Providers, address: str
   if (!equalBytes(operation.verifierKey, expectedKey)) {
     throw new Error(`${reason}: missing or unrecognised ${circuit} at ${address}`);
   }
-  const version = readAccountLedger(state.data).spec_version;
-  if (version !== 5n && version !== 6n) throw new Error(`${reason}: schema 5 or 6 required at ${address}`);
   return operation;
 }
 

@@ -24,7 +24,7 @@ import {
 import { readAccountLedger, type HistoricalLedgerReaders } from './account-ledger.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
-import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
+import { prepareContractPayment, requireInstalledOperation, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { catchError, defer, filter, firstValueFrom, map, timeout, type Observable } from 'rxjs';
@@ -1510,6 +1510,34 @@ export class CustodyAccount {
   ): Promise<TxResult> {
     const found = await this.requireUseCounter(target, search);
     return this.removeDeviceEntry(device, found.entry);
+  }
+
+  /** Remove one resolved entry and revoke all ordinary and authentication
+   *  grants in the same call. Other entries for this key can survive
+   *  (erratum 8). Rotate shared viewing keys separately when needed. */
+  async removeCompromisedDevice(
+    device: AnyDevice,
+    target: AnyDevice,
+    search: DeviceCounterSearchOptions = {},
+  ): Promise<TxResult> {
+    const name = `remove_compromised_device_with_${device.arm}`;
+    const state = await this.providers.publicDataProvider.queryContractState(this.address);
+    if (!state) throw new Error(`account_not_capable: no contract at ${this.address}`);
+    await requireInstalledOperation(this.providers, this.address, name, state);
+    const ledger = readAccountLedger(state.data, this.ledgerReaders);
+    if (ledger.spec_version !== 6n) throw new Error('account_not_capable: schema 6 required');
+    if (ledger.grant_generation === 0xffffffffn) throw new Error('grant generation exhausted');
+    const { entry } = await this.requireUseCounter(target, search, ledger);
+    const owner = await this.requireUseCounter(device, {}, ledger);
+    if (equalBytes(owner.entry, entry)) throw new Error('cannot remove the authorising entry');
+    const ctx = { contractAddress: this.addressBytes, authNonce: ledger.auth_nonce };
+    const auth = device.arm === 'jubjub'
+      ? device.sign(jubjubChallenges.removeCompromisedDevice(ctx, device.pk, entry), owner.counter)
+      : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
+          .removeCompromisedDevice(ctx, device.pk, entry), owner.counter);
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(auth)));
+    this.advanceCounter(device, owner.counter, owner.epoch);
+    return { txId: txId(r) };
   }
 
   /** Remove a device by its literal current set element. */

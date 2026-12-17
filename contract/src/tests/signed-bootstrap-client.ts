@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { pureCircuits as c } from '../wallet/contract.js';
+import { Contract, pureCircuits as c } from '../wallet/contract.js';
+import { makeWitnesses } from '../wallet/witnesses.js';
 import { JUBJUB_R } from '../wallet/signer.js';
 import {
   TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork, fixedAccountNetwork,
@@ -13,6 +14,7 @@ import {
   serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, validateRetainedApproval,
 } from '../wallet/signed-bootstrap.js';
 import { createBrowserCredential } from '../wallet/webauthn.js';
+import { allCircuits, planWaves, VERIFIER_BYTE_BUDGET } from '../wallet/wave-deploy.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 
 const bytes = (n = 32) => new Uint8Array(randomBytes(n));
@@ -68,6 +70,28 @@ test('B05: client validates canonical network and independently observed genesis
   assert.equal(deriveBootstrapNetwork(genesisOnly).length, 32);
   // Equal complete configurations on an identical-state clone cannot be
   // distinguished by this hash; physical chain identity is a client assumption.
+});
+
+test('B11: signed checkpoints preserve both schema-6 deployment rosters across restarts', () => {
+  const { record } = fixture();
+  const original = allCircuits(6n, 1);
+  const additions = ['jubjub', 'k256', 'p256'].map(arm => `remove_compromised_device_with_${arm}`);
+  assert.equal(original.length, 67);
+  assert.deepEqual(allCircuits().sort(), [...original, ...additions].sort());
+  assert.deepEqual(allCircuits().sort(), Object.keys(new Contract(makeWitnesses()).impureCircuits).sort());
+  for (const version of [1, 2] as const) {
+    record.deployment = { version, address: Buffer.from(record.address).toString('hex'), initialState: bytes(),
+      deploymentIntent: bytes(), privateStateId: 'signed-wave', firstArm: 'p256', retireAuthority: true };
+    const saved = deserializeSignedBootstrapRecord(serializeSignedBootstrapRecord(record)).deployment!;
+    assert.equal(saved.version, version);
+    const roster = version === 1 ? original : allCircuits();
+    const sizes = new Map(roster.map(id => [id, Math.floor(VERIFIER_BYTE_BUDGET / 9)]));
+    const waves = planWaves(sizes, saved.firstArm, saved.retireAuthority, 1n, 6n, saved.version);
+    assert.deepEqual(waves[0].circuits.slice(0, 3), ['deposit_unshielded', 'deposit_shielded', 'activate_initial_passkey']);
+    assert.deepEqual(waves.flatMap(wave => wave.circuits).sort(), roster.sort());
+    assert.ok(waves.every(wave => wave.verifierBytes <= VERIFIER_BYTE_BUDGET));
+    assert.deepEqual(waves.filter(wave => wave.retiresAuthority), [waves.at(-1)]);
+  }
 });
 
 test('B11: resume each persisted stage and reuse the exact approval after temporary-key loss', async () => {

@@ -68,6 +68,8 @@ export const p256Challenges = {
     pureCircuits.challenge_add_device_with_p256(addr(c), pk, entry, c.authNonce),
   removeDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
     pureCircuits.challenge_remove_device_with_p256(addr(c), pk, entry, c.authNonce),
+  removeCompromisedDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
+    pureCircuits.challenge_remove_compromised_device_with_p256(addr(c), pk, entry, c.authNonce),
   issueGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>
     pureCircuits.challenge_issue_grant_with_p256(addr(c), pk, id, digest, c.authNonce),
   issueGrantV3: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>

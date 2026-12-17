@@ -12,7 +12,7 @@ import test from 'node:test';
 const scripts = dirname(fileURLToPath(import.meta.url));
 const sha = value => createHash('sha256').update(value).digest('hex');
 
-test('measurement completes without Git and resolves evidence from contract rather than cwd', () => {
+for (const count of [67, 70]) test(`measurement of ${count} operations completes without Git and resolves evidence from contract rather than cwd`, () => {
   const temporary = mkdtempSync(join(tmpdir(), 'passport-bootstrap-measure-'));
   const root = join(temporary, 'contract'), managed = join(root, 'contracts/managed/account');
   try {
@@ -29,6 +29,7 @@ test('measurement completes without Git and resolves evidence from contract rath
       (manifest[directory] ??= { type: 'directory' })[name] = { type: 'file', size: Buffer.byteLength(value), hash: sha(value) };
     };
     for (const name of ['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
+      ...(count === 70 ? ['jubjub', 'k256', 'p256'].map(arm => 'remove_compromised_device_with_' + arm) : []),
       ...['jubjub', 'k256', 'p256'].map(arm => 'issue_auth_grant_with_' + arm), ...Array.from({ length: 61 }, (_, i) => `fixture_${i}`)]) {
       for (const [directory, extension] of [['zkir', 'zkir'], ['zkir', 'bzkir'], ['keys', 'prover'], ['keys', 'verifier']]) {
         const value = `${name}/${extension}: synthetic fixture\n`;
@@ -62,12 +63,13 @@ test('measurement completes without Git and resolves evidence from contract rath
         : spawnSync(process.execPath, [join(root, 'scripts/measure-grant-authentication.mjs')], options);
       assert.equal(run.error, undefined);
       assert.equal(run.status, 0, run.stdout + run.stderr);
-      assert.match(run.stdout, /PASS keyed schema-6 inventory: 67 circuits, 269 manifest entries/);
+      const entries = 4 * count + 1;
+      assert.ok(run.stdout.includes(`PASS keyed schema-6 inventory: ${count} circuits, ${entries} manifest entries`));
       const result = JSON.parse(readFileSync(resolve(root, directory, 'circuit-sizes.json'), 'utf8'));
       assert.equal(result.gitCommit, null);
       assert.equal(result.gitStatus, null);
-      assert.equal(result.circuits.length, 67);
-      assert.equal(result.manifest.verifiedFiles, 269);
+      assert.equal(result.circuits.length, count);
+      assert.equal(result.manifest.verifiedFiles, entries);
       assert.equal(result.sources['contracts/webauthn.compact'], sha(readFileSync(join(root, 'contracts/webauthn.compact'))));
     }
     const archive = join(root, 'evidence/signed-bootstrap');
