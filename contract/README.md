@@ -196,6 +196,7 @@ starts allocation again. Store the account and epoch with any saved ID.
 
 ```ts
 const { deviceId } = await account.addDevice(owner, phone)
+if (deviceId === undefined) throw new Error('This example requires schema 7')
 const enrolled = deviceAtId(phone, deviceId)
 await account.rotateDevice(enrolled, replacement)
 await account.removeDeviceById(owner, deviceId)
@@ -205,6 +206,23 @@ Use `deviceAtId(replacement, deviceId)` after rotation. Rotation requires the
 current credential, resets its use counter and keeps the ID and grants. Removal
 requires a different live device and only the target ID. It needs neither a
 target signature nor its key or current counter. The caller cannot remove itself.
+
+When checking a target credential with `removeDevice`, specify its enrolment
+explicitly, including `deviceAtId(initial, 0n)` for the initial device.
+The wallet rejects a missing ID before signing because one key can identify
+several enrolments. Use `removeDeviceById` if only the ID is available.
+
+On schemas 4–6, connect with the deployed bundle. `addDevice` and
+`addDeviceEntry` return only `txId`. Use the original credential with
+`removeDevice` or pass its current rolling entry to `removeDeviceEntry`.
+A pre-signed `removeDeviceEntryWithAuth` call covers that literal entry.
+Rotation in place and removal by numeric ID require schema 7.
+
+In the Rust signer's `derive_grant` request, set `device.device_id` to the
+issuing or revoking enrolment's numeric ID. Omitting it selects ID 0 and
+preserves the legacy encoding. For k256, apply the envelope directly to the
+returned challenge. Jubjub returns the signed approval. The grantee's
+`sign_grant` request uses the grant's own nonce.
 
 **Concurrent rotation.** If a laptop rotates its key, a phone can still call
 `removeDeviceById(phone, laptopId)` or `revokeGrant(phone, grantId)` with

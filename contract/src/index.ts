@@ -54,7 +54,10 @@ export type {
 export { authenticationModuleProvider } from './wallet/authentication-module.js';
 export type { PreparedGrantAuthentication } from './wallet/authentication-module.js';
 export type { GrantAuthenticationWitness } from './wallet/witnesses.js';
-export type { TxResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions, DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions } from './wallet/account.js';
+export type {
+  TxResult, DeviceEnrolmentResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions,
+  DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions,
+} from './wallet/account.js';
 
 export { scanHoldings } from './wallet/chain-recovery.js';
 export type {

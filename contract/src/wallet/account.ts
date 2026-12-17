@@ -261,6 +261,11 @@ export interface TxResult {
   txId: string;
 }
 
+export interface DeviceEnrolmentResult extends TxResult {
+  /** Only schema 7 allocates a public ID. Older accounts return the transaction alone. */
+  deviceId?: bigint;
+}
+
 export interface SpendOutcome extends TxResult {
   /** The surviving change coin returned by the circuit (private channel). */
   change: ShieldedCoin | null;
@@ -1492,26 +1497,26 @@ export class CustodyAccount {
     return r;
   }
 
-  /** Use deviceAtId(newDevice, result.deviceId) for subsequent calls.
+  /** On schema 7 use deviceAtId(newDevice, result.deviceId) for subsequent calls.
    * Enrolment and rotation submit an inner commitment. The circuit binds
    * it to its assigned ID, independently of any existing enrolment. */
-  async addDevice(device: AnyDevice, newDevice: AnyDevice): Promise<TxResult & { deviceId: bigint }> {
+  async addDevice(device: AnyDevice, newDevice: AnyDevice): Promise<DeviceEnrolmentResult> {
     const state = await this.ledgerState();
     const entry = deviceAtId(newDevice, 0n).entryAt(this.addressBytes, state.device_epoch, 0n);
     const result = await this.enrolDevice(device, entry, state);
-    this.registerDevice(deviceAtId(newDevice, result.deviceId), state.device_epoch);
+    const enrolled = result.deviceId === undefined ? newDevice : deviceAtId(newDevice, result.deviceId);
+    this.registerDevice(enrolled, state.device_epoch);
     return result;
   }
 
   /** Cross-client enrolment takes the inner entry at the current epoch. */
-  async addDeviceEntry(device: AnyDevice, newEntry: Uint8Array): Promise<TxResult & { deviceId: bigint }> {
+  async addDeviceEntry(device: AnyDevice, newEntry: Uint8Array): Promise<DeviceEnrolmentResult> {
     return this.enrolDevice(device, new Uint8Array(newEntry), await this.ledgerState());
   }
 
-  private async enrolDevice(device: AnyDevice, newEntry: Uint8Array, state: Ledger) {
-    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
-    const deviceId = state.next_device_id;
-    if (deviceId > 0xffffn) throw new RangeError('device IDs exhausted');
+  private async enrolDevice(device: AnyDevice, newEntry: Uint8Array, state: Ledger): Promise<DeviceEnrolmentResult> {
+    const deviceId = state.spec_version === 7n ? state.next_device_id : undefined;
+    if (deviceId !== undefined && deviceId > 0xffffn) throw new RangeError('device IDs exhausted');
     // Every allocation also advances auth_nonce. A competing enrolment
     // invalidates this approval before it can allocate a different ID.
     const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
@@ -1521,7 +1526,7 @@ export class CustodyAccount {
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).addDevice(ctx, device.pk, newEntry), counter);
     const r = await this.addDeviceWithAuth(newEntry, auth);
     this.advanceCounter(device, counter, epoch);
-    return { ...r, deviceId };
+    return deviceId === undefined ? r : { ...r, deviceId };
   }
 
   /** Replace this device's credential, retaining the ID and grants. */
@@ -1542,37 +1547,51 @@ export class CustodyAccount {
 
   /** Remove an enrolment and retire its grants without the target key or counter. */
   async removeDeviceById(device: AnyDevice, targetId: bigint): Promise<TxResult> {
-    return this.removeSlot(device, targetId, await this.ledgerState());
+    const state = await this.ledgerState();
+    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
+    return this.removeTarget(device, targetId, state);
   }
 
-  private async removeSlot(device: AnyDevice, targetId: bigint, state: Ledger): Promise<TxResult> {
-    if (state.spec_version !== 7n) throw new Error('account_not_capable: device IDs require schema 7');
-    if (typeof targetId !== 'bigint' || targetId < 0n || targetId > 0xffffn) throw new RangeError('device id must be a Uint16');
-    if (targetId === (device.deviceId ?? 0n)) throw new Error('cannot remove the authorising device');
-    if (!state.devices.member(targetId)) throw new Error('unknown device entry');
+  private async removeTarget(device: AnyDevice, target: bigint | Uint8Array, state: Ledger): Promise<TxResult> {
+    let intent: Uint8Array;
+    if (state.spec_version === 7n) {
+      if (typeof target !== 'bigint' || target < 0n || target > 0xffffn) throw new RangeError('device id must be a Uint16');
+      if (target === (device.deviceId ?? 0n)) throw new Error('cannot remove the authorising device');
+      if (!state.devices.member(target)) throw new Error('unknown device entry');
+      intent = pureCircuits.device_removal_intent(target);
+    } else {
+      if (typeof target === 'bigint') throw new Error('account_not_capable: device IDs require schema 7');
+      intent = target;
+    }
     const ctx = { contractAddress: this.addressBytes, authNonce: state.auth_nonce };
     const { counter, epoch } = await this.requireUseCounter(device, {}, state);
-    const intent = pureCircuits.device_removal_intent(targetId);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.removeDevice(ctx, device.pk, intent), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).removeDevice(ctx, device.pk, intent), counter);
-    const result = await this.removeDeviceByIdWithAuth(targetId, auth);
+    const result = typeof target === 'bigint'
+      ? await this.removeDeviceByIdWithAuth(target, auth)
+      : await this.removeDeviceEntryWithAuth(target, auth);
     this.advanceCounter(device, counter, epoch);
     return result;
   }
 
-  /** Compatibility helper for callers that also want to verify the current
-   * credential and rolling entry before approving removal. */
+  /** Verify the current credential and rolling entry. Schema 7 requires an
+   * explicit enrolment even for ID 0 because a credential can occur twice. */
   async removeDevice(device: AnyDevice, target: AnyDevice, search: DeviceCounterSearchOptions = {}): Promise<TxResult> {
     const state = await this.ledgerState();
-    await this.requireUseCounter(target, search, state);
-    return this.removeSlot(device, target.deviceId ?? 0n, state);
+    const id = target.deviceId;
+    if (state.spec_version === 7n && id === undefined) {
+      throw new Error('removal requires an explicit target device ID. Use deviceAtId or removeDeviceById');
+    }
+    const { entry } = await this.requireUseCounter(target, search, state);
+    return this.removeTarget(device, state.spec_version === 7n ? id : entry, state);
   }
 
   /** Resolve a current bound entry on the same snapshot used for signing. */
   async removeDeviceEntry(device: AnyDevice, entry: Uint8Array): Promise<TxResult> {
     const state = await this.ledgerState();
-    return this.removeSlot(device, deviceIdForEntry(state, entry), state);
+    const target = state.spec_version === 7n ? deviceIdForEntry(state, entry) : new Uint8Array(entry);
+    return this.removeTarget(device, target, state);
   }
 
   private forgetDeviceId(id: bigint): void {
@@ -1646,6 +1665,7 @@ export class CustodyAccount {
   }
 
   async rotateDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
+    if (this.deviceAbi < 7n) throw new Error('account_not_capable: device IDs require schema 7');
     const name = `rotate_device_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a, this.deviceAbi)));
     this.forgetDeviceId(a.device_id ?? 0n);
@@ -1653,15 +1673,22 @@ export class CustodyAccount {
   }
 
   async removeDeviceByIdWithAuth(targetId: bigint, a: Authorisation): Promise<TxResult> {
+    if (this.deviceAbi < 7n) throw new Error('account_not_capable: device IDs require schema 7');
     const name = `remove_device_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name, targetId, ...authArgs(a, this.deviceAbi)));
     this.forgetDeviceId(targetId);
     return { txId: txId(r) };
   }
 
-  /** The supplied signature must cover device_removal_intent(targetId). */
+  /** Earlier bundles sign and receive the literal entry. Schema 7 signatures
+   * cover device_removal_intent(targetId) for the entry's current ID. */
   async removeDeviceEntryWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    return this.removeDeviceByIdWithAuth(deviceIdForEntry(await this.ledgerState(), entry), a);
+    if (this.deviceAbi === 7n) {
+      return this.removeDeviceByIdWithAuth(deviceIdForEntry(await this.ledgerState(), entry), a);
+    }
+    const name = `remove_device_with_${a.arm}`;
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, entry, ...authArgs(a, this.deviceAbi)));
+    return { txId: txId(r) };
   }
 
   // ── Recovery (recovery MIP): the session, the gate, the veto ─────────────

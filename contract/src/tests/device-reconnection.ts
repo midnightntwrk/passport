@@ -18,10 +18,12 @@ const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 // Exercise the real constructor and its initial empty roster. The private
 // constructor is reached reflectively only to replace network transport.
-function client(address: Uint8Array, ledgerState: () => unknown, callTx: object = {}): CustodyAccount {
+function client(address: Uint8Array, ledgerState: () => unknown, callTx: object = {}, deviceAbi = 7n): CustodyAccount {
   let privateState = emptyCoinStore();
   const providers = { privateStateProvider: { get: async () => privateState, set: async (_id: string, state: typeof privateState) => { privateState = state; } } };
-  const account = Reflect.construct(CustodyAccount, [bytesToHex(address), address, providers, 'test', { callTx }]) as CustodyAccount;
+  const account = Reflect.construct(CustodyAccount, [
+    bytesToHex(address), address, providers, 'test', { callTx }, undefined, undefined, undefined, undefined, deviceAbi,
+  ]) as CustodyAccount;
   account.ledgerState = async () => ledgerState() as any;
   return account;
 }
@@ -199,7 +201,7 @@ function simulationClient(sim: AccountSim): CustodyAccount {
     const result = await sim.call(name, ...args);
     return { public: { txId: `simulated-${++calls}` }, private: { result } };
   } });
-  return client(sim.address, () => sim.ledger(), callTx);
+  return client(sim.address, () => sim.ledger(), callTx, sim.ledger().spec_version);
 }
 
 test('fresh discovery authorises real simulated calls and resynchronises after another client acts', async () => {
@@ -246,6 +248,51 @@ test('the same key in two slots has independent hints and supports rotation and 
   await simulationClient(sim).removeDeviceById(sim.device, deviceId);
   assert.equal(sim.ledger().devices.member(deviceId), false);
   assert.deepEqual(sim.ledger().devices.lookup(0n), sim.device.entryAt(sim.address, 0n, 2n));
+});
+
+test('removing a shared credential requires an explicit target ID, including zero', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(28n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const duplicate = await account.addDevice(sim.device, sim.device);
+  const other = new JubjubDevice(29n);
+  const { deviceId } = await account.addDevice(sim.device, other);
+  const owner = deviceAtId(other, deviceId);
+  const before = sim.state;
+  await assert.rejects(account.removeDevice(owner, sim.device), /explicit.*device ID/);
+  assert.equal(sim.state, before);
+  await account.removeDevice(owner, deviceAtId(sim.device, duplicate.deviceId));
+  assert.equal(sim.ledger().devices.member(duplicate.deviceId), false);
+  assert.equal(sim.ledger().devices.member(0n), true);
+  await account.removeDevice(owner, deviceAtId(sim.device, 0n));
+  assert.equal(sim.ledger().devices.member(0n), false);
+});
+
+test('the original schema-5 bundle can still enrol and remove devices by key, entry and pre-signed entry', async () => {
+  const { Contract } = await import('passport-reference-account-schema5');
+  const sim = await AccountSim.create({ schema5Contract: Contract, initialRecoveryPk: new JubjubDevice(30n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const target = new K256Device(31n);
+  const entry = target.entryAt(sim.address, 0n, 0n);
+  const added = await account.addDevice(sim.device, target);
+  assert.equal(added.deviceId, undefined);
+  assert.equal(await account.resolveUseCounter(target), 0n);
+  await account.rotateEncKey(target, new Uint8Array(32).fill(9));
+  await account.removeDevice(sim.device, target);
+  assert.equal(sim.ledger().device_count, 1n);
+
+  const readded = await account.addDeviceEntry(sim.device, entry);
+  assert.equal(readded.deviceId, undefined);
+  await account.removeDeviceEntry(sim.device, entry);
+  assert.equal(sim.ledger().device_count, 1n);
+  await account.addDeviceEntry(sim.device, entry);
+  const auth = sim.device.sign(jubjubChallenges.removeDevice(sim.callContext(), sim.device.pk, entry),
+    await account.resolveUseCounter(sim.device));
+  await assert.rejects(account.removeDeviceById(sim.device, 1n), /require schema 7/);
+  await assert.rejects(account.removeDeviceByIdWithAuth(1n, auth), /require schema 7/);
+  await assert.rejects(account.rotateDeviceWithAuth(entry, auth), /require schema 7/);
+  await account.removeDeviceEntryWithAuth(entry, auth);
+  assert.equal(sim.ledger().device_count, 1n);
 });
 
 test('lost-device removal works with independently restored high-counter owner and target', async () => {
