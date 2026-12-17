@@ -9,7 +9,7 @@ import { requirePaymentOperation } from '../wallet/unshielded-contract-payment.j
 import { pureCircuits } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import {
-  JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, grantAuthArgs,
+  deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, grantAuthArgs,
   jubjubChallenges, k256Challenges, p256Challenges, jubjubGrantChallenges, k256GrantChallenges, p256GrantChallenges,
   assertIssueRules, scopeArgs, scopeDigest, spendScope, openingOf, originHash,
 } from '../wallet/signer.js';
@@ -64,7 +64,7 @@ const birth = () => ({ initialRecoveryPk: JubjubDevice.generate().pk, initialWra
 for (const arm of ['jubjub', 'k256', 'p256'] as const) {
   test(`${arm} device, issue, and grant pay the chosen contract through generated circuits`, async () => {
     const passkey = softwarePasskey();
-    const owner = arm === 'jubjub' ? JubjubDevice.generate() : arm === 'k256' ? K256Device.generate() : passkey.device;
+    const owner = deviceAtId(arm === 'jubjub' ? JubjubDevice.generate() : arm === 'k256' ? K256Device.generate() : passkey.device, 0n);
     const delegate = softwarePasskey();
     const grantee = arm === 'jubjub' ? JubjubGrantee.generate() : arm === 'k256' ? K256Grantee.generate() : delegate.grantee;
     const salt = bytes(fixtures.scope.scope_salt);

@@ -8,7 +8,16 @@ export interface CallContext {
   snapshot: Ledger | null;
 }
 
+export function checkedDeviceId(id: bigint | undefined): bigint {
+  if (id === undefined) {
+    throw new Error('An explicit device ID is required. Use the device returned by addDevice or deviceAtId, including ID 0');
+  }
+  if (typeof id !== 'bigint' || id < 0n || id > 0xffffn) throw new RangeError('device id must be a Uint16');
+  return id;
+}
+
 export function deviceCallContext(contractAddress: Uint8Array, snapshot: Ledger, id: bigint) {
+  checkedDeviceId(id);
   if (!snapshot.device_nonces.member(id)) throw new Error('unknown device entry');
   const authNonce = snapshot.device_nonces.lookup(id);
   return { contractAddress, authNonce, snapshot };

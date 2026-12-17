@@ -55,7 +55,7 @@ import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/contract.js';
 import {
-  JubjubDevice,
+  deviceAtId, JubjubDevice,
   K256Device,
   SECP256K1_N,
   jubjubChallenges,
@@ -107,7 +107,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const probe = JubjubDevice.generate();
     const ctx = await s.account.callContext(j1);
     const counter = await s.account.resolveUseCounter(j1);
-    const newEntry = probe.entryAt(s.account.addressBytes, l2.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, l2.device_epoch, 0n);
     const auth = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, newEntry), counter);
     const bad: JubjubAuthorisation = { ...auth, sig_s: auth.sig_s + 1n };
     details.tamperedJubjubAbort = await expectAbort('tampered jubjub sig_s', () =>
@@ -123,7 +123,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const probe = K256Device.generate();
     const ctx = await s.account.callContext(s.device);
     const counter = await s.account.resolveUseCounter(s.device);
-    const newEntry = probe.entryAt(s.account.addressBytes, l2.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, l2.device_epoch, 0n);
     const auth = s.device.sign(k256Challenges.addDevice(ctx, s.device.pk, newEntry), counter);
     const bad: K256Authorisation = { ...auth, sig: { r: auth.sig.r, s: auth.sig.s + 1n } };
     details.tamperedK256Abort = await expectAbort('tampered k256 sig.s', () =>
@@ -161,7 +161,7 @@ await runScenario('auth-coinless (both arms)', async () => {
 
     const ctx = await s.account.callContext(s.device);
     const probe = K256Device.generate();
-    const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
     const challenge = k256AddDeviceChallengeFixture(ctx.contractAddress, identity, newEntry, ctx.authNonce);
     // Forge: choose s freely, then derive the r that closes the equation
     // over the digest the seam verifies (envelope 0: SHA-256(challenge)).
@@ -219,7 +219,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     details.jubjubIdentityEntryPlantedTx = planted.txId;
 
     const probe = JubjubDevice.generate();
-    const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
     const sForged = 0xfeedfacen;
     const forged: JubjubAuthorisation = {
       arm: 'jubjub', pk: identityJ, device_id: 0n, use_counter: 0n,

@@ -52,7 +52,7 @@ import type { JubjubPoint, Ledger, QualifiedCoin, Secp256k1Point } from '../wall
 import { hexToBytes } from '../wallet/hex.js';
 import { makeWitnesses, emptyCoinStore, type CoinStorePrivateState } from '../wallet/witnesses.js';
 import {
-  assertIssueRules,
+  deviceAtId, assertIssueRules,
   authArgs,
   grantAuthArgs,
   jubjubChallenges,
@@ -229,7 +229,7 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
   const addressHex: string = sampleContractAddress();
   const address = hexToBytes(addressHex);
 
-  const owner: AnyDevice = deviceArm === 'jubjub' ? JubjubDevice.generate() : K256Device.generate();
+  const owner = deviceAtId(deviceArm === 'jubjub' ? JubjubDevice.generate() : K256Device.generate(), 0n);
   const salt = rnd(32);
   const init = await contract.initialState(
     createConstructorContext<PrivateState>(emptyCoinStore(), coinPk),
@@ -267,8 +267,8 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
   // the wrong arm's builder is never evaluated with the wrong key type.
   const deviceAuth = (jubjub: () => ChallengeBuilder, k256: () => Uint8Array): Authorisation =>
     owner.arm === 'jubjub'
-      ? (owner as JubjubDevice).sign(jubjub(), useCounter)
-      : (owner as K256Device).sign(k256(), useCounter);
+      ? owner.sign(jubjub(), useCounter)
+      : owner.sign(k256(), useCounter);
 
   await call(
     `activate_initial_device_with_${owner.arm}`,

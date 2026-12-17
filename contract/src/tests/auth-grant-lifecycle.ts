@@ -8,7 +8,7 @@ import { pureCircuits as c } from '../wallet/contract.js';
 import { authenticationPolicy, signAuthenticationIssue } from '../wallet/authentication-grant.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import {
-  authArgs, JubjubDevice, K256Device, K256Grantee, jubjubChallenges, k256Challenges,
+  deviceAtId, authArgs, JubjubDevice, K256Device, K256Grantee, jubjubChallenges, k256Challenges,
   originHash, scopeArgs, scopeDigest, spendScope, type AnyDevice,
 } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
@@ -92,7 +92,8 @@ function ordinarySignIn(sim: AccountSim, id: Uint8Array, incarnation: bigint): b
   return eligible;
 }
 
-async function lifecycle(owner: AnyDevice) {
+async function lifecycle(credential: AnyDevice) {
+  let owner = deviceAtId(credential, 0n);
   const birth = JubjubDevice.generate();
   const bootSalt = random();
   const sim = await AccountSim.createDormant({
@@ -262,7 +263,7 @@ async function lifecycle(owner: AnyDevice) {
   await sim.call('recover_finalise');
   assert.equal(sim.ledger().device_epoch, 1n);
   assert.equal(ordinarySignIn(sim, id, old.issued_at), false);
-  owner = successor;
+  owner = deviceAtId(successor, 0n);
   counter = 0n;
   await issueAuth();
   assert.ok(sim.ledger().auth_grants.lookup(id).issued_at > old.issued_at);

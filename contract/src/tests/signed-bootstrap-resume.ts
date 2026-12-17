@@ -19,7 +19,8 @@ import { softwarePasskey, TEST_RP, TEST_ORIGIN } from './p256-fixtures.js';
 
 const bytes = (n = 32) => new Uint8Array(randomBytes(n));
 async function fixture() {
-  const passkey = softwarePasskey(), temporary = TemporaryBootstrapKey.generate(), recovery = JubjubDevice.generate();
+  const credential = softwarePasskey(), temporary = TemporaryBootstrapKey.generate(), recovery = JubjubDevice.generate();
+  const passkey = { ...credential, device: deviceAtId(credential.device, 0n) };
   const config = { caip2Id: 'midnight:undeployed', genesisHash: bytes(), anchorHeight: 1n, anchorHash: bytes() };
   const network = deriveBootstrapNetwork(config);
   const boot = pureCircuits.derive_signed_boot_commitment(network, temporary.Q, passkey.policy);
@@ -41,7 +42,7 @@ async function fixture() {
   };
   let useCounter = 0n;
   const addDevice = async () => {
-    const second = JubjubDevice.generate(), entry = second.entryAt(sim.address, 0n, 0n);
+    const second = JubjubDevice.generate(), entry = deviceAtId(second, 0n).entryAt(sim.address, 0n, 0n);
     const auth = await passkey.device.sign(p256Challenges.addDevice(sim.callContext(), passkey.pk, entry), useCounter++);
     const id = sim.ledger().next_device_id;
     await call('add_device_with_p256', entry, ...authArgs(auth));
@@ -434,7 +435,7 @@ test('unavailable or incomplete history cannot turn a retained approval into an 
 test('the first activated state must contain the intended key, even if a later state does', async () => {
   const f = await fixture(), other = await f.activateDifferentTarget();
   const entry = f.passkey.device.entryAt(f.sim.address, 0n, 0n);
-  const auth = await other.device.sign(p256Challenges.addDevice(f.sim.callContext(), other.pk, entry), 0n);
+  const auth = await deviceAtId(other.device, 0n).sign(p256Challenges.addDevice(f.sim.callContext(), other.pk, entry), 0n);
   await f.call('add_device_with_p256', entry, ...authArgs(auth));
   assert.deepEqual(f.sim.ledger().devices.lookup(1n), deviceAtId(f.passkey.device, 1n).entryAt(f.sim.address, 0n, 0n));
   const r = f.resume();

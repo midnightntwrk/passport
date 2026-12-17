@@ -15,7 +15,7 @@ import { createUnprovenDeployTx, submitTx, submitCallTx } from '@midnight-ntwrk/
 import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { setupWallet, compiledAccountContract } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
-import { JubjubDevice, originHash, spendScope, openingOf, jubjubChallenges,
+import { deviceAtId, JubjubDevice, originHash, spendScope, openingOf, jubjubChallenges,
   scopeDigest, scopeArgs, authArgs, grantAuthArgs } from '../wallet/signer.js';
 import { ledger } from '../wallet/contract.js';
 import { p256GrantChallenges, type P256GrantAuthorisation } from '../wallet/signer-p256.js';
@@ -56,7 +56,7 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   };
 
   step('deploy original constructor and three original operations');
-  const owner = JubjubDevice.generate(), salt = rnd(), enc = generateEncKeyPair();
+  const owner = deviceAtId(JubjubDevice.generate(), 0n), salt = rnd(), enc = generateEncKeyPair();
   const privateState = emptyCoinStore(enc.secretKey);
   const privateStateId = `p256-refusals-${hex(rnd())}`;
   const prepared = await createUnprovenDeployTx(ctx.providers, {

@@ -1611,7 +1611,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
 
   // (9) a grantee key against a device-gated circuit
   {
-    const fakeDevice = new JubjubDevice((jGrantee as any).sk);
+    const fakeDevice = deviceAtId(new JubjubDevice((jGrantee as any).sk), 0n);
     const callCtx = await account.callContext(device);
     const probeKey = rnd32();
     const auth: JubjubAuthorisation = fakeDevice.sign(

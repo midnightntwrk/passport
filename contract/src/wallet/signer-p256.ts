@@ -1,10 +1,10 @@
-import { approvalDomain } from './approval.js';
+import { approvalDomain, checkedDeviceId } from './approval.js';
 import { pureCircuits } from './contract.js';
 import {
   assertionMaterial, webauthnPolicy, validateP256Key,
   type AssertionProvider, type P256PublicKey, type WebAuthnPolicy,
 } from './webauthn.js';
-import type { CallContext, GrantContext } from './signer.js';
+import type { CallContext, DeviceBinding, EnrolledDevice, GrantContext } from './signer.js';
 import type { JubjubPoint, QualifiedCoin } from './contract.js';
 
 export interface P256GrantAuthorisation {
@@ -41,14 +41,16 @@ export class P256Device {
     this.credential = new P256Grantee(pk, rpId, origin, assertion);
     this.policy = this.credential.policy;
   }
+  entryAt(this: DeviceBinding, contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array;
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.bind_device_entry(this.deviceId ?? 0n, pureCircuits.derive_device_entry_with_p256({ bytes: contractAddress }, this.pk, this.policy, epoch, counter));
+    return pureCircuits.bind_device_entry(checkedDeviceId(this.deviceId), pureCircuits.derive_device_entry_with_p256({ bytes: contractAddress }, this.pk, this.policy, epoch, counter));
   }
   bootCommitment(salt: Uint8Array): Uint8Array {
     return pureCircuits.derive_boot_commitment_with_p256(salt, this.pk, this.policy);
   }
+  sign(this: EnrolledDevice, challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation>;
   async sign(challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation> {
-    const id = this.deviceId ?? 0n;
+    const id = checkedDeviceId(this.deviceId);
     return { ...await this.credential.sign(pureCircuits.bind_device_challenge(id, challenge)), use_counter: useCounter, device_id: id };
   }
 }

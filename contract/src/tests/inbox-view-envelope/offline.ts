@@ -24,14 +24,14 @@ assert.notDeepEqual(readerFromPrf(prfB, { ...context, account: random() }).publi
 assert.throws(() => readerFromPrf(new Uint8Array(), context), /32 bytes/);
 const view = generateEncKeyPair();
 await sim.authorised('rotate_enc_key', (c, d) => jubjubChallenges.rotateEncKey(c, d.pk, view.publicKey), [view.publicKey]);
-const aEntry = a.device.entryAt(sim.address, 0n, 0n);
+const aEntry = deviceAtId(a.device, 0n).entryAt(sim.address, 0n, 0n);
 await sim.authorised('add_device', (c, d) => jubjubChallenges.addDevice(c, d.pk, aEntry), [aEntry]);
 let aCounter = 0n;
 async function append(entry: Uint8Array) {
   const auth = await deviceAtId(a.device, 1n).sign(p256Challenges.appendInbox(sim.callContext(1n), a.pk, entry), aCounter);
   await sim.call('append_inbox_with_p256', entry, ...authArgs(auth)); aCounter++;
 }
-const bEntry = b.device.entryAt(sim.address, 0n, 0n);
+const bEntry = deviceAtId(b.device, 0n).entryAt(sim.address, 0n, 0n);
 await sim.call('add_device_with_p256', bEntry, ...authArgs(await deviceAtId(a.device, 1n).sign(
   p256Challenges.addDevice(sim.callContext(1n), a.pk, bEntry), aCounter++)));
 const envelope = await sealViewEnvelope(context, readerB.publicKey, view.secretKey, b.pk);

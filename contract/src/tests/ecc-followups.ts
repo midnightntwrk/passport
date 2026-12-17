@@ -5,7 +5,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ecMul } from '@midnight-ntwrk/compact-runtime';
 import { pureCircuits as c } from '../wallet/contract.js';
-import { JubjubDevice, JubjubGrantee, K256Device, JUBJUB_R, bytesToBigIntLE,
+import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, JUBJUB_R, bytesToBigIntLE,
   jubjubChallenges, jubjubGrantChallenges } from '../wallet/signer.js';
 import { signRecoverSubmit, recoverSubmitChallenge } from '../wallet/recovery-gate.js';
 import { AccountSim } from './sim.js';
@@ -20,7 +20,7 @@ async function test(name: string, action: () => unknown | Promise<unknown>, resu
 const bytes = (n = 32, v = 0) => new Uint8Array(n).fill(v);
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const addr = bytes(32, 31), otherAddr = bytes(32, 32);
-const owner = new JubjubDevice(5n), grantee = new JubjubGrantee(5n), successor = new JubjubDevice(11n);
+const owner = deviceAtId(new JubjubDevice(5n), 0n), grantee = new JubjubGrantee(5n), successor = deviceAtId(new JubjubDevice(11n), 0n);
 const nextRecovery = new JubjubDevice(13n).pk;
 const ctx = { snapshot: null, contractAddress: addr, authNonce: 0n };
 const pk = owner.pk, R = c.compute_public_point_with_jubjub(7n);
@@ -144,7 +144,7 @@ if (stage === 'encodings') {
       assert.notEqual(hex(id), hex(base));
   });
   await test('ECDSA envelope IDs remain distinct for one public key', () => {
-    const k0 = new K256Device(5n, 0n), k1 = new K256Device(5n, 1n);
+    const k0 = deviceAtId(new K256Device(5n, 0n), 0n), k1 = deviceAtId(new K256Device(5n, 1n), 0n);
     assert.deepEqual(k0.pk, k1.pk);
     assert.notEqual(hex(k0.entryAt(addr, 0n, 0n)), hex(k1.entryAt(addr, 0n, 0n)));
     assert.notEqual(hex(k0.bootCommitment(bytes())), hex(k1.bootCommitment(bytes())));

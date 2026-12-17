@@ -154,8 +154,8 @@ export class AccountSim {
     })));
   }
 
-  callContext(device: { readonly deviceId?: bigint } | bigint = 0n): CallContext {
-    const id = typeof device === 'bigint' ? device : device.deviceId ?? 0n;
+  callContext(device: { readonly deviceId: bigint } | bigint = 0n): CallContext {
+    const id = typeof device === 'bigint' ? device : device.deviceId;
     return deviceCallContext(this.address, this.ledger(), id);
   }
 
@@ -166,7 +166,7 @@ export class AccountSim {
     circuit: string,
     build: (ctx: CallContext, device: JubjubDevice) => ChallengeBuilder,
     args: unknown[],
-    device: JubjubDevice = this.device,
+    device: EnrolledDevice<JubjubDevice> = this.device,
   ): Promise<unknown> {
     const counter = this.counters.get(device) ?? 0n;
     const auth = device.sign(build(this.callContext(device), device), counter);
@@ -181,7 +181,7 @@ export class AccountSim {
   }
 
   /** The entry a fresh device enrols under: the live epoch, counter 0. */
-  entryFor(device: JubjubDevice): Uint8Array {
+  entryFor(device: EnrolledDevice<JubjubDevice>): Uint8Array {
     return device.entryAt(this.address, this.ledger().device_epoch, 0n);
   }
 
@@ -189,7 +189,7 @@ export class AccountSim {
   async enrolDevice(): Promise<EnrolledDevice<JubjubDevice>> {
     const fresh = JubjubDevice.generate();
     const id = this.ledger().next_device_id;
-    const entry = this.entryFor(fresh);
+    const entry = this.entryFor(deviceAtId(fresh, 0n));
     await this.authorised(
       'add_device',
       (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry),
@@ -239,7 +239,7 @@ export class AccountSim {
   }
 
   /** Register a device that recover_finalise enrolled (counter starts at 0). */
-  adoptRecoveredDevice(device: JubjubDevice): void {
+  adoptRecoveredDevice(device: EnrolledDevice<JubjubDevice>): void {
     this.counters.set(device, 0n);
   }
 }

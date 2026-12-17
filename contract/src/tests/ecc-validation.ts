@@ -16,7 +16,7 @@ import {
 import { Contract, ledger, pureCircuits as c, type JubjubPoint } from '../wallet/contract.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { deviceAtId,
-  JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs, k256Challenges,
+  JubjubDevice, K256Device, K256Grantee, JUBJUB_R, bytesToBigIntLE, authArgs, k256Challenges,
   p256Challenges, p256GrantChallenges, k256GrantChallenges, originHash,
   jubjubChallenges, jubjubGrantChallenges, scopeArgs, scopeDigest, spendScope,
 } from '../wallet/signer.js';
@@ -202,7 +202,7 @@ async function main() {
     const device = arm === 'k256' ? new K256Device(1n) : softwarePasskey().device;
     for (const v of foreign(arm)) {
       const s = await Sim.create(); await s.activate();
-      const entry = device.entryAt(s.address, 0n, 0n);
+      const entry = deviceAtId(device, 0n).entryAt(s.address, 0n, 0n);
       await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
       const auth = v.expected
         ? await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges)
@@ -365,7 +365,7 @@ async function extendedChecks() {
 
   // Foreign grant seams were not included in the original matrix.
   for (const arm of ['k256', 'p256'] as const) {
-    const f = softwarePasskey(), k = new K256Device(1n);
+    const f = softwarePasskey(), k = new K256Grantee(1n);
     for (const v of foreign(arm)) {
       const s = await Sim.create(); await s.activate();
       const origin = originHash('http://localhost:8973');
@@ -377,7 +377,7 @@ async function extendedChecks() {
       const g = await issue(s, id, scope);
       const challenge = (arm === 'k256' ? k256GrantChallenges : p256GrantChallenges)
         .withdrawUnshielded(g, arm === 'k256' ? k.pk : f.pk, zero(), 1n, salt);
-      const auth: any = arm === 'k256' ? k.sign(challenge, 0n) : await f.grantee.sign(challenge);
+      const auth: any = arm === 'k256' ? k.sign(challenge) : await f.grantee.sign(challenge);
       if (!v.expected) auth.pk = v.pk;
       const prefix = [zero(), 1n, { bytes: salt }];
       const opening = [origin, 0n, salt, 0n, zero(), scope.maxCoinValue, 0n];
@@ -394,7 +394,7 @@ async function extendedChecks() {
     const order = arm === 'k256' ? secp256k1.Point.Fn.ORDER : p256.Point.Fn.ORDER;
     for (const variant of ['low s', 'high s', 'zero r', 'zero s', 'r=n', 's=n']) {
       const s = await Sim.create(); await s.activate();
-      const entry = device.entryAt(s.address, 0n, 0n);
+      const entry = deviceAtId(device, 0n).entryAt(s.address, 0n, 0n);
       await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
       const a = await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges).rotateEncKey(s.context(1n), device.pk, salt), 0n);
       const low = a.sig.s < order - a.sig.s ? a.sig.s : order - a.sig.s;

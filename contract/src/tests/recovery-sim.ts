@@ -13,7 +13,7 @@ import { runScenario, step } from './runner.js';
 import { AccountSim } from './sim.js';
 import { pureCircuits, type JubjubPoint } from '../wallet/contract.js';
 import {
-  JubjubDevice, jubjubChallenges, JUBJUB_R,
+  deviceAtId, type EnrolledDevice, JubjubDevice, jubjubChallenges, JUBJUB_R,
   JubjubGrantee, K256Grantee, jubjubGrantChallenges, k256GrantChallenges,
   grantAuthArgs, openingOf, originHash, scopeArgs, scopeDigest, spendScope,
   bytesToBigIntLE,
@@ -74,7 +74,7 @@ interface SessionArtefacts {
 }
 
 /** Build and publish a three-guardian, threshold-two session. */
-async function publishSession(sim: AccountSim, encSecret: Uint8Array, device?: JubjubDevice): Promise<SessionArtefacts> {
+async function publishSession(sim: AccountSim, encSecret: Uint8Array, device?: EnrolledDevice<JubjubDevice>): Promise<SessionArtefacts> {
   const t = 1;
   const guardians = [0, 1, 2].map(() => guardianSecretFromPrf(new Uint8Array(randomBytes(32))));
   const s = newRecoverySecret();
@@ -219,7 +219,7 @@ await runScenario('recovery-sim', async () => {
 
   step('unauthorised publish: no valid device, no state change (Testing)');
   {
-    const stranger = JubjubDevice.generate();
+    const stranger = deviceAtId(JubjubDevice.generate(), 0n);
     const s4 = newRecoverySecret();
     const c4 = recoveryKey(s4.field).pk;
     const w4 = sealWrap(s4.bytes, sim.address, encSecret);
@@ -347,7 +347,7 @@ await runScenario('recovery-sim', async () => {
 
   step('the gate: wrong secret refused, right secret records the pending recovery (§6)');
   {
-    const successor = JubjubDevice.generate();
+    const successor = deviceAtId(JubjubDevice.generate(), 0n);
     const successorSecret = newRecoverySecret();
     const successorRecoveryPk = recoveryKey(successorSecret.field).pk;
     const l6 = sim.ledger();
@@ -410,7 +410,7 @@ await runScenario('recovery-sim', async () => {
 
   step('total loss end to end: submit, wait out the window, finalise (§6, REC-8)');
   {
-    const successor = JubjubDevice.generate();
+    const successor = deviceAtId(JubjubDevice.generate(), 0n);
     const successorSecret = newRecoverySecret();
     const successorRecoveryPk = recoveryKey(successorSecret.field).pk;
     const epochBefore = sim.ledger().device_epoch;
@@ -450,7 +450,7 @@ await runScenario('recovery-sim', async () => {
       'unknown device entry',
       'the pre-recovery device is dead at the new epoch',
     );
-    const freshEntry = sim.entryFor(JubjubDevice.generate());
+    const freshEntry = sim.entryFor(deviceAtId(JubjubDevice.generate(), 0n));
     await sim.authorised(
       'add_device',
       (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, freshEntry),
@@ -495,7 +495,7 @@ await runScenario('recovery-sim', async () => {
         pending: state.pending_recovery, encKey: state.enc_key,
       }, (_, value) => typeof value === 'bigint' ? value.toString() : value);
     };
-    const issue = async (index: number, owner: JubjubDevice) => {
+    const issue = async (index: number, owner: EnrolledDevice<JubjubDevice>) => {
       const grant = grants[index];
       await gs.authorised('issue_grant',
         (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, grant.id, scopeDigest(grant.salt, scope), scope.read),
@@ -651,7 +651,7 @@ await runScenario('recovery-sim', async () => {
     }
 
     await issue(0, gs.device);
-    const successor = JubjubDevice.generate();
+    const successor = deviceAtId(JubjubDevice.generate(), 0n);
     const nextSecret = newRecoverySecret();
     await gs.recoverSubmit(initialSecret.field, successor, recoveryKey(nextSecret.field).pk, BigInt(gs.now));
     await issue(1, gs.device);
@@ -668,7 +668,7 @@ await runScenario('recovery-sim', async () => {
     for (let i = 0; i < grants.length; i++) await refuse(i, `grant ${i} cannot spend after recovery`);
 
     // A second recovery must not make an un-reissued old record eligible.
-    const finalDevice = JubjubDevice.generate();
+    const finalDevice = deviceAtId(JubjubDevice.generate(), 0n);
     await gs.recoverSubmit(nextSecret.field, finalDevice, recoveryKey(newRecoverySecret().field).pk, BigInt(gs.now));
     gs.advanceTime(Number(WINDOW) + 60);
     await gs.call('recover_finalise');

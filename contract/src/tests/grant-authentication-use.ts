@@ -256,8 +256,8 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   sim.advanceTime(65);
   await sim.call('recover_finalise');
   await assert.rejects(() => check(beforeRecovery), /stale authentication grant|unknown authentication grant/);
-  sim.adoptRecoveredDevice(successor);
   owner = deviceAtId(successor, 0n);
+  sim.adoptRecoveredDevice(owner);
   await issue();
   assert.equal(sim.ledger().auth_grants.lookup(id).nonce, 0n);
   await assert.rejects(() => check({ ...beforeRecovery, opening }), /signature|challenge scalar/);

@@ -46,8 +46,8 @@ import {
 /** The authorisation arms the contract exports circuits for. */
 export type Arm = 'jubjub' | 'k256' | 'p256';
 
-export { deviceCallContext, type CallContext } from './approval.js';
-import { approvalDomain, type CallContext } from './approval.js';
+export { checkedDeviceId, deviceCallContext, type CallContext } from './approval.js';
+import { approvalDomain, checkedDeviceId, type CallContext } from './approval.js';
 
 /** Reject malformed imported signing secrets before deriving a public key. */
 function assertSigningSecret(sk: bigint, order: bigint, curve: string): void {
@@ -116,8 +116,9 @@ export class JubjubDevice {
   }
 
   /** The device's rolling entry at a given account/epoch/counter (§3). */
+  entryAt(this: DeviceBinding, contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array;
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.bind_device_entry(this.deviceId ?? 0n, pureCircuits.derive_device_entry_with_jubjub(
+    return pureCircuits.bind_device_entry(checkedDeviceId(this.deviceId), pureCircuits.derive_device_entry_with_jubjub(
       { bytes: contractAddress }, this.pk, epoch, counter,
     ));
   }
@@ -129,14 +130,15 @@ export class JubjubDevice {
 
   /** Produce (R, s, grind_nonce) for the call the builder describes.
    *  `useCounter` is carried alongside for the seam's entry consumption. */
-  sign(challenge: ChallengeBuilder, useCounter: bigint): JubjubAuthorisation {
+  sign(this: EnrolledDevice<JubjubDevice>, challenge: ChallengeBuilder, useCounter: bigint): JubjubAuthorisation {
+    const id = checkedDeviceId(this.deviceId);
     const r = randomJubjubScalar();
     const sigR = pureCircuits.compute_public_point_with_jubjub(r);
 
     let grindNonce = 0n;
     let c: bigint;
     for (;;) {
-      const h = pureCircuits.bind_device_challenge(this.deviceId ?? 0n, challenge(sigR, grindNonce));
+      const h = pureCircuits.bind_device_challenge(id, challenge(sigR, grindNonce));
       const hInt = bytesToBigIntLE(h);
       if (hInt < JUBJUB_R) {
         c = hInt;
@@ -146,7 +148,7 @@ export class JubjubDevice {
     }
 
     const s = (r + ((c % JUBJUB_R) * this.sk) % JUBJUB_R) % JUBJUB_R;
-    return { arm: 'jubjub', pk: this.pk, device_id: this.deviceId ?? 0n, use_counter: useCounter, sig_r: sigR, sig_s: s, grind_nonce: grindNonce };
+    return { arm: 'jubjub', pk: this.pk, device_id: id, use_counter: useCounter, sig_r: sigR, sig_s: s, grind_nonce: grindNonce };
   }
 }
 
@@ -320,6 +322,10 @@ export const K256_ENVELOPE_NONE = 0n;
 export const K256_ENVELOPE_CONNECTOR = 1n;
 export type K256Envelope = typeof K256_ENVELOPE_NONE | typeof K256_ENVELOPE_CONNECTOR;
 
+function k256DeviceDigest(envelope: K256Envelope, id: bigint, challenge: Uint8Array): Uint8Array {
+  return pureCircuits.envelope_digest(envelope, pureCircuits.bind_device_challenge(id, challenge));
+}
+
 export class K256Device {
   declare readonly deviceId?: bigint;
   readonly arm = 'k256' as const;
@@ -341,8 +347,9 @@ export class K256Device {
   }
 
   /** The device's rolling entry at a given account/epoch/counter. */
+  entryAt(this: DeviceBinding, contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array;
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.bind_device_entry(this.deviceId ?? 0n, pureCircuits.derive_device_entry_with_k256(
+    return pureCircuits.bind_device_entry(checkedDeviceId(this.deviceId), pureCircuits.derive_device_entry_with_k256(
       { bytes: contractAddress }, this.pk, this.envelope, epoch, counter,
     ));
   }
@@ -356,20 +363,22 @@ export class K256Device {
    *  SHA-256(prefix(envelope) || challenge), recomputed through the
    *  contract's own exported pure circuit so wallet and circuit can never
    *  disagree. Never the challenge itself. */
-  signedDigest(challenge: Uint8Array): Uint8Array {
-    return pureCircuits.envelope_digest(this.envelope, pureCircuits.bind_device_challenge(this.deviceId ?? 0n, challenge));
+  signedDigest(this: EnrolledDevice<K256Device>, challenge: Uint8Array): Uint8Array {
+    return k256DeviceDigest(this.envelope, checkedDeviceId(this.deviceId), challenge);
   }
 
   /** ECDSA-sign the envelope digest of the 32-byte challenge (passed to
    *  the curve library as a prehash, since the envelope hash is already
    *  applied). `useCounter` is carried alongside for the seam's entry
    *  consumption. */
+  sign(this: EnrolledDevice, challenge: Uint8Array, useCounter: bigint): K256Authorisation;
   sign(challenge: Uint8Array, useCounter: bigint): K256Authorisation {
-    const digest = this.signedDigest(challenge);
+    const id = checkedDeviceId(this.deviceId);
+    const digest = k256DeviceDigest(this.envelope, id, challenge);
     const sigBytes = secp256k1.sign(digest, scalarToBytesBE(this.sk), { prehash: false });
     const { r, s } = secp256k1.Signature.fromBytes(sigBytes);
     return {
-      arm: 'k256', pk: this.pk, device_id: this.deviceId ?? 0n, use_counter: useCounter, sig: { r, s },
+      arm: 'k256', pk: this.pk, device_id: id, use_counter: useCounter, sig: { r, s },
       envelope: this.envelope,
     };
   }
@@ -453,16 +462,9 @@ export const k256Challenges = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type AnyDevice = JubjubDevice | K256Device | P256Device;
-export type EnrolledDevice<D extends AnyDevice = AnyDevice> = D & { readonly deviceId: bigint };
+export interface DeviceBinding { readonly deviceId: bigint }
+export type EnrolledDevice<D extends AnyDevice = AnyDevice> = D & DeviceBinding;
 export type Authorisation = JubjubAuthorisation | K256Authorisation | P256Authorisation;
-
-export function checkedDeviceId(id: bigint | undefined): bigint {
-  if (id === undefined) {
-    throw new Error('An explicit device ID is required. Use the device returned by addDevice or deviceAtId, including ID 0');
-  }
-  if (typeof id !== 'bigint' || id < 0n || id > 0xffffn) throw new RangeError('device id must be a Uint16');
-  return id;
-}
 
 /** Bind a credential to one enrolment without changing its other uses.
  * The initial device and recovery successor have ID zero. */

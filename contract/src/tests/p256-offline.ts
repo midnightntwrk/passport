@@ -96,7 +96,7 @@ assert.deepEqual(f.device.bootCommitment(bootSalt), sha256(Buffer.concat([
   pad('midnight:account:boot:r1:v2', 32), bootSalt, le(f.pk.x, 32), le(f.pk.y, 32),
   f.policy.rp_id_hash, f.policy.origin,
 ])));
-assert.deepEqual(f.device.entryAt(ctx.contractAddress, 7n, 11n), sha256(Buffer.concat([
+assert.deepEqual(deviceAtId(f.device, 0n).entryAt(ctx.contractAddress, 7n, 11n), sha256(Buffer.concat([
   pad('midnight:account:device:r1:v2', 32), ctx.contractAddress, le(f.pk.x, 32), le(f.pk.y, 32),
   f.policy.rp_id_hash, f.policy.origin, le(7n, 4), le(11n, 8),
 ])));
@@ -107,7 +107,7 @@ assert.deepEqual(p256Challenges.addDevice(ctx, f.pk, entry), sha256(Buffer.conca
 
 const birth = JubjubDevice.generate();
 const sim = await AccountSim.create({ initialRecoveryPk: birth.pk, initialWrap: rnd(64), vetoWindowSeconds: 60n });
-const passkeyEntry = f.device.entryAt(sim.address, 0n, 0n);
+const passkeyEntry = deviceAtId(f.device, 0n).entryAt(sim.address, 0n, 0n);
 await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, passkeyEntry), [passkeyEntry]);
 let counter = 0n;
 const enrolled = deviceAtId(f.device, 1n);
@@ -117,7 +117,7 @@ const call = async (name: string, challenge: Uint8Array, args: unknown[] = []) =
   const result = await sim.call(`${name}_with_p256`, ...args, ...authArgs(a));
   counter++; return result;
 };
-const added = K256Device.generate().entryAt(sim.address, 0n, 0n);
+const added = deviceAtId(K256Device.generate(), 0n).entryAt(sim.address, 0n, 0n);
 const addChallenge = p256Challenges.addDevice(sim.callContext(enrolled), f.pk, added);
 const addAuth = await sign(addChallenge);
 for (const bad of [

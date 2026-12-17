@@ -17,7 +17,7 @@ import { CustodyAccount } from '../wallet/account.js';
 import { authenticationModuleProvider, type PreparedGrantAuthentication } from '../wallet/authentication-module.js';
 import { AUTHENTICATE, authenticationIdentity, authenticationPolicy, signAuthenticationIssue,
   type AuthenticationGrantee, type AuthenticationRequestElement } from '../wallet/authentication-grant.js';
-import { authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
+import { deviceAtId, authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import { recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit } from '../wallet/recovery-gate.js';
@@ -81,7 +81,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     const capabilities = await wallet.authenticationGrantCapabilities(trustedNetwork);
     assert.deepEqual(capabilities.issuers, ['jubjub']);
     assert.deepEqual(capabilities.profiles, ['jubjub', 'k256']);
-    return { address, owner, wallet, counter: 0n };
+    return { address, owner: deviceAtId(owner, 0n), wallet, counter: 0n };
   }
   const primary = await passport(new JubjubDevice(13n));
   const acc = primary.address, A = hexToBytes(acc), accountRef = { bytes: A };
@@ -163,7 +163,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     const digest = Account.pureCircuits.derive_auth_grant_scope_digest({ bytes: A }, N, policy, 0n);
     const snapshot = current(issuer.address);
     const auth = await signAuthenticationIssue(issuer.owner, { contractAddress: A, snapshot,
-      authNonce: snapshot.device_nonces.lookup(issuer.owner.deviceId ?? 0n) }, id, digest, issuer.counter);
+      authNonce: snapshot.device_nonces.lookup(issuer.owner.deviceId) }, id, digest, issuer.counter);
     await execute(issuer.address, 'issue_auth_grant_with_jubjub', [id, scopeOperation, count, c0, c1, 0n, policySalt, ...authArgs(auth)]);
     issuer.counter++;
     assert.equal(current(issuer.address).grants.member(id), false);
@@ -291,7 +291,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   await execute(acc, 'recover_finalise', []);
   const update = [true, before.id, name, next];
   await assert.rejects(execute(target, 'set_resolver', update, [old]));
-  primary.owner = successor;
+  primary.owner = deviceAtId(successor, 0n);
   primary.counter = 0n;
   const recovered = await issue(replacement);
   assert.deepEqual(recovered.id, before.id);

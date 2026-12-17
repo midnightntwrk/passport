@@ -7,7 +7,7 @@ import { bytesToHex } from '../wallet/hex.js';
 import {
   authArgs, deviceAtId, grantAuthArgs, JubjubDevice, K256Device, K256Grantee,
   jubjubChallenges, k256Challenges, k256GrantChallenges, openingOf, originHash,
-  p256Challenges, scopeArgs, scopeDigest, spendScope, type AnyDevice,
+  p256Challenges, scopeArgs, scopeDigest, spendScope, type AnyDevice, type EnrolledDevice,
 } from '../wallet/signer.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
 import { softwarePasskey } from './p256-fixtures.js';
@@ -23,7 +23,7 @@ const create = () => AccountSim.create({
 
 async function enrol<D extends AnyDevice>(sim: AccountSim, device: D, id: bigint) {
   const epoch = sim.ledger().device_epoch;
-  const inner = device.entryAt(sim.address, epoch, 0n);
+  const inner = deviceAtId(device, 0n).entryAt(sim.address, epoch, 0n);
   await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, inner), [inner]);
   const bound = deviceAtId(device, id);
   assert.deepEqual(sim.ledger().devices.lookup(id), bound.entryAt(sim.address, epoch, 0n));
@@ -36,10 +36,10 @@ function remove(sim: AccountSim, id: bigint, owner = sim.device) {
     (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(id)), [id], owner);
 }
 
-async function rotate(sim: AccountSim, device: JubjubDevice, replacement = JubjubDevice.generate()) {
-  const inner = replacement.entryAt(sim.address, sim.ledger().device_epoch, 0n);
+async function rotate(sim: AccountSim, device: EnrolledDevice<JubjubDevice>, replacement = JubjubDevice.generate()) {
+  const inner = deviceAtId(replacement, 0n).entryAt(sim.address, sim.ledger().device_epoch, 0n);
   await sim.authorised('rotate_device', (ctx, d) => jubjubChallenges.rotateDevice(ctx, d.pk, inner), [inner], device);
-  return deviceAtId(replacement, device.deviceId ?? 0n);
+  return deviceAtId(replacement, device.deviceId);
 }
 
 function revoke(sim: AccountSim, id: Uint8Array) {
@@ -61,10 +61,10 @@ function grant(sim: AccountSim, slot: bigint, grantee = new K256Grantee(72n)) {
   const authScope = c.derive_auth_grant_scope_digest(self, network, policy, 0n);
   return {
     id,
-    issueSpend: (issuer: JubjubDevice) => sim.authorised('issue_grant',
+    issueSpend: (issuer: EnrolledDevice<JubjubDevice>) => sim.authorised('issue_grant',
       (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope), scope.read),
       [id, ...scopeArgs(scope), salt], issuer),
-    issueAuth: (issuer: JubjubDevice) => sim.authorised('issue_auth_grant',
+    issueAuth: (issuer: EnrolledDevice<JubjubDevice>) => sim.authorised('issue_auth_grant',
       (ctx, d) => (r, grind) => c.challenge_issue_auth_grant_with_jubjub(
         approvalDomain(ctx, 'grant', id), r, d.pk, id, authScope, ctx.authNonce, grind),
       [id, operation, opening.count, opening.c0, opening.c1, 0n, salt], issuer),
@@ -251,7 +251,7 @@ test('two different actions signed at the same enrolment nonce cannot both execu
 test('a pending addition cannot silently acquire a different ID', async () => {
   const sim = await create(), owner = sim.device;
   const other = await sim.enrolDevice();
-  const entry = sim.entryFor(JubjubDevice.generate());
+  const entry = sim.entryFor(deviceAtId(JubjubDevice.generate(), 0n));
   const signed = owner.sign(jubjubChallenges.addDevice(sim.callContext(), owner.pk, entry), 1n);
   await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry), [entry], other);
   await assert.rejects(sim.call('add_device_with_jubjub', entry, ...authArgs(signed)), /invalid signature|range error/);
@@ -365,7 +365,7 @@ test('recovery restarts IDs in a fresh epoch with no inherited issuer links', as
   const spend = grant(sim, 0n), auth = grant(sim, 1n);
   await spend.issueSpend(sim.device);
   await auth.issueAuth(await sim.enrolDevice());
-  const successor = JubjubDevice.generate();
+  const successor = deviceAtId(JubjubDevice.generate(), 0n);
   await sim.recoverSubmit(recovery, successor, JubjubDevice.generate().pk, BigInt(sim.now));
   await sim.enrolDevice();
   sim.advanceTime(1);
@@ -403,7 +403,7 @@ for (const key of [K256Device.generate(), K256Device.generateConnector(), softwa
     const sim = await create();
     const device = await enrol(sim, key, 1n);
     const replacement = JubjubDevice.generate();
-    const inner = replacement.entryAt(sim.address, 0n, 0n);
+    const inner = deviceAtId(replacement, 0n).entryAt(sim.address, 0n, 0n);
     const ctx = sim.callContext(device);
     const signed = device.arm === 'k256'
       ? device.sign(k256Challenges.rotateDevice(ctx, device.pk, inner), 0n)

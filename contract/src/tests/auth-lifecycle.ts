@@ -12,7 +12,7 @@ import { runScenario, step, waitForLedger } from './runner.js';
 import { writeEvidence } from './evidence.js';
 import { standardSetup, expectAbort } from './flow.js';
 import { userAddressBytes } from '../node/wallet.js';
-import { k256Challenges, K256Device, SECP256K1_N } from '../wallet/signer.js';
+import { deviceAtId, k256Challenges, K256Device, SECP256K1_N } from '../wallet/signer.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
 import { Contract } from '../wallet/contract.js';
 
@@ -108,7 +108,7 @@ await runScenario('auth-lifecycle', async () => {
   // response bound to this challenge: recovering sk from (r, s) is exactly
   // the discrete-log/forgery game. Assert the values passed are in the
   // scalar/point domains and that no argument equals sk.
-  const probe = K256Device.generate();
+  const probe = deviceAtId(K256Device.generate(), 0n);
   const ctx = await s.account.callContext(s.device);
   const auth = probe.sign(k256Challenges.withdrawUnshielded(ctx, probe.pk, NIGHT, 1n, recipient), 0n);
   const provingInputs: Array<[string, string]> = [

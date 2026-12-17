@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 
 import { runScenario, step } from './runner.js';
 import { pureCircuits } from '../wallet/contract.js';
-import { JubjubDevice, jubjubChallenges, JUBJUB_R, type CallContext } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, jubjubChallenges, JUBJUB_R, type CallContext } from '../wallet/signer.js';
 import {
   recoveryKey,
   recoveryScalar,
@@ -234,7 +234,7 @@ await runScenario('recovery-offline', async () => {
   }
 
   step('challenge domain separation for the new operations (AUTH-3)');
-  const device = JubjubDevice.generate();
+  const device = deviceAtId(JubjubDevice.generate(), 0n);
   const ctx: CallContext = { snapshot: null, contractAddress: addr, authNonce: 0n };
   const phiTuple = [phi[0], phi[1], phi[2], 0n] as const;
   const publishBuilder = jubjubChallenges.publishRecoverySession(

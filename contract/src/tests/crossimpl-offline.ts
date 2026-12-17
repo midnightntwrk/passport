@@ -26,7 +26,7 @@ import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/c
 import {
   SECP256K1_N, JUBJUB_R, bytesToBigIntLE, type EcdsaSignature,
   K256_ENVELOPE_CONNECTOR, K256_ENVELOPE_NONE,
-  JubjubDevice, K256Device, jubjubChallenges, scopeArgs, spendScope,
+  deviceAtId, JubjubDevice, K256Device, jubjubChallenges, scalarToBytesBE, scopeArgs, spendScope,
 } from '../wallet/signer.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 
@@ -42,7 +42,7 @@ export interface CallParams {
   amount: bigint;
   recipient: Uint8Array;
   authNonce: bigint;
-  deviceId?: bigint;
+  deviceId: bigint;
   networkContext: Uint8Array;
   deviceEpoch: bigint;
 }
@@ -61,7 +61,7 @@ function signRequest(arm: 'jubjub' | 'k256', req: CallParams, envelope = 0): any
         recipient: bytesToHex(req.recipient),
         auth_nonce: req.authNonce.toString(),
         network_context: bytesToHex(req.networkContext), device_epoch: Number(req.deviceEpoch),
-        device_id: Number(req.deviceId ?? 0n),
+        device_id: Number(req.deviceId),
         envelope,
       }),
       encoding: 'utf-8',
@@ -128,7 +128,7 @@ export function rustSignWithdrawUnshieldedJubjub(req: CallParams): JubjubRustSig
 
 // ── Arm k256, grantee seam (scoped grants, MIP sections 4.3, 4.4, 6.3) ───────
 
-export interface GrantCallParams extends Omit<CallParams, 'networkContext' | 'deviceEpoch'> {
+export interface GrantCallParams extends Omit<CallParams, 'networkContext' | 'deviceEpoch' | 'deviceId'> {
   /** The normalised client_id (section 4.4); origin_hash is derived from it. */
   clientId: string;
   slot: bigint;
@@ -286,7 +286,7 @@ async function checkGrantLifecycle(owner: JubjubDevice | K256Device) {
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const deviceId = sim.ledger().next_device_id;
   assert.equal(deviceId, 1n);
-  const entry = owner.entryAt(sim.address, 0n, 0n);
+  const entry = deviceAtId(owner, 0n).entryAt(sim.address, 0n, 0n);
   await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry), [entry]);
 
   let counter = 0n;
@@ -321,7 +321,8 @@ async function checkGrantLifecycle(owner: JubjubDevice | K256Device) {
         await sim.call(op + '_with_jubjub', ...args, owner.pk, counter, r, BigInt(sig.sig_s), BigInt(sig.grind_nonce), deviceId);
       } else {
         // The Rust challenge already binds the ID. Apply the envelope exactly once.
-        const { sig } = owner.sign(hexToBytes(out.lifecycle_challenges[op]), counter);
+        const digest = pureCircuits.envelope_digest(owner.envelope, hexToBytes(out.lifecycle_challenges[op]));
+        const sig = secp256k1.Signature.fromBytes(secp256k1.sign(digest, scalarToBytesBE(owner.sk), { prehash: false }));
         await sim.call(op + '_with_k256', ...args, owner.pk, counter, sig, owner.envelope, deviceId);
       }
       counter++;

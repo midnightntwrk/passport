@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { p256 } from '@noble/curves/nist.js';
 import { pureCircuits as c, type JubjubPoint } from '../wallet/contract.js';
-import { JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 import { assertionMaterial, parseES256Signature, webauthnPolicy, type WebAuthnPolicy } from '../wallet/webauthn.js';
 import { AccountSim } from './sim.js';
@@ -70,7 +70,7 @@ async function dormant(options: { mode?: bigint; network?: Uint8Array; boot?: Ui
   // No target key or target assertion exists when the constructor executes.
   const sim = await AccountSim.createDormant({ initialRecoveryPk: recovery.pk, initialWrap: bytes(64),
     vetoWindowSeconds: 10n, bootstrapMode: options.mode ?? 1n, bootstrapNetwork: N }, boot);
-  return { sim, temporary, recovery, nextRecovery, successor, boot, network: N };
+  return { sim, temporary: deviceAtId(temporary, 0n), recovery, nextRecovery, successor: deviceAtId(successor, 0n), boot, network: N };
 }
 type Fixture = Awaited<ReturnType<typeof dormant>>;
 type Passkey = ReturnType<typeof softwarePasskey>;
@@ -86,7 +86,7 @@ async function approve(f: Fixture, passkey = softwarePasskey(), I?: Uint8Array, 
   const sig = f.temporary.sign((R, g) => signatureHash(R, f.temporary.pk, intent, g), 0n);
   const args: unknown[] = [f.temporary.pk, passkey.pk, passkey.policy, sig.sig_r, sig.sig_s, sig.grind_nonce,
     material.authenticator_data, material.sig, material.chrome_grease];
-  return { args, passkey, intent, challenge, sig, assertion };
+  return { args, passkey: { ...passkey, device: deviceAtId(passkey.device, 0n) }, intent, challenge, sig, assertion };
 }
 const activate = (f: Fixture, a: Approval, args = a.args) => f.sim.call('activate_initial_passkey', ...args);
 async function refuses(f: Fixture, args: unknown[], reason?: RegExp) {

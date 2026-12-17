@@ -1139,7 +1139,6 @@ pub struct DeviceJson {
     pub prior_issued_at: String,
     pub view_revision: String,
     /// The issuing or revoking enrolment.
-    #[serde(default)]
     pub device_id: u16,
 }
 
@@ -2462,10 +2461,13 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_device_id_is_optional_and_bounded() {
+    fn lifecycle_device_id_is_required_and_bounded() {
         let mut device = json!({"sk": "0x02", "auth_nonce": "7", "network_context": hex::encode([1;32]),
             "device_epoch": 0, "grant_generation": 0, "prior_issued_at": "0", "view_revision": "0"});
         let parse = |v| serde_json::from_value::<DeviceJson>(v).map(|d| d.device_id);
+        let missing = parse(device.clone()).unwrap_err();
+        assert!(missing.to_string().contains("device_id"));
+        device["device_id"] = json!(0);
         assert_eq!(parse(device.clone()).unwrap(), 0);
         device["device_id"] = json!(65535);
         assert_eq!(parse(device.clone()).unwrap(), u16::MAX);
@@ -3975,6 +3977,7 @@ mod tests {
                                     let mut request = request;
                                     request["network_context"] = json!(hex::encode([1; 32]));
                                     request["device_epoch"] = json!(0);
+                                    request["device_id"] = json!(0);
                                     let req = serde_json::from_value(request).unwrap();
                                     let result = crate::sign_k256_payment(&req, &payment);
                                     if envelope != 0 {

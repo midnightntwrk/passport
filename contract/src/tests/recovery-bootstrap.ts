@@ -8,7 +8,7 @@ import { AccountSim } from './sim.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { deviceAtId,
   authArgs, JubjubDevice, K256Device, jubjubChallenges, k256Challenges,
-  type AnyDevice,
+  type AnyDevice, type EnrolledDevice,
 } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 
@@ -35,7 +35,7 @@ async function dormant(original: AnyDevice) {
   assert.equal(sim.ledger().booted, false);
   assert.deepEqual(sim.ledger().boot, original.bootCommitment(salt));
   assertDevices(sim, []);
-  return { sim, original, salt, recovery, nextRecovery, successor };
+  return { sim, original: deviceAtId(original, 0n), salt, recovery, nextRecovery, successor: deviceAtId(successor, 0n) };
 }
 
 async function activate(sim: AccountSim, device: AnyDevice, salt: Uint8Array) {
@@ -44,7 +44,7 @@ async function activate(sim: AccountSim, device: AnyDevice, salt: Uint8Array) {
   return sim.call(`activate_initial_device_with_${device.arm}`, device.pk, salt, ...extra);
 }
 
-async function rotate(sim: AccountSim, device: AnyDevice, counter: bigint, key = bytes()) {
+async function rotate(sim: AccountSim, device: EnrolledDevice, counter: bigint, key = bytes()) {
   const ctx = sim.callContext(device);
   const auth = device.arm === 'jubjub'
     ? device.sign(jubjubChallenges.rotateEncKey(ctx, device.pk, key), counter)
@@ -55,7 +55,7 @@ async function rotate(sim: AccountSim, device: AnyDevice, counter: bigint, key =
   assert.deepEqual(sim.ledger().enc_key, key);
 }
 
-async function cancel(sim: AccountSim, device: AnyDevice, counter: bigint) {
+async function cancel(sim: AccountSim, device: EnrolledDevice, counter: bigint) {
   const ctx = sim.callContext(device);
   const auth = device.arm === 'jubjub'
     ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
@@ -138,7 +138,7 @@ for (const profile of profiles) {
 
     // A second legitimate recovery must retain the consumed bootstrap and
     // retire every previously live entry, including a successor-enrolled key.
-    const laterSuccessor = JubjubDevice.generate();
+    const laterSuccessor = deviceAtId(JubjubDevice.generate(), 0n);
     const laterRecovery = JubjubDevice.generate();
     await sim.recoverSubmit(nextRecovery, laterSuccessor, laterRecovery.pk, BigInt(sim.now));
     const beforeFinalise = sim.ledger();

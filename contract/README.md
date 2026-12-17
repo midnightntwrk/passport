@@ -192,9 +192,10 @@ stops at 65,536. At that point additions fail and existing devices can still act
 rotate or be removed. Recovery clears all enrolments, advances the epoch and
 starts allocation again. Store the account and epoch with any saved ID.
 
-All high-level owner calls, including counter discovery, require an
-`EnrolledDevice`. Select ID 0 explicitly for a fixed initial credential or
-a recovery successor. Signed-passkey onboarding returns a bound device.
+Owner calls, counter discovery and the low-level device methods `sign`,
+`signedDigest` and `entryAt` require an `EnrolledDevice`. Select ID 0
+explicitly for a fixed initial credential or a recovery successor.
+Signed-passkey onboarding returns a bound device.
 Use the returned signer after each addition or rotation.
 
 ```ts
@@ -243,8 +244,9 @@ neither ordering nor priority on the network.
 
 For manual signing, use `await account.callContext(device)` to read the nonce
 and signing inputs together. Supply the selected ID as `device_id` for Rust
-`sign` requests and as `device.device_id` for `derive_grant` (default 0).
-Both take `network_context`, `device_epoch` and the selected ID's `auth_nonce`
+`sign` requests and as `device.device_id` when `derive_grant` includes a
+device. Specify 0 for the initial device. Both requests take
+`network_context`, `device_epoch` and the selected ID's `auth_nonce`
 at the same level as `device_id`. Grant management also takes
 `grant_generation`, `prior_issued_at` (zero when the ID has no issuance in
 that epoch and generation, retained on revocation), and `view_revision`.

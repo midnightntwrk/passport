@@ -98,8 +98,9 @@
 //!     "grind_nonce":"…","challenge":"…","attempts":n} per circuit,
 //!     because a JubJub challenge commits to its own nonce point and to
 //!     the grinding nonce and so cannot be published before it is signed.
-//!     The optional device_id defaults to 0. Lifecycle challenges already
-//!     bind the device ID. Apply the k256 envelope to the returned bytes.
+//!     Device signatures require an explicit device_id, including 0.
+//!     Lifecycle challenges already bind the device ID. Apply the k256
+//!     envelope to the returned bytes.
 //!
 //! The grant seam is the `grants` module: the identity, commitment, scope
 //! digest, and challenge recipes of the scoped-grants MIP, built from the
@@ -357,7 +358,6 @@ struct SignRequest {
     network_context: String,
     device_epoch: u32,
     /// Enrolment whose signing position is supplied in auth_nonce.
-    #[serde(default)]
     device_id: u16,
     /// k256 envelope id (see `envelope_digest`): 0 = no prefix (default),
     /// 1 = the dApp-connector `signData` envelope (the
@@ -623,6 +623,25 @@ fn sign_k256_payment(req: &SignRequest, p: &CallParams) -> Result<serde_json::Va
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn withdrawal_requires_an_explicit_device_id() {
+        let mut req = json!({
+            "arm": "jubjub", "circuit": "withdraw_unshielded", "sk": "0x05",
+            "contract_address": hex::encode([0x22; 32]), "color": hex::encode([0; 32]),
+            "amount": "500", "recipient": hex::encode([0x33; 32]), "auth_nonce": "3",
+            "network_context": hex::encode([1; 32]), "device_epoch": 0
+        });
+        let parse = |v| serde_json::from_value::<SignRequest>(v).map(|r| r.device_id);
+        let missing = parse(req.clone()).unwrap_err();
+        assert!(missing.to_string().contains("device_id"));
+        req["device_id"] = json!(0);
+        assert_eq!(parse(req.clone()).unwrap(), 0);
+        req["device_id"] = json!(65535);
+        assert_eq!(parse(req.clone()).unwrap(), u16::MAX);
+        req["device_id"] = json!(65536);
+        assert!(parse(req).is_err());
+    }
 
     #[test]
     fn jubjub_secret_import_rejects_empty_zero_and_malformed_inputs() {

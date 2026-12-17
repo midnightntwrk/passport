@@ -13,7 +13,7 @@ import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/acc
 import { TemporaryBootstrapKey, deserializeSignedBootstrapRecord, serializeSignedBootstrapRecord,
   signedBootstrapActivationArgs, type BootstrapNetworkConfig } from '../wallet/signed-bootstrap.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { JubjubDevice } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
@@ -177,7 +177,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     assert.equal(activated.round, pending.round + 1n); assert.deepEqual(activated.boot, new Uint8Array(32));
     assert.equal(activated.pending_not_before, pending.pending_not_before);
     assert.deepEqual(activated.pending_entry, pending.pending_entry);
-    assert.deepEqual([...activated.devices], [[0n, passkey.device.entryAt(account.addressBytes, 0n, 0n)]]);
+    assert.deepEqual([...activated.devices], [[0n, deviceAtId(passkey.device, 0n).entryAt(account.addressBytes, 0n, 0n)]]);
     assert.equal(saved.retired, true);
     assert.equal(await resumed.inspect(), true, 'ambiguous prior submission resolves from exact intended state');
     const proved = samples.length; await resumed.activate(); assert.equal(samples.length, proved, 'retry does not generate a second activation proof');

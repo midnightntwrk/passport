@@ -16,7 +16,7 @@ import {
 } from '../wallet/authentication-grant.js';
 import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR, spendScope } from '../wallet/signer.js';
+import { deviceAtId, bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR, spendScope } from '../wallet/signer.js';
 
 function vector(name: string) {
   return JSON.parse(readFileSync(new URL(`../../../docs/mps-mip/mips/${name}.json`, import.meta.url), 'utf8'));
@@ -99,7 +99,7 @@ test('account issuance matches the published policy, scope, three owner challeng
   const digest = pureCircuits.derive_auth_grant_scope_digest(a, network, policy, BigInt(bounds.expires_at));
   assert.equal(bytesToHex(digest), scope.scope_digest);
   const id = hexToBytes(issuance.grantee.grant_id);
-  const device = new K256Device(BigInt(owner.test_secret_scalar));
+  const device = deviceAtId(new K256Device(BigInt(owner.test_secret_scalar)), 0n);
   const U = BigInt(owner.auth_nonce);
   const challenge = pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, U);
   assert.equal(bytesToHex(challenge), issuance.issuance.challenge);

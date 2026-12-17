@@ -115,7 +115,7 @@ let grease = false;
 const provider = (fresh: Uint8Array) => software.assertion(fresh, { clientDataJSON: browserJSON(fresh, grease) });
 const device = new P256Device(software.pk, TEST_RP, TEST_ORIGIN, provider);
 const delegate = new P256Grantee(software.pk, TEST_RP, TEST_ORIGIN, provider);
-const deviceEntry = device.entryAt(sim.address, 0n, 0n);
+const deviceEntry = deviceAtId(device, 0n).entryAt(sim.address, 0n, 0n);
 await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, deviceEntry), [deviceEntry]);
 let deviceCounter = 0n;
 for (const shape of [false, true]) {

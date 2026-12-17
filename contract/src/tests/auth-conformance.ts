@@ -27,7 +27,7 @@ import { compiledAccountContract } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { k256Challenges, K256Device, type K256Authorisation } from '../wallet/signer.js';
+import { deviceAtId, k256Challenges, K256Device, type K256Authorisation } from '../wallet/signer.js';
 
 const NIGHT = new Uint8Array(32); // the all-zero color
 const FUND = 10_000n;
@@ -101,7 +101,7 @@ await runScenario('auth-conformance', async () => {
   // (c) unregistered pk
   {
     const ctx = await ctxNow();
-    const stranger = K256Device.generate();
+    const stranger = deviceAtId(K256Device.generate(), 0n);
     const auth = stranger.sign(k256Challenges.withdrawUnshielded(ctx, stranger.pk, NIGHT, SPEND, recipient), 0n);
     matrix.unregisteredPk = await expectAbort('unregistered device key', () =>
       s.account.withdrawUnshieldedWithAuth(NIGHT, SPEND, recipient, auth));
@@ -196,7 +196,7 @@ await runScenario('auth-conformance', async () => {
   bootstrap.secondActivation = await expectAbort('second activation on an active account', () =>
     s.account.activateInitialDevice(s.device, randomBytes(32)));
 
-  const device2 = K256Device.generate();
+  const device2 = deviceAtId(K256Device.generate(), 0n);
   const dormant = await CustodyAccount.deployDormant(
     s.ctx.providers, compiledAccountContract(), device2, generateEncKeyPair(),
   );

@@ -217,7 +217,7 @@ function simulationClient(sim: AccountSim): CustodyAccount {
 
 test('fresh discovery authorises real simulated calls and resynchronises after another client acts', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(19n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const raw = new JubjubDevice(20n), entry = raw.entryAt(sim.address, 0n, 8193n);
+  const raw = new JubjubDevice(20n), entry = deviceAtId(raw, 0n).entryAt(sim.address, 0n, 8193n);
   await sim.authorised('add_device', (ctx, owner) => jubjubChallenges.addDevice(ctx, owner.pk, entry), [entry]);
   const device = deviceAtId(raw, 1n);
   const account = simulationClient(sim);
@@ -343,10 +343,10 @@ test('removing a shared credential requires an explicit target ID, including zer
 
 test('lost-device removal works with independently restored high-counter owner and target', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(21n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const targetKey = new JubjubDevice(22n), entry = targetKey.entryAt(sim.address, 0n, 4096n);
+  const targetKey = new JubjubDevice(22n), entry = deviceAtId(targetKey, 0n).entryAt(sim.address, 0n, 4096n);
   await sim.authorised('add_device', (ctx, owner) => jubjubChallenges.addDevice(ctx, owner.pk, entry), [entry]);
   const target = deviceAtId(targetKey, 1n);
-  const ownerKey = new JubjubDevice(26n), ownerEntry = ownerKey.entryAt(sim.address, 0n, 8192n);
+  const ownerKey = new JubjubDevice(26n), ownerEntry = deviceAtId(ownerKey, 0n).entryAt(sim.address, 0n, 8192n);
   await sim.authorised('add_device', (ctx, initial) => jubjubChallenges.addDevice(ctx, initial.pk, ownerEntry), [ownerEntry]);
   const owner = deviceAtId(ownerKey, 2n);
   const account = simulationClient(sim);

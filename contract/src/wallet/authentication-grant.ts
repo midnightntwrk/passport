@@ -7,7 +7,7 @@ import { pureCircuits, type Ledger } from './contract.js';
 import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { equalBytes } from './webauthn.js';
-import { originHash, type AnyDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
+import { originHash, type EnrolledDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
 import { assertBootstrapNetwork, deriveBootstrapNetwork, type BootstrapNetworkConfig } from './signed-bootstrap.js';
 import { checkGrantExpiry, type GrantPreflightOptions } from './grant-preflight.js';
 import { approvalDomain, type CallContext } from './approval.js';
@@ -271,7 +271,7 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   return { permission: AUTHENTICATE, snapshot, network, chain: expected.caip2Id, issuers, profiles, granteeSchemes };
 }
 
-export function signAuthenticationIssue(device: AnyDevice, ctx: CallContext, id: Uint8Array, digest: Uint8Array, counter: bigint) {
+export function signAuthenticationIssue(device: EnrolledDevice, ctx: CallContext, id: Uint8Array, digest: Uint8Array, counter: bigint) {
   const a = approvalDomain(ctx, 'grant', id);
   const nonce = ctx.authNonce;
   switch (device.arm) {
