@@ -7,10 +7,16 @@
 //! for secp256k1 — and no TypeScript, WASM, npm, node, indexer, prover, or
 //! contract runtime.
 //!
+//! Schema 8 owner calls use the selected enrolment's signing position as
+//! auth_nonce. In the hashes below, domain commits to the network, account,
+//! epoch and operation-specific revisions. Bind the device ID to the inner
+//! hash before JubJub grinding or k256 envelope processing. See
+//! `device_approval_domain` and `bind_device_challenge`.
+//!
 //! Arm jubjub (MIP-0013 §5). Challenge preimage (§5.1), for a gated
 //! circuit:
 //!
-//!   persistentHash([DST_CIRCUIT, self, sig_r, pk, ...args, auth_nonce, grind_nonce])
+//!   persistentHash([DST_CIRCUIT, domain, sig_r, pk, ...args, auth_nonce, grind_nonce])
 //!
 //! with DST_CIRCUIT = persistentHash of the tag
 //! "midnight:account:auth:v1:<circuit>" zero-padded to 64 bytes (the hashed
@@ -20,7 +26,7 @@
 //!
 //! Arm k256. Challenge preimage, for a gated circuit:
 //!
-//!   persistentHash([DST_CIRCUIT, self, pk_x, pk_y, ...args, auth_nonce])
+//!   persistentHash([DST_CIRCUIT, domain, pk_x, pk_y, ...args, auth_nonce])
 //!
 //! with DST_CIRCUIT over the arm-marked tag
 //! "midnight:account:auth:k1:v1:<circuit>". There is no signature term (an
@@ -54,7 +60,8 @@
 //!     → {"sk":"0x…","pk":{"x":"0x…","y":"0x…"}}
 //!   {"cmd":"sign","arm":"jubjub","circuit":"withdraw_unshielded","sk":"0x…",
 //!    "contract_address":"…64 hex…","color":"…64 hex…","amount":"500",
-//!    "recipient":"…64 hex…","auth_nonce":"3"}
+//!    "recipient":"…64 hex…","auth_nonce":"3","device_id":1,
+//!    "network_context":"…64 hex…","device_epoch":0}
 //!     → {"pk":{…},"sig_r":{…},"sig_s":"0x…","grind_nonce":"17",
 //!        "challenge":"…64 hex…","attempts":18}
 //!   {"cmd":"sign","arm":"k256",…same fields…}
@@ -78,7 +85,9 @@
 //!   {"cmd":"derive_grant","arm":"k256"|"jubjub","sk":"0x…","envelope":0,
 //!    "contract_address":"…","client_id":"…","slot":0,"scope_salt":"…",
 //!    "scope":{…the plaintext scope…},"spent":"200",
-//!    "device":{"sk":"0x…","auth_nonce":"7","device_id":1}}
+//!    "device":{"sk":"0x…","auth_nonce":"7","device_id":1,
+//!              "network_context":"…64 hex…","device_epoch":0,
+//!              "grant_generation":0,"prior_issued_at":"0","view_revision":"0"}}
 //!     → {"pk":{…},"origin_hash":"…","grant_id":"…","object_commit":"…",
 //!        "spent_commit_at_issue":"…","spent_commit":"…","rp_commit":"…",
 //!        "scope_digest":"…","grant_dsts":{…},"device_pk":{…},
@@ -345,7 +354,9 @@ struct SignRequest {
     amount: String,
     recipient: String,
     auth_nonce: String,
-    /// Schema 7 enrolment. ID zero retains the initial device's digest.
+    network_context: String,
+    device_epoch: u32,
+    /// Enrolment whose signing position is supplied in auth_nonce.
     #[serde(default)]
     device_id: u16,
     /// k256 envelope id (see `envelope_digest`): 0 = no prefix (default),
@@ -407,7 +418,7 @@ fn main() -> Result<()> {
 }
 
 struct CallParams {
-    contract_address: [u8; 32],
+    approval_domain: [u8; 32],
     color: [u8; 32],
     recipient: [u8; 32],
     amount: u128,
@@ -425,7 +436,14 @@ fn call_params(req: &SignRequest) -> Result<CallParams> {
         bail!("this reference signer implements unshielded withdrawals only");
     }
     Ok(CallParams {
-        contract_address: bytes32_from_hex(&req.contract_address)?,
+        approval_domain: device_approval_domain(
+            &bytes32_from_hex(&req.network_context)?,
+            &bytes32_from_hex(&req.contract_address)?,
+            req.device_epoch,
+            0,
+            0,
+            0,
+        )?,
         color: bytes32_from_hex(&req.color)?,
         recipient: bytes32_from_hex(&req.recipient)?,
         amount: req.amount.parse().context("bad amount")?,
@@ -442,7 +460,7 @@ fn jubjub_payment_challenge(
 ) -> Result<[u8; 32]> {
     persistent_hash(&[
         el_bytes(32, dst),
-        el_bytes(32, &p.contract_address),
+        el_bytes(32, &p.approval_domain),
         el_point(sig_r)?,
         el_point(pk)?,
         el_bytes(32, &p.color),
@@ -450,6 +468,30 @@ fn jubjub_payment_challenge(
         el_bytes(32, &p.recipient),
         el_uint(8, u128::from(p.auth_nonce)),
         el_uint(8, u128::from(grind_nonce)),
+    ])
+}
+
+// Compact device_approval_domain. This replaces the account address in the
+// owner challenge only. Grant IDs and grantee signatures keep the raw address.
+fn device_approval_domain(
+    network: &[u8; 32],
+    account: &[u8; 32],
+    epoch: u32,
+    generation: u32,
+    revision: u64,
+    viewing: u64,
+) -> Result<[u8; 32]> {
+    let mut domain = [0u8; 32];
+    let tag = b"passport:device:domain:v8";
+    domain[..tag.len()].copy_from_slice(tag);
+    persistent_hash(&[
+        el_bytes(32, &domain),
+        el_bytes(32, network),
+        el_bytes(32, account),
+        el_uint(4, u128::from(epoch)),
+        el_uint(4, u128::from(generation)),
+        el_uint(8, u128::from(revision)),
+        el_uint(8, u128::from(viewing)),
     ])
 }
 
@@ -509,10 +551,13 @@ fn sign_jubjub(req: &SignRequest) -> Result<serde_json::Value> {
 }
 
 fn sign_k256(req: &SignRequest) -> Result<serde_json::Value> {
+    sign_k256_payment(req, &call_params(req)?)
+}
+
+fn sign_k256_payment(req: &SignRequest, p: &CallParams) -> Result<serde_json::Value> {
     if req.circuit == CONTRACT_PAYMENT && req.envelope != 0 {
         bail!("K256 contract payment requires envelope 0");
     }
-    let p = call_params(req)?;
     let sk = k256_signing_key_from_hex(&req.sk)?;
     let vk = sk.verifying_key();
     let (pk_x, pk_y) = pk_coords_le(vk)?;
@@ -523,7 +568,7 @@ fn sign_k256(req: &SignRequest) -> Result<serde_json::Value> {
     // auth_nonce comes last.
     let challenge = persistent_hash(&[
         el_bytes(32, &dst),
-        el_bytes(32, &p.contract_address),
+        el_bytes(32, &p.approval_domain),
         el_bytes(32, &pk_x),
         el_bytes(32, &pk_y),
         el_bytes(32, &p.color),
@@ -880,6 +925,8 @@ mod tests {
             amount: "500".into(),
             recipient: hex::encode([0x33u8; 32]),
             auth_nonce: "3".into(),
+            network_context: hex::encode([1; 32]),
+            device_epoch: 0,
             device_id: 0,
             envelope: 0,
         };

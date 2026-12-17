@@ -90,7 +90,7 @@ assert.throws(() => probe.webauthn_verify(fresh, f.policy, wrongRP, parseES256Si
 // Independent challenge recipe: endian conversion, domain, account and nonce.
 const pad = (s: string, n: number) => { const b = Buffer.alloc(n); b.write(s); return b; };
 const le = (n: bigint, bytes: number) => Uint8Array.from({ length: bytes }, (_, i) => Number((n >> BigInt(8 * i)) & 255n));
-const ctx = { contractAddress: rnd(), authNonce: 19n }, entry = rnd();
+const ctx = { snapshot: null, contractAddress: rnd(), authNonce: 19n }, entry = rnd();
 const bootSalt = rnd();
 assert.deepEqual(f.device.bootCommitment(bootSalt), sha256(Buffer.concat([
   pad('midnight:account:boot:r1:v2', 32), bootSalt, le(f.pk.x, 32), le(f.pk.y, 32),
@@ -118,7 +118,7 @@ const call = async (name: string, challenge: Uint8Array, args: unknown[] = []) =
   counter++; return result;
 };
 const added = K256Device.generate().entryAt(sim.address, 0n, 0n);
-const addChallenge = p256Challenges.addDevice(sim.callContext(), f.pk, added);
+const addChallenge = p256Challenges.addDevice(sim.callContext(enrolled), f.pk, added);
 const addAuth = await sign(addChallenge);
 for (const bad of [
   { ...addAuth, use_counter: 10n },
@@ -127,23 +127,23 @@ for (const bad of [
   { ...addAuth, sig: { ...addAuth.sig, s: 1n } },
 ]) {
   await assert.rejects(() => sim.call('add_device_with_p256', added, ...authArgs(bad)));
-  assert.equal(sim.ledger().auth_nonce, 1n);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
 }
 await assert.rejects(() => sim.call('add_device_with_p256', rnd(), ...authArgs(addAuth)), /signature/);
 await assert.rejects(() => sim.call('remove_device_with_p256', 2n, ...authArgs(addAuth)), /signature/);
-const wrongAccount = await sign(p256Challenges.addDevice({ ...sim.callContext(), contractAddress: rnd() }, f.pk, added));
+const wrongAccount = await sign(p256Challenges.addDevice({ ...sim.callContext(enrolled), contractAddress: rnd() }, f.pk, added));
 await assert.rejects(() => sim.call('add_device_with_p256', added, ...authArgs(wrongAccount)), /signature/);
 await sim.call('add_device_with_p256', added, ...authArgs(addAuth)); counter++;
 await assert.rejects(() => sim.call('add_device_with_p256', added, ...authArgs(addAuth)), /unknown device/);
 assert.deepEqual(sim.ledger().devices.lookup(1n), enrolled.entryAt(sim.address, 0n, counter));
-await call('remove_device', p256Challenges.removeDevice(sim.callContext(), f.pk, c.device_removal_intent(2n)), [2n]);
+await call('remove_device', p256Challenges.removeDevice(sim.callContext(enrolled), f.pk, c.device_removal_intent(2n)), [2n]);
 const newKey = rnd();
-await call('rotate_enc_key', p256Challenges.rotateEncKey(sim.callContext(), f.pk, newKey), [newKey]);
+await call('rotate_enc_key', p256Challenges.rotateEncKey(sim.callContext(enrolled), f.pk, newKey), [newKey]);
 assert.deepEqual(sim.ledger().enc_key, newKey);
 const inbox = rnd(192);
-await call('append_inbox', p256Challenges.appendInbox(sim.callContext(), f.pk, inbox), [inbox]);
+await call('append_inbox', p256Challenges.appendInbox(sim.callContext(enrolled), f.pk, inbox), [inbox]);
 const ownId = 1n;
-const selfRemoval = await sign(p256Challenges.removeDevice(sim.callContext(), f.pk, c.device_removal_intent(ownId)));
+const selfRemoval = await sign(p256Challenges.removeDevice(sim.callContext(enrolled), f.pk, c.device_removal_intent(ownId)));
 await assert.rejects(() => sim.call('remove_device_with_p256', ownId, ...authArgs(selfRemoval)), /authorising device/);
 
 // P-256 owner issues to a separate P-256 grantee. RP commitment and signed
@@ -151,7 +151,7 @@ await assert.rejects(() => sim.call('remove_device_with_p256', ownId, ...authArg
 const delegate = softwarePasskey();
 const origin = originHash(TEST_ORIGIN), salt = rnd(), color = rnd(), recipient = rnd();
 await sim.call('deposit_unshielded', color, 100n);
-await call('withdraw_unshielded', p256Challenges.withdrawUnshielded(sim.callContext(), f.pk, color, 3n, recipient),
+await call('withdraw_unshielded', p256Challenges.withdrawUnshielded(sim.callContext(enrolled), f.pk, color, 3n, recipient),
   [color, 3n, { bytes: recipient }]);
 
 // Both shielded wrappers must authenticate the *actual* witness coin before
@@ -162,7 +162,7 @@ for (const [base, build] of [
   ['withdraw_shielded', p256Challenges.withdrawShielded],
   ['withdraw_shielded_to_contract', p256Challenges.withdrawShieldedToContract],
 ] as const) {
-  const a = await sign(build(sim.callContext(), f.pk, recipient, coin.color, 5n, coin));
+  const a = await sign(build(sim.callContext(enrolled), f.pk, recipient, coin.color, 5n, coin));
   const wrongCoin = { ...coin, nonce: rnd() };
   sim.privateState = withSelectedCoin(withCoin(sim.privateState, { ...wrongCoin, mtIndex: coin.mt_index }), wrongCoin);
   await assert.rejects(() => sim.call(`${base}_with_p256`, { bytes: recipient }, coin.color, 5n, ...authArgs(a)), /signature/);
@@ -171,7 +171,7 @@ for (const [base, build] of [
 }
 const id = delegate.grantee.grantId(sim.address, origin, 0n);
 const scope = spendScope({ expiresAt: 0n, withdrawUnshielded: true, color, cap: 20n, perCallCap: 10n, rpIdHash: delegate.policy.rp_id_hash });
-await call('issue_grant', p256Challenges.issueGrant(sim.callContext(), f.pk, id, scopeDigest(salt, scope)), [id, ...scopeArgs(scope), salt]);
+await call('issue_grant', p256Challenges.issueGrant(sim.callContext(enrolled), f.pk, id, scopeDigest(salt, scope), scope.read), [id, ...scopeArgs(scope), salt]);
 const opening = openingOf(scope, salt, origin, 0n);
 const record = sim.ledger().grants.lookup(id);
 const grantCtx = { contractAddress: sim.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
@@ -185,16 +185,16 @@ await assert.rejects(() => spend(opening, grantAuth, 6n), /signature/);
 await spend();
 assert.equal(sim.ledger().grants.lookup(id).nonce, 1n);
 await assert.rejects(() => spend({ ...opening, spentPrev: 5n }), /signature/);
-await call('revoke_grant', p256Challenges.revokeGrant(sim.callContext(), f.pk, id), [id]);
+await call('revoke_grant', p256Challenges.revokeGrant(sim.callContext(enrolled), f.pk, id), [id]);
 await assert.rejects(() => spend(), /revoked/);
-await call('revoke_all_grants', p256Challenges.revokeAllGrants(sim.callContext(), f.pk));
+await call('revoke_all_grants', p256Challenges.revokeAllGrants(sim.callContext(enrolled), f.pk));
 
 const recovery = JubjubDevice.generate(), session = rnd(), phi = [1n, 0n, 0n, 0n] as const, wrap = rnd(64);
-await call('publish_recovery_session', p256Challenges.publishRecoverySession(sim.callContext(), f.pk, recovery.pk, session, phi, 1n, wrap),
+await call('publish_recovery_session', p256Challenges.publishRecoverySession(sim.callContext(enrolled), f.pk, recovery.pk, session, phi, 1n, wrap),
   [recovery.pk, session, ...phi, 1n, wrap]);
 const successor = JubjubDevice.generate();
 await sim.recoverSubmit(recovery, successor, birth.pk, BigInt(sim.now + 1));
 assert.equal(sim.ledger().pending_recovery, true);
-await call('recover_cancel', p256Challenges.recoverCancel(sim.callContext(), f.pk));
+await call('recover_cancel', p256Challenges.recoverCancel(sim.callContext(enrolled), f.pk));
 assert.equal(sim.ledger().pending_recovery, false);
 console.log('PASS P-256/WebAuthn: real high-S assertion, OpenSSL cross-implementation, binding negatives, device/grant/recovery simulation');

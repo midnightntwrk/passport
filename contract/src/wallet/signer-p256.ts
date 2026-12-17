@@ -1,3 +1,4 @@
+import { approvalDomain } from './approval.js';
 import { pureCircuits } from './contract.js';
 import {
   assertionMaterial, webauthnPolicy, validateP256Key,
@@ -55,36 +56,36 @@ export class P256Device {
 const addr = (c: CallContext | GrantContext) => ({ bytes: c.contractAddress });
 export const p256Challenges = {
   withdrawUnshielded: (c: CallContext, pk: P256PublicKey, color: Uint8Array, amount: bigint, recipient: Uint8Array) =>
-    pureCircuits.challenge_withdraw_unshielded_with_p256(addr(c), pk, color, amount, { bytes: recipient }, c.authNonce),
+    pureCircuits.challenge_withdraw_unshielded_with_p256(approvalDomain(c), pk, color, amount, { bytes: recipient }, c.authNonce),
   withdrawUnshieldedToContract: (c: CallContext, pk: P256PublicKey, color: Uint8Array, amount: bigint, recipient: Uint8Array) =>
-    pureCircuits.challenge_withdraw_unshielded_to_contract_with_p256(addr(c), pk, color, amount, { bytes: recipient }, c.authNonce),
+    pureCircuits.challenge_withdraw_unshielded_to_contract_with_p256(approvalDomain(c), pk, color, amount, { bytes: recipient }, c.authNonce),
   withdrawShielded: (c: CallContext, pk: P256PublicKey, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin) =>
-    pureCircuits.challenge_withdraw_shielded_with_p256(addr(c), pk, { bytes: recipient }, color, amount, coin, c.authNonce),
+    pureCircuits.challenge_withdraw_shielded_with_p256(approvalDomain(c), pk, { bytes: recipient }, color, amount, coin, c.authNonce),
   withdrawShieldedToContract: (c: CallContext, pk: P256PublicKey, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin) =>
-    pureCircuits.challenge_withdraw_shielded_to_contract_with_p256(addr(c), pk, { bytes: recipient }, color, amount, coin, c.authNonce),
+    pureCircuits.challenge_withdraw_shielded_to_contract_with_p256(approvalDomain(c), pk, { bytes: recipient }, color, amount, coin, c.authNonce),
   appendInbox: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
-    pureCircuits.challenge_append_inbox_with_p256(addr(c), pk, entry, c.authNonce),
+    pureCircuits.challenge_append_inbox_with_p256(approvalDomain(c), pk, entry, c.authNonce),
   rotateEncKey: (c: CallContext, pk: P256PublicKey, key: Uint8Array) =>
-    pureCircuits.challenge_rotate_enc_key_with_p256(addr(c), pk, key, c.authNonce),
+    pureCircuits.challenge_rotate_enc_key_with_p256(approvalDomain(c, 'view'), pk, key, c.authNonce),
   addDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
-    pureCircuits.challenge_add_device_with_p256(addr(c), pk, entry, c.authNonce),
+    pureCircuits.challenge_add_device_with_p256(approvalDomain(c, 'add'), pk, entry, c.authNonce),
   rotateDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
-    pureCircuits.challenge_rotate_device_with_p256(addr(c), pk, entry, c.authNonce),
+    pureCircuits.challenge_rotate_device_with_p256(approvalDomain(c), pk, entry, c.authNonce),
   removeDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
-    pureCircuits.challenge_remove_device_with_p256(addr(c), pk, entry, c.authNonce),
-  issueGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>
-    pureCircuits.challenge_issue_grant_with_p256(addr(c), pk, id, digest, c.authNonce),
-  issueGrantV3: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array) =>
-    pureCircuits.challenge_issue_grant_v3_with_p256(addr(c), pk, id, digest, c.authNonce),
+    pureCircuits.challenge_remove_device_with_p256(approvalDomain(c), pk, entry, c.authNonce),
+  issueGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array, read: boolean) =>
+    pureCircuits.challenge_issue_grant_with_p256(approvalDomain(c, 'grant', id, read), pk, id, digest, c.authNonce),
+  issueGrantV3: (c: CallContext, pk: P256PublicKey, id: Uint8Array, digest: Uint8Array, read: boolean) =>
+    pureCircuits.challenge_issue_grant_v3_with_p256(approvalDomain(c, 'grant', id, read), pk, id, digest, c.authNonce),
   revokeGrant: (c: CallContext, pk: P256PublicKey, id: Uint8Array) =>
-    pureCircuits.challenge_revoke_grant_with_p256(addr(c), pk, id, c.authNonce),
+    pureCircuits.challenge_revoke_grant_with_p256(approvalDomain(c, 'grant', id), pk, id, c.authNonce),
   revokeAllGrants: (c: CallContext, pk: P256PublicKey) =>
-    pureCircuits.challenge_revoke_all_grants_with_p256(addr(c), pk, c.authNonce),
+    pureCircuits.challenge_revoke_all_grants_with_p256(approvalDomain(c, 'all'), pk, c.authNonce),
   publishRecoverySession: (c: CallContext, pk: P256PublicKey, recoveryPk: JubjubPoint, session: Uint8Array,
     phi: readonly [bigint, bigint, bigint, bigint], phiLen: bigint, wrap: Uint8Array) =>
-    pureCircuits.challenge_publish_recovery_session_with_p256(addr(c), pk, recoveryPk, session, ...phi, phiLen, wrap, c.authNonce),
+    pureCircuits.challenge_publish_recovery_session_with_p256(approvalDomain(c, 'publish'), pk, recoveryPk, session, ...phi, phiLen, wrap, c.authNonce),
   recoverCancel: (c: CallContext, pk: P256PublicKey) =>
-    pureCircuits.challenge_recover_cancel_with_p256(addr(c), pk, c.authNonce),
+    pureCircuits.challenge_recover_cancel_with_p256(approvalDomain(c, 'cancel'), pk, c.authNonce),
 };
 
 export const p256GrantChallenges = {

@@ -131,7 +131,7 @@ test('SDK refuses a flat schema-1 account before exposing a recovery snapshot', 
   // Compact 0.33.0-rc.2, Passport 0b8a228: activate, deposit unshielded, then deposit shielded.
   const historical = readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url));
   f.replies.contractState = historical.toString('hex');
-  await assert.rejects(f.adapter().openSnapshot({ address: hex(7) }), /schema 7 account layout/);
+  await assert.rejects(f.adapter().openSnapshot({ address: hex(7) }), /schema 8 account layout/);
 });
 
 test('SDK uses an indexed finalised snapshot, real inbox bytes, checked membership, and completed nullifier absence', async t => {

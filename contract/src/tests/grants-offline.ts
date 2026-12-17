@@ -1,4 +1,4 @@
-// Off-node execution of the scoped-grants seam (`spec_version = 7`) through
+// Off-node execution of the scoped-grants seam (`spec_version = 8`) through
 // the compact-runtime local simulator: no node, no docker, no proof, no
 // zswap. Block time is the simulator's `time` parameter, which is what
 // makes the `expires_at` items expressible here at all.
@@ -208,7 +208,7 @@ interface Account {
   L(): Ledger;
   /** Invoke an impure circuit at the current simulated block time. */
   call(name: string, ...args: unknown[]): Promise<any>;
-  /** Device-signed `issue_grant_with_<arm>` over the current auth_nonce. */
+  /** Device-signed `issue_grant_with_<arm>` over the current device nonce. */
   issue(scope: PlainScope, grantId: Uint8Array, scopeSalt: Uint8Array): Promise<void>;
   revoke(grantId: Uint8Array): Promise<void>;
   revokeAll(): Promise<void>;
@@ -261,7 +261,7 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
     return res.result;
   }
 
-  const callContext = (): CallContext => ({ contractAddress: address, authNonce: L().auth_nonce });
+  const callContext = (): CallContext => ({ contractAddress: address, authNonce: L().device_nonces.lookup(0n), snapshot: L() });
 
   // The owner's arm decides which challenge is built; both are thunks so
   // the wrong arm's builder is never evaluated with the wrong key type.
@@ -281,8 +281,8 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
     const digest = scopeDigest(scopeSalt, scope);
     const ctx = callContext();
     const a = deviceAuth(
-      () => jubjubChallenges.issueGrant(ctx, owner.pk as JubjubPoint, grantId, digest),
-      () => k256Challenges.issueGrant(ctx, owner.pk as Secp256k1Point, grantId, digest),
+      () => jubjubChallenges.issueGrant(ctx, owner.pk as JubjubPoint, grantId, digest, scope.read),
+      () => k256Challenges.issueGrant(ctx, owner.pk as Secp256k1Point, grantId, digest, scope.read),
     );
     await call(`issue_grant_with_${owner.arm}`, grantId, ...scopeArgs(scope), scopeSalt, ...authArgs(a));
     useCounter += 1n;
@@ -399,7 +399,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 7n, `${tag} spec_version is 7`);
+  ok(L().spec_version === 8n, `${tag} spec_version is 8`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();
@@ -433,8 +433,8 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   acc.restore(beforeCaller);
   const issueContext = acc.callContext();
   const unsignedPin = acc.deviceAuth(
-    () => jubjubChallenges.issueGrant(issueContext, acc.owner.pk as JubjubPoint, gid, scopeDigest(scopeSalt, scope)),
-    () => k256Challenges.issueGrant(issueContext, acc.owner.pk as Secp256k1Point, gid, scopeDigest(scopeSalt, scope)));
+    () => jubjubChallenges.issueGrant(issueContext, acc.owner.pk as JubjubPoint, gid, scopeDigest(scopeSalt, scope), scope.read),
+    () => k256Challenges.issueGrant(issueContext, acc.owner.pk as Secp256k1Point, gid, scopeDigest(scopeSalt, scope), scope.read));
   await expectAbort(`${tag} caller pin cannot be added to signed unrestricted scope`,
     () => acc.call(`issue_grant_with_${acc.owner.arm}`, gid, ...scopeArgs({ ...scope, caller }), scopeSalt, ...authArgs(unsignedPin)),
     ['invalid signature', 'range error']);
@@ -493,7 +493,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
     'read-only grant carries object fields',
   );
   ok(
-    L().grants.isEmpty() && L().auth_nonce === 0n,
+    L().grants.isEmpty() && L().device_nonces.lookup(0n) === 0n,
     `${tag} no record written by a refused issue (local abort leaves state untouched)`,
   );
 
@@ -506,8 +506,8 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
     `${tag} record epoch/gen/active/nonce as specified`,
   );
   ok(
-    g0.issued_at === L().auth_nonce && g0.issued_at === 1n,
-    `${tag} issued_at is auth_nonce as advanced by the device seam`,
+    g0.issued_at === L().round,
+    `${tag} issued_at is the issuance round`,
   );
   ok(eq(g0.spent_commit, pureCircuits.derive_grant_spent_commit(scopeSalt, 0n)), `${tag} spent_commit commits to 0`);
   ok(
@@ -551,7 +551,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
       ...extra,
     });
 
-  const authBefore = L().auth_nonce;
+  const authBefore = L().device_nonces.lookup(0n);
   const roundBefore = L().round;
   const devicesBefore = L().device_count;
 
@@ -563,7 +563,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
     eq(g1.spent_commit, pureCircuits.derive_grant_spent_commit(scopeSalt, 200n)),
     `${tag} spent_commit re-commits to the cumulative spend`,
   );
-  ok(L().auth_nonce === authBefore, `${tag} auth_nonce unchanged by a grant call (GR-5)`);
+  ok(L().device_nonces.lookup(0n) === authBefore, `${tag} device nonce unchanged by a grant call (GR-5)`);
   ok(L().round === roundBefore + 1n, `${tag} round advanced exactly once (GR-13)`);
   ok(L().device_count === devicesBefore, `${tag} device_count untouched (GR-12)`);
   ok(L().unshielded_balances.lookup(color) === 800n, `${tag} mirror debited by the custody chip`);

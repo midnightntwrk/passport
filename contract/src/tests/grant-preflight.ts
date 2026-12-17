@@ -51,7 +51,8 @@ function fixture(arm: typeof arms[number] = 'jubjub') {
   account.ledgerState = async () => {
     state.ledgerReads++;
     const record = { ...state.record, scope: { ...state.record.scope } };
-    return { spec_version: 7n, auth_nonce: 0n, device_epoch: state.epoch,
+    return { spec_version: 8n, network_context: b(8), view_revision: 0n, device_nonces: { member: () => true, lookup: () => 0n },
+      auth_grants: { member: () => false }, device_epoch: state.epoch,
       grant_generation: state.generation, enc_key: new Uint8Array(state.encKey),
       grant_issuers: { member: () => true, lookup: () => 0n }, devices: { member: () => true },
       grants: { member: () => state.present, lookup: () => record } } as any;
@@ -239,7 +240,7 @@ test('a definite node refusal of a supplied grant authorisation is dispatched on
   const f = fixture(), device = new JubjubDevice(32n);
   const scope = readOnlyScope({ readPkHash: b(1), expiresAt: 0n });
   const id = b(2), salt = b(3);
-  const auth = device.sign(jubjubChallenges.issueGrant(await f.account.callContext(), device.pk, id, scopeDigest(salt, scope)), 0n);
+  const auth = device.sign(jubjubChallenges.issueGrant(await f.account.callContext(), device.pk, id, scopeDigest(salt, scope), scope.read), 0n);
   f.state.failSubmission = true;
   await assert.rejects(() => f.account.issueGrantWithAuth(id, scope, salt, auth), /1010: Invalid Transaction: grant already active/);
   assert.equal(f.state.submissions, 1);
@@ -348,21 +349,21 @@ test('connect checks the live account before touching private state, even withou
   }, bundle, sim.addressHex);
   for (const name of ['account-schema1.bin', 'account-schema5.bin']) {
     const { data } = ContractState.deserialize(readFileSync(new URL(`./vectors/${name}`, import.meta.url)));
-    await assert.rejects(connect(data), /schema 7 account layout/);
+    await assert.rejects(connect(data), /schema 8 account layout/);
   }
-  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 8n]) {
+  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n, 9n]) {
     // Even a matching layout must declare the supported version.
     sim.setCounter('spec_version', version);
-    await assert.rejects(connect(sim.state), new RegExp(`schema 7 required, found ${version}`));
+    await assert.rejects(connect(sim.state), new RegExp(`schema 8 required, found ${version}`));
   }
-  sim.setCounter('spec_version', 7n);
-  assert.equal(readAccountLedger(sim.state).spec_version, 7n);
+  sim.setCounter('spec_version', 8n);
+  assert.equal(readAccountLedger(sim.state).spec_version, 8n);
   class IncompleteBundle<PS, W extends Witnesses<PS>> extends Contract<PS, W> {
     constructor(witnesses: W) {
       super(witnesses);
       Reflect.deleteProperty(this.provableCircuits, 'rotate_device_with_p256');
     }
   }
-  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 7 account bundle required/);
+  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 8 account bundle required/);
   await assert.rejects(connect(sim.state), /reached private state/);
 });

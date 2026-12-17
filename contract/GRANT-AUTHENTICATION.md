@@ -1,12 +1,12 @@
 # Authenticate an application action with a Passport grant
 
-A schema-7 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
+A schema-8 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
 
 ## Store ownership across key rotation
 
 Store **the network and owner ACC address** when the application verifies ownership of a resource. For each later action, read that owner from the resource and accept the grant ID and supported signing arm from the submitter. The account derives the ID from the proof's grantee key, origin, and slot, and checks its authority for this caller and operation.
 
-- **Owner replaces a device.** Keep the resource registered to the same ACC. Schema 7 preserves grants across rotation and disables grants issued by an ID on removal. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise.
+- **Owner replaces a device.** Keep the resource registered to the same ACC. Schema 8 preserves grants across rotation and disables grants issued by an ID on removal. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise.
 - **Grantee rotates its key.** The owner approves a new grant for the replacement key and retires the old grant. The next request presents the replacement ID. The name record keeps its owner address.
 - **Recovery finalises.** The ACC advances its device epoch, invalidating earlier grants. The owner issues a fresh grant and the grantee signs against the new issuance. An ID derived from the same inputs can recur. The account binds every use to the new `issued_at`.
 
@@ -14,7 +14,7 @@ An application that intentionally pins one individual delegate also needs an own
 
 ### Removing a device
 
-In schema 7, `removeDeviceById(owner, id)` immediately invalidates ordinary
+In schema 8, `removeDeviceById(owner, id)` immediately invalidates ordinary
 and authentication grants issued by that enrolment. The owner can rotate
 its own credential in place without changing the ID or its grants. A grant
 issued by a different ID survives, even when the removed key holds it.
@@ -25,6 +25,11 @@ liveness checks. The raw active flag alone cannot represent issuer removal.
 Existing sign-in sessions remain subject to relying-party policy. Removing an
 ID does not rotate viewing material. For suspected compromise, follow the
 account-wide revocation guidance below.
+
+A removal signed by another device still applies if the target rotates
+before execution. A signed grant revocation binds its issuance round and
+generation. It survives use and issuer rotation, and cannot affect a
+replacement under the same grant ID.
 
 An owner can revoke an individual ordinary or authentication grant with
 `revoke_grant_with_<device_arm>`. To invalidate every issuer's grants, including
@@ -47,7 +52,7 @@ Discovery verifies the wallet's configured checkpoint. If the deployment used a 
 
 The eighth constructor parameter is `initial_network_context: Bytes<32>`. Mode 0 retains a zero seventh parameter (`initial_bootstrap_network`). Mode 1 supplies the same nonzero context for both parameters. The new ledger contains sealed `network_context` and `auth_grants: Map<Bytes<32>, AuthGrant>`. A grant record publishes epoch, generation, issuance counter, nonce, active status, expiry, and a policy commitment. Each of the six ordinary issuers and three authentication issuers checks both maps before occupying an ID. [Account ledger and lifecycle](contracts/account.compact) · [Issuer circuits](contracts/account-auth-grants.compact)
 
-Use a fresh schema-7 deployment with this source tree. The recorded schema-6 measurements below apply to the earlier roster. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Discovery also requires a retired maintenance authority (empty committee, threshold one). With `retireAuthority: false`, the committee can replace those verifiers or install another grant writer, so the wallet refuses authentication until retirement. Check the returned `issuers` and `profiles` for the selected arms. Use `granteeSchemes` to advertise the installed wire schemes. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
+Use a fresh schema-8 deployment with this source tree. The recorded schema-6 measurements below apply to the earlier roster. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Discovery also requires a retired maintenance authority (empty committee, threshold one). With `retireAuthority: false`, the committee can replace those verifiers or install another grant writer, so the wallet refuses authentication until retirement. Check the returned `issuers` and `profiles` for the selected arms. Use `granteeSchemes` to advertise the installed wire schemes. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
 
 | Operation | Supported signing keys | Effect |
 | --- | --- | --- |

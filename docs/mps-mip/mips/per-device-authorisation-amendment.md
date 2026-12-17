@@ -23,12 +23,60 @@ spend before execution. A's approval still revokes issuance 75. If another
 owner has already revoked it and issued a replacement at round 81, A's
 approval cannot revoke issuance 81.
 
-[Passport #300](https://github.com/midnightntwrk/passport/pull/300) at
-[`661fb9f`](https://github.com/midnightntwrk/passport/blob/661fb9f6c9b1cf74b70b70f8c37a584027c91fe4/contract/src/tests/device-ids.ts#L173-L230) supplies the
-enrolment and issuer model. Its schema 7 still rejects the pending approval
-in this example. [Passport main at `606d51c`](https://github.com/midnightntwrk/passport/tree/606d51c78ccfa41e46580da9b6b27255cb66d588)
-predates that change. This draft proposes a new profile for fresh deployments.
-No existing account acquires these rules by updating a wallet.
+## Schema 8 implementation in Passport #300
+
+[Passport #300](https://github.com/midnightntwrk/passport/pull/300) implements
+the examples above for fresh schema 8 accounts. The earlier
+[schema 7 revision](https://github.com/midnightntwrk/passport/blob/661fb9f6c9b1cf74b70b70f8c37a584027c91fe4/contract/src/tests/device-ids.ts#L173-L230)
+still required a new signature after rotation. No existing account acquires
+these rules through a wallet update.
+
+The [contract](../../../contract/contracts/account.compact) stores
+`device_nonces[id]` alongside each rolling device commitment. Activation,
+enrolment and recovery start each new ID at zero. A successful owner call
+increments only that enrolment's signing nonce. Removal deletes its nonce.
+The opaque entry retains its separate private `use_counter`, so rotation
+can install the new credential at use counter zero without reusing an
+approval nonce. Recovery changes the epoch even when it restores the same key.
+
+The [wallet](../../../contract/src/wallet/approval.ts) and contract put
+`device_approval_domain(network_context, account, device_epoch, cursor, revision, view)`
+in the existing owner challenge's address slot. The domain is the Compact
+persistent hash of the 32-byte padded tag `passport:device:domain:v8`,
+the 32-byte network context, the account address, two unsigned 32-bit
+integers (epoch and cursor), then two unsigned 64-bit integers (revision and
+view). The operation hash includes the caller's signing nonce. The existing
+`bind_device_challenge` wraps the result for nonzero IDs before Jubjub
+grinding, k1 envelope hashing or WebAuthn. ID 0 uses the operation hash
+directly and includes the same schema 8 domain.
+
+| Operation | Cursor | Revision | View |
+|---|---|---|---|
+| Remove by ID, replace own key, withdraw, append inbox | 0 | 0 | 0 |
+| Add device | Next device ID | 0 | 0 |
+| Issue ordinary grant, including caller-bound | Grant generation | Prior issuance round | Viewing revision for read access, otherwise 0 |
+| Issue authentication grant or revoke either kind | Grant generation | Prior issuance round | 0 |
+| Revoke all | Grant generation | 0 | 0 |
+| Rotate encryption key | 0 | 0 | Viewing revision |
+| Publish recovery session | 0 | Recovery revision | Viewing revision |
+| Cancel pending recovery | 0 | Recovery revision | 0 |
+
+The prior issuance round is `issued_at` for the ID across both grant kinds,
+including a revoked record. It is zero before issuance in the current epoch
+and generation. Issuance and revision updates use the post-call round.
+Recovery submission uses the same domain with only the viewing revision
+set, and the recovery revision in its own nonce field. Bootstrap uses its
+own fixed initial nonce. Grant use still binds the real account address,
+the issuance round and the grant's own nonce.
+
+The [runtime tests](../../../contract/src/tests/device-ids.ts) and
+[wallet test](../../../contract/src/tests/device-reconnection.ts) cover
+concurrent removal. A stale proof or transaction may still need rebuilding.
+The sections below propose a further change to a single counter, validated
+credential descriptors and a flat signing format. The draft vectors cover
+that proposed format. Use the schema 8 contract and
+[cross-implementation tests](../../../contract/src/tests/crossimpl-offline.ts)
+for this PR's signing bytes.
 
 ## Standards affected
 

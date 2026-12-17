@@ -64,7 +64,7 @@ async function snapshot(account: CustodyAccount, color: Uint8Array, blockHash?: 
   let balance = 0n;
   for (const [type, value] of state.balance) if (type.tag === 'unshielded' && type.raw === hex) balance += value;
   return { balance, mirror: l.unshielded_balances.member(color) ? l.unshielded_balances.lookup(color) : 0n,
-    round: l.round, authNonce: l.auth_nonce };
+    round: l.round, authNonce: l.device_nonces.lookup(0n) };
 }
 
 async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, payee: CustodyAccount, device: K256Device) {
@@ -83,7 +83,7 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
     color, 10n, 'withdraw_unshielded_to_contract_with_k256');
   const counter = await payer.resolveUseCounter(device);
   const signature = device.sign(k256Challenges.withdrawUnshieldedToContract(
-    { contractAddress: payer.addressBytes, authNonce: prepared.payerLedger.auth_nonce },
+    { contractAddress: payer.addressBytes, authNonce: prepared.payerLedger.device_nonces.lookup(device.deviceId ?? 0n), snapshot: prepared.payerLedger },
     device.pk, color, 10n, payee.addressBytes,
   ), counter);
 

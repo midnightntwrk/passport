@@ -66,7 +66,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   step('deploy passkey-owned v5 account; fund a real unshielded balance');
   const owner = softwarePasskey(), delegate = softwarePasskey();
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner.device, generateEncKeyPair());
-  assert.equal((await account.ledgerState()).spec_version, 7n);
+  assert.equal((await account.ledgerState()).spec_version, 8n);
   const snapshot = async () => {
     const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
     assert.ok(state);
@@ -104,7 +104,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   assert.ok(originalRecord);
   const ownerCounter = await account.resolveUseCounter(owner.device);
   const ownerEntry = owner.device.entryAt(account.addressBytes, (await account.ledgerState()).device_epoch, ownerCounter);
-  const originalDeviceNonce = (await account.ledgerState()).auth_nonce;
+  const originalDeviceNonce = (await account.ledgerState()).device_nonces.lookup(0n);
   const sign = async (amount = 5n, grantId = id) => {
     const challenge = p256GrantChallenges.withdrawUnshielded(await account.grantContext(grantId), delegate.pk, color, amount, recipient);
     return { challenge, auth: await delegate.grantee.sign(challenge) };
@@ -149,7 +149,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   assert.equal(ledger.unshielded_balances.lookup(color), 95n);
   assert.equal(ledger.grants.lookup(id).nonce, 1n);
   assert.deepEqual(ledger.grants.lookup(id).spent_commit, pureCircuits.derive_grant_spent_commit(salt, 5n));
-  assert.equal(ledger.auth_nonce, originalDeviceNonce);
+  assert.equal(ledger.device_nonces.lookup(0n), originalDeviceNonce);
   assert.deepEqual(ledger.devices.lookup(0n), ownerEntry);
   await reject('replay with current spent opening', () => spend(first.auth), /invalid grant signature/);
   await record('pre-grant owner signature still executes', await account.rotateEncKeyWithAuth(nextEnc, pendingOwner));

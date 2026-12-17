@@ -169,7 +169,9 @@ async function scenario() {
   await record('activate_initial_device_with_p256', activation.public.txId);
   const snapshot = async () => {
     const s = await account.ledgerState();
-    return { authNonce: s.auth_nonce.toString(), encKey: hex(s.enc_key), deviceCounter: (await account.resolveUseCounter(device)).toString() };
+    return { authNonce: s.device_nonces.lookup(0n).toString(), encKey: hex(s.enc_key),
+      deviceCounter: (await account.resolveUseCounter(device)).toString(),
+      network: hex(s.network_context), epoch: String(s.device_epoch), viewRevision: String(s.view_revision) };
   };
   const before = await snapshot(); evidence.before = before;
   const newKey = generateEncKeyPair().publicKey;

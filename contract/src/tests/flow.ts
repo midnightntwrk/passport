@@ -46,13 +46,13 @@ export async function issueGrantForCircuitTest(
   scope: PlainScope,
   salt: Uint8Array,
 ) {
-  const context = await account.callContext();
+  const context = await account.callContext(device);
   const counter = await account.resolveUseCounter(device);
   const digest = scopeDigest(salt, scope);
   const auth = device.arm === 'jubjub'
-    ? device.sign(jubjubChallenges.issueGrant(context, device.pk, grantId, digest), counter)
+    ? device.sign(jubjubChallenges.issueGrant(context, device.pk, grantId, digest, scope.read), counter)
     : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
-      .issueGrant(context, device.pk, grantId, digest), counter);
+      .issueGrant(context, device.pk, grantId, digest, scope.read), counter);
   return account.issueGrantWithAuth(grantId, scope, salt, auth);
 }
 

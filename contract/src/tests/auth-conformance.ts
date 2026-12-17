@@ -2,11 +2,11 @@
 // 5 (deposit independence), and 10 (bootstrap).
 //
 //   1. A gated call with a valid signature from an active device executes;
-//      auth_nonce and round advance (AUTH-1, AUTH-2).
+//      device nonce and round advance (AUTH-1, AUTH-2).
 //   2. The same call aborts, with no state change, under each single
 //      fault: wrong sig.s; a signature for a different challenge;
 //      unregistered pk; wrong use counter; tampered argument; stale
-//      auth_nonce; reused signature. The
+//      device nonce; reused signature. The
 //      stale-epoch fault is N/A until the recovery seam lands (no circuit
 //      bumps device_epoch yet).
 //   3. A permissionless deposit lands between signing and submission; the
@@ -38,7 +38,7 @@ await runScenario('auth-conformance', async () => {
   const recipient = userAddressBytes(s.ctx.walletCtx);
   const details: Record<string, unknown> = { account: s.account.address };
 
-  // ── Funding (permissionless deposit; round advances, auth_nonce does not) ─
+  // ── Funding (permissionless deposit; round advances, device nonce does not) ─
 
   step('fund: deposit_unshielded 10000 Night (permissionless)');
   const ledger0 = await s.account.ledgerState();
@@ -49,10 +49,10 @@ await runScenario('auth-conformance', async () => {
     (l) => l.unshielded_balances.member(NIGHT) && l.unshielded_balances.lookup(NIGHT) === FUND,
   );
   if (ledger1.round <= ledger0.round) throw new Error('deposit did not advance round (INV-7)');
-  if (ledger1.auth_nonce !== ledger0.auth_nonce) {
-    throw new Error('permissionless deposit advanced auth_nonce (violates AUTH-8)');
+  if (ledger1.device_nonces.lookup(0n) !== ledger0.device_nonces.lookup(0n)) {
+    throw new Error('permissionless deposit advanced device nonce (violates AUTH-8)');
   }
-  console.log(`  round ${ledger0.round} → ${ledger1.round}, auth_nonce unchanged at ${ledger1.auth_nonce}`);
+  console.log(`  round ${ledger0.round} → ${ledger1.round}, device nonce unchanged at ${ledger1.device_nonces.lookup(0n)}`);
 
   // ── Test 1: happy path ────────────────────────────────────────────────────
 
@@ -65,9 +65,9 @@ await runScenario('auth-conformance', async () => {
     'withdrawal debited the mirror',
     (l) => l.unshielded_balances.lookup(NIGHT) === FUND - SPEND,
   );
-  if (after.auth_nonce !== before.auth_nonce + 1n) throw new Error('auth_nonce did not advance by 1 (AUTH-2)');
+  if (after.device_nonces.lookup(0n) !== before.device_nonces.lookup(0n) + 1n) throw new Error('device nonce did not advance by 1 (AUTH-2)');
   if (after.round <= before.round) throw new Error('round did not advance (INV-7)');
-  console.log(`  tx ${txId}; auth_nonce ${before.auth_nonce} → ${after.auth_nonce}`);
+  console.log(`  tx ${txId}; device nonce ${before.device_nonces.lookup(0n)} → ${after.device_nonces.lookup(0n)}`);
 
   // ── Test 2: rejection matrix ──────────────────────────────────────────────
   //
@@ -125,17 +125,17 @@ await runScenario('auth-conformance', async () => {
       s.account.withdrawUnshieldedWithAuth(NIGHT, SPEND * 2n, recipient, auth));
   }
 
-  // (e) stale auth_nonce (signed against a nonce that has since advanced)
+  // (e) stale device nonce (signed against a nonce that has since advanced)
   {
     const ctx = await ctxNow();
     const stale = { ...ctx, authNonce: ctx.authNonce - 1n };
     const auth = s.device.sign(k256Challenges.withdrawUnshielded(stale, s.device.pk, NIGHT, SPEND, recipient), await counterNow());
-    matrix.staleNonce = await expectAbort('stale auth_nonce (AUTH-2)', () =>
+    matrix.staleNonce = await expectAbort('stale device nonce (AUTH-2)', () =>
       s.account.withdrawUnshieldedWithAuth(NIGHT, SPEND, recipient, auth));
   }
 
   const untouched = await s.account.ledgerState();
-  if (untouched.auth_nonce !== after.auth_nonce || untouched.unshielded_balances.lookup(NIGHT) !== FUND - SPEND) {
+  if (untouched.device_nonces.lookup(0n) !== after.device_nonces.lookup(0n) || untouched.unshielded_balances.lookup(NIGHT) !== FUND - SPEND) {
     throw new Error('a rejected call changed state');
   }
   console.log('  ✓ ledger untouched by all rejected calls');

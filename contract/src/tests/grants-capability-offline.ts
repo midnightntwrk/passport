@@ -34,11 +34,11 @@ void runScenario('grants-capability-offline', async () => {
 
   step('archived account refused before collecting or submitting an owner signature');
   device.sign = () => assert.fail('unexpected signing prompt');
-  await assert.rejects(account.issueGrant(device, bytes, scope, bytes), /schema 7/);
-  await assert.rejects(account.issueGrantWithAuth(bytes, scope, bytes, auth), /schema 7/);
+  await assert.rejects(account.issueGrant(device, bytes, scope, bytes), /schema 8/);
+  await assert.rejects(account.issueGrantWithAuth(bytes, scope, bytes, auth), /schema 8/);
   assert.equal(submissions, 0);
 
-  step('schema 7 forwards the enrolment ID on externally signed grants');
+  step('schema 8 forwards the enrolment ID on externally signed grants');
   const sim = await AccountSim.create({ initialRecoveryPk: device.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   state = new ContractState();
   state.data = sim.state;

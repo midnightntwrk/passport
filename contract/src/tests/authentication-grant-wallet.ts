@@ -103,7 +103,7 @@ test('account issuance matches the published policy, scope, three owner challeng
   const U = BigInt(owner.auth_nonce);
   const challenge = pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, U);
   assert.equal(bytesToHex(challenge), issuance.issuance.challenge);
-  const sig = await signAuthenticationIssue(device, account, id, digest, U, BigInt(owner.use_counter));
+  const sig = await signAuthenticationIssue(device, { snapshot: null, contractAddress: account, authNonce: U }, id, digest, BigInt(owner.use_counter));
   assert.equal(sig.arm, 'k256');
   if (sig.arm !== 'k256') assert.fail('wrong signing arm');
   assert.equal(sig.sig.r, scalar(issuance.issuance.r_le));
@@ -124,7 +124,7 @@ test('response must open the live auth map; both use arms reproduce the publicat
     const record = { active: true, epoch: 2n, gen: 1n, policy: hexToBytes(scope.auth_policy),
       expires_at: BigInt(bounds.expires_at), issued_at: BigInt(fixture.issued_at), nonce: BigInt(fixture.nonce) };
     const member = (id: Uint8Array) => bytesToHex(id) === v.grant_id;
-    const snapshot = { spec_version: 7n, device_epoch: 2n, grant_generation: 1n,
+    const snapshot = { spec_version: 8n, device_epoch: 2n, grant_generation: 1n,
       auth_grants: { member, lookup: () => record },
       grant_issuers: { member, lookup: () => 4n },
       devices: { member: (id: bigint) => id === 4n },
@@ -161,7 +161,7 @@ test('response must open the live auth map; both use arms reproduce the publicat
 
 test('an archived schema 5 account fails before grant or recovery fields are read', () => {
   const state = RuntimeContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
-  assert.throws(() => readAccountLedger(state.data), /schema 7/);
+  assert.throws(() => readAccountLedger(state.data), /schema 8/);
 });
 
 test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async t => {
@@ -172,7 +172,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
   assert.equal(ledger, generatedLedger);
   const current = { ...ledger(sim.state) };
-  assert.equal(current.spec_version, 7n);
+  assert.equal(current.spec_version, 8n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
   // The serialised verifier must be valid for the ledger codec. Use a committed
@@ -235,7 +235,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   await assert.rejects(wallet.issueAuthenticationGrant(sim.device, request, trusted), /verifier mismatch/);
   roster.set('issue_grant_v3_with_jubjub', fixtureVK);
   const granted = await wallet.issueAuthenticationGrant(sim.device, request, trusted);
-  assert.equal(sim.ledger().auth_nonce, 1n);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
   assert.equal(sim.ledger().grants.size(), 0n);
   assert.equal(sim.ledger().auth_grants.size(), 1n);
   assert.deepEqual(granted.scope.callers, [scope.caller1]);
@@ -260,8 +260,8 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
 
   // Simulate lifetime operations from other devices without advancing these
   // devices' own counters. All subsequent wallet calls execute the real circuits.
-  sim.setCounter('auth_nonce', 8192n);
-  assert.equal(sim.ledger().auth_nonce, 8192n);
+  sim.setCounter('round', 8192n);
+  assert.equal(sim.ledger().round, 8192n);
 
   // A connector can be enrolled while consent is open. The owner can still
   // issue to that key on the grant envelope, using the latest owner nonce.
@@ -313,7 +313,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   const receipt = await fresh.issueAuthenticationGrant(other, { ...request, grantee: novel }, trusted);
   const id = hexToBytes(receipt.grant_id);
   const record = sim.ledger().auth_grants.lookup(id);
-  assert.equal(record.issued_at, sim.ledger().auth_nonce);
+  assert.equal(record.issued_at, sim.ledger().round);
   assert.ok(record.issued_at > 4096n);
   assert.equal(sim.ledger().grant_issuers.lookup(id), deviceId);
   const prepare = () => fresh.prepareGrantAuthentication(novel, fixture.client_id, requested, receipt,

@@ -21,9 +21,9 @@ test('payments reject retired payer and recipient accounts before loading keys',
   const archived = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
   const providers = { zkConfigProvider: { getVerifierKey: () => assert.fail('unexpected key lookup') } } as any;
   await assert.rejects(requirePaymentOperation(providers, 'old', 'withdraw_unshielded_to_contract_with_jubjub', 'payer', archived),
-    /account_not_capable: schema 7 required/);
+    /account_not_capable: schema 8 required/);
   await assert.rejects(requirePaymentOperation(providers, 'old', 'deposit_unshielded', 'recipient', archived),
-    /unsupported_recipient: schema 7 required/);
+    /unsupported_recipient: schema 8 required/);
 });
 
 const fixtures = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json',
@@ -103,21 +103,21 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
       const issue = async (terms: typeof scope) => {
         const digest = scopeDigest(salt, terms);
         const issueAuth = owner.arm === 'jubjub'
-          ? owner.sign(jubjubChallenges.issueGrantV3(issueCtx, owner.pk, id, digest), count + 1n)
+          ? owner.sign(jubjubChallenges.issueGrantV3(issueCtx, owner.pk, id, digest, terms.read), count + 1n)
           : await owner.sign((owner.arm === 'k256' ? k256Challenges : p256Challenges)
-            .issueGrantV3(issueCtx, owner.pk, id, digest), count + 1n);
+            .issueGrantV3(issueCtx, owner.pk, id, digest, terms.read), count + 1n);
         return a.call(`issue_grant_v3_with_${arm}`, id, ...scopeArgs(terms), salt, ...authArgs(issueAuth));
       };
       await assert.rejects(() => issue({ ...scope, recipientKind: 1n, opWithdrawUnshielded: true }),
         /recipient kind incompatible with scope/);
       await assert.rejects(() => issue({ ...scope, recipientKind: 2n, opWithdrawShielded: true, read: true, readPkHash: salt }),
         /recipient kind incompatible with scope/);
-      assert.equal(a.ledger().auth_nonce, issueCtx.authNonce);
+      assert.equal(a.ledger().device_nonces.lookup(0n), issueCtx.authNonce);
       assert.equal(a.ledger().grants.member(id), false);
       await issue(scope);
       const record = a.ledger().grants.lookup(id);
       assert.equal(a.ledger().grant_issuers.lookup(id), 0n);
-      assert.equal(record.issued_at, issueCtx.authNonce + 1n);
+      assert.equal(record.issued_at, a.ledger().round);
       assert.equal(record.scope.op_withdraw_unshielded_to_contract, true);
       const g = { contractAddress: a.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
       const signed = grantee.arm === 'jubjub'
@@ -133,10 +133,10 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
       await assert.rejects(() => spend(10n, b.address));
       await b.call('deposit_unshielded', color, 10n);
       assert.equal(a.ledger().grants.lookup(id).nonce, 1n);
-      assert.equal(a.ledger().auth_nonce, record.issued_at);
+      assert.equal(a.ledger().device_nonces.lookup(0n), issueCtx.authNonce + 1n);
       assert.equal(a.ledger().unshielded_balances.lookup(color), 35n);
       assert.equal(b.ledger().unshielded_balances.lookup(color), 15n);
-      assert.equal(b.ledger().auth_nonce, 0n);
+      assert.ok(b.ledger().device_nonces.isEmpty());
     }
   });
 }
@@ -159,7 +159,7 @@ test('wallet and issuance circuits report the same first scope violation', async
     const v3 = scope.opWithdrawUnshieldedToContract;
     const challenge = v3 ? jubjubChallenges.issueGrantV3 : jubjubChallenges.issueGrant;
     await assert.rejects(() => payer.authorised(v3 ? 'issue_grant_v3' : 'issue_grant',
-      (ctx, d) => challenge(ctx, d.pk, id, scopeDigest(salt, scope)), [id, ...scopeArgs(scope), salt]), firstViolation);
+      (ctx, d) => challenge(ctx, d.pk, id, scopeDigest(salt, scope), scope.read), [id, ...scopeArgs(scope), salt]), firstViolation);
   }
 });
 
@@ -170,9 +170,9 @@ test('custody guards and legacy issuance preserve state on refusal', async () =>
   const id = grantee.grantId(a.address, origin, slot);
   const legacy = spendScope({ withdrawUnshielded: true, color, cap: 20n, expiresAt: 0n });
   const issue = (scope: typeof legacy) => a.authorised('issue_grant',
-    ctx => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope)), [id, ...scopeArgs(scope), salt]);
+    ctx => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope), scope.read), [id, ...scopeArgs(scope), salt]);
   await assert.rejects(() => issue({ ...legacy, recipient: payee }), /wildcard recipient/);
-  assert.equal(a.ledger().auth_nonce, 0n);
+  assert.equal(a.ledger().device_nonces.lookup(0n), 0n);
   await issue(legacy);
   assert.equal(a.ledger().grants.lookup(id).scope.op_withdraw_unshielded_to_contract, false);
   const amount = 5n, g = a.ledger().grants.lookup(id), opening = openingOf(legacy, salt, origin, slot);
@@ -203,7 +203,7 @@ test('contract payment grant stops at expiry and revocation', async () => {
   const scope = spendScope({ withdrawUnshieldedToContract: true, recipient: payee, color: zero, cap: 5n,
     expiresAt: BigInt(payer.now + 20) });
   await payer.call('deposit_unshielded', zero, 5n);
-  await payer.authorised('issue_grant_v3', (ctx, d) => jubjubChallenges.issueGrantV3(ctx, d.pk, id, scopeDigest(salt, scope)),
+  await payer.authorised('issue_grant_v3', (ctx, d) => jubjubChallenges.issueGrantV3(ctx, d.pk, id, scopeDigest(salt, scope), scope.read),
     [id, ...scopeArgs(scope), salt]);
   const record = payer.ledger().grants.lookup(id);
   const signature = grantee.sign(jubjubGrantChallenges.withdrawUnshieldedToContract({

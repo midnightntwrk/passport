@@ -119,7 +119,7 @@ await runScenario('recovery-conformance', async () => {
   const snapshot = async () => {
     const state = await account.ledgerState();
     return JSON.stringify({
-      round: state.round, authNonce: state.auth_nonce, epoch: state.device_epoch,
+      round: state.round, authNonce: state.device_nonces.lookup(0n), epoch: state.device_epoch,
       count: state.device_count, devices: [...state.devices],
       grants: [...state.grants], generation: state.grant_generation,
       balances: [...state.unshielded_balances], inboxCount: state.inbox_count,
@@ -205,7 +205,7 @@ await runScenario('recovery-conformance', async () => {
       led => led.grants.lookup(entries[1].id).nonce === 1n);
     assert(!after.grants.lookup(entries[0].id).active && after.grants.lookup(entries[0].id).nonce === 0n,
       'spending slot 65 does not revive or advance slot 64');
-    assert(after.auth_nonce === before.auth_nonce && after.device_count === before.device_count &&
+    assert(after.device_nonces.lookup(0n) === before.device_nonces.lookup(0n) && after.device_count === before.device_count &&
       after.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(([id, entry]) => Buffer.from(after.devices.lookup(id)).equals(entry)),
       'slot-isolated spending preserves device authority');
     assert(after.unshielded_balances.lookup(color) === before.unshielded_balances.lookup(color) - 5n,
@@ -327,7 +327,7 @@ await runScenario('recovery-conformance', async () => {
       led.pending_recovery === false &&
       led.recovery_phi_len === 0n &&
       eqPoint(led.recovery_pk, successorRecoveryPk) &&
-      led.auth_nonce === beforeFinalise.auth_nonce + 1n &&
+      led.device_nonces.lookup(0n) === 0n &&
       led.round === beforeFinalise.round + 1n,
   );
 
@@ -377,7 +377,7 @@ await runScenario('recovery-conformance', async () => {
   grantEvidence.laterFinaliseTx = laterFinalise.txId;
   const finalState = await waitForLedger(() => account.ledgerState(), 'second epoch increment',
     led => !led.pending_recovery && led.device_epoch === oldGrantEpoch + 2n &&
-      led.auth_nonce === beforeLaterFinalise.auth_nonce + 1n && led.round === beforeLaterFinalise.round + 1n);
+      led.device_nonces.lookup(0n) === 0n && led.round === beforeLaterFinalise.round + 1n);
   account.registerDevice(finalDevice.pk);
   assert(finalState.device_count === 1n && finalState.devices.size() === 1n,
     'second recovery leaves only its authorised successor');
@@ -424,7 +424,7 @@ await runScenario('recovery-conformance', async () => {
     const after = await waitForLedger(() => account.ledgerState(), `new grant ${index} spent`,
       led => led.grants.lookup(grant.id).nonce === 1n &&
         led.unshielded_balances.lookup(color) === before.unshielded_balances.lookup(color) - 5n);
-    assert(after.auth_nonce === before.auth_nonce && after.device_count === before.device_count,
+    assert(after.device_nonces.lookup(0n) === before.device_nonces.lookup(0n) && after.device_count === before.device_count,
       'grant spend preserves the device nonce and count');
     assert(after.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(([id, entry]) => Buffer.from(after.devices.lookup(id)).equals(entry)),
       'grant spend preserves the device set');
@@ -432,7 +432,7 @@ await runScenario('recovery-conformance', async () => {
     (grantEvidence.reissued as unknown[]).push({
       arm: grant.grantee.arm, grantId: grant.id, revokeTx: revokeTx.txId, issue: issued,
       spendTx: spendTx.txId, oldIssuedAt, epoch: after.device_epoch,
-      authNonceBefore: before.auth_nonce, authNonceAfter: after.auth_nonce,
+      authNonceBefore: before.device_nonces.lookup(0n), authNonceAfter: after.device_nonces.lookup(0n),
       balanceBefore: before.unshielded_balances.lookup(color), balanceAfter: after.unshielded_balances.lookup(color),
       grant: after.grants.lookup(grant.id),
     });

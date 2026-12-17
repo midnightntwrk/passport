@@ -362,7 +362,7 @@ test('fresh approval retains its provider for the completed device and its next 
   await r.account.rotateEncKey(session.device, viewingKey);
   assert.equal(assertions, 2);
   assert.deepEqual(f.sim.ledger().enc_key, viewingKey);
-  assert.equal(f.sim.ledger().auth_nonce, 1n);
+  assert.equal(f.sim.ledger().device_nonces.lookup(0n), 1n);
 });
 
 test('a reconnected retained approval uses its supplied provider without prompting for approval again', async () => {
@@ -381,7 +381,7 @@ test('historical completion restores the supplied signer and recovery inspection
   assert.equal(await r.session.inspect(), true); assert.ok(r.session.device);
   const viewingKey = bytes(); await r.account.rotateEncKey(r.session.device, viewingKey);
   assert.equal(assertions, 1); assert.deepEqual(f.sim.ledger().enc_key, viewingKey);
-  assert.equal(f.sim.ledger().auth_nonce, 2n);
+  assert.equal(f.sim.ledger().device_nonces.lookup(0n), 2n);
   await f.recover();
   await assert.rejects(() => r.session.inspect(), BootstrapRecoveryReplacedError);
   assert.equal(r.session.device, undefined);
@@ -391,8 +391,8 @@ for (const activity of ['withdrawal', 'device enrolment'] as const) {
   test(`resume a pre-submission record after activation and another session's ${activity}`, async () => {
     const f = await fixture(); await f.activate();
     if (activity === 'withdrawal') await f.withdraw(); else await f.addDevice();
-    assert.equal(ledger(f.history[1].data).auth_nonce, 0n, 'history retains the original installation');
-    assert.equal(f.sim.ledger().auth_nonce, 1n);
+    assert.equal(ledger(f.history[1].data).device_nonces.lookup(0n), 0n, 'history retains the original installation');
+    assert.equal(f.sim.ledger().device_nonces.lookup(0n), 1n);
     assert.deepEqual(f.sim.ledger().devices.lookup(0n), f.passkey.device.entryAt(f.sim.address, 0n, 1n));
     const r = f.resume();
     assert.equal(await r.session.inspect(), true);

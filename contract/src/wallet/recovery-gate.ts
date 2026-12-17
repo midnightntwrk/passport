@@ -15,6 +15,7 @@
 
 import { pureCircuits, type JubjubPoint, type Ledger } from './contract.js';
 import { JubjubDevice, JUBJUB_R, randomJubjubScalar, bytesToBigIntLE, type CallContext } from './signer.js';
+import { approvalDomain } from './approval.js';
 import { fieldFromBytes } from './recovery.js';
 
 /** `s` reduced into the JubJub scalar field (§2: "reduced into that
@@ -141,7 +142,7 @@ export function recoverSubmitChallenge(
 ): RecoverSubmitChallengeBuilder {
   return (sigRRecovery, sigRSuccessor, grind) =>
     pureCircuits.challenge_recover_submit(
-      { bytes: ctx.contractAddress }, recoveryPk, sigRRecovery, successorPk, sigRSuccessor,
+      approvalDomain(ctx, 'view'), recoveryPk, sigRRecovery, successorPk, sigRSuccessor,
       successorRecoveryPk, postEpoch, ctx.authNonce, nowUpper, grind,
     );
 }

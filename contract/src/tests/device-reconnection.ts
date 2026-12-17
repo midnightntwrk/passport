@@ -35,7 +35,8 @@ function membership() {
   const entries = new Map<bigint, Uint8Array>([[0n, new Uint8Array(32)]]);
   const state = () => {
     const snapshot = new Map(entries);
-    return { spec_version: 7n, device_epoch: epoch, auth_nonce: authNonce, devices: {
+    return { spec_version: 8n, device_epoch: epoch, device_nonces: { member: (id: bigint) => snapshot.has(id), lookup: () => authNonce },
+      network_context: new Uint8Array(32).fill(1), view_revision: 0n, devices: {
       member: (id: bigint) => snapshot.has(id),
       lookup: (id: bigint) => { lookups++; return snapshot.get(id); },
     } };
@@ -224,7 +225,7 @@ test('fresh discovery authorises real simulated calls and resynchronises after a
   await account.rotateEncKey(device, new Uint8Array(32).fill(1));
   assert.equal(account.deviceCounterHint(device)?.counter, '8194');
   const key = new Uint8Array(32).fill(2);
-  const auth = device.sign(jubjubChallenges.rotateEncKey(sim.callContext(), device.pk, key), 8194n);
+  const auth = device.sign(jubjubChallenges.rotateEncKey(sim.callContext(device), device.pk, key), 8194n);
   await sim.call('rotate_enc_key_with_jubjub', key, ...authArgs(auth));
   await account.rotateEncKey(device, new Uint8Array(32).fill(3));
   assert.equal(account.deviceCounterHint(device)?.counter, '8196');
@@ -252,6 +253,27 @@ test('the same key in two slots has independent hints and supports rotation and 
   await simulationClient(sim).removeDeviceById(sim.device, deviceId);
   assert.equal(sim.ledger().devices.member(deviceId), false);
   assert.deepEqual(sim.ledger().devices.lookup(0n), sim.device.entryAt(sim.address, 0n, 2n));
+});
+
+test('the wallet submits the original removal after the target rotates twice', async t => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(32n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const laptop = await sim.enrolDevice();
+  const phoneSign = t.mock.method(sim.device, 'sign');
+  const account = client(sim.address, () => sim.ledger(), {
+    async remove_device_with_jubjub(...args: unknown[]) {
+      assert.equal(phoneSign.mock.callCount(), 1);
+      const other = simulationClient(sim);
+      const next = K256Device.generate();
+      await other.rotateDevice(laptop, next);
+      await other.rotateDevice(deviceAtId(next, laptop.deviceId), JubjubDevice.generate());
+      const result = await sim.call('remove_device_with_jubjub', ...args);
+      return { public: { txId: 'removal' }, private: { result } };
+    },
+  });
+  await account.removeDeviceById(sim.device, laptop.deviceId);
+  assert.equal(phoneSign.mock.callCount(), 1);
+  assert.equal(sim.ledger().devices.member(laptop.deviceId), false);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 2n);
 });
 
 test('removing a shared credential requires an explicit target ID, including zero', async () => {

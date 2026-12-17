@@ -38,9 +38,8 @@ include "account-auth-grant-use";
 //       account address, the signing key, the full argument list, the
 //       ORDERED VALUES RETURNED BY EVERY WITNESS INVOCATION (AUTH-10), and
 //       the authorisation counter (§5.1);
-//     - a dedicated `auth_nonce` advanced only by gated calls (R4), so
-//       permissionless deposits cannot invalidate a pending authorisation
-//       (AUTH-8);
+//     - a public signing nonce per enrolment. Neither another device's
+//       rotation nor permissionless deposits consume it (AUTH-8).
 //     - add_device allocates a new ID. rotate_device updates the caller's
 //       commitment in place. remove_device retires another ID and disables
 //       its grants. Recovery finalisation starts a new epoch (AUTH-6).
@@ -77,7 +76,7 @@ include "account-auth-grant-use";
 //     the little-endian 32-byte encodings of the affine coordinates.
 //     Malleability: (r, s) and (r, n − s) verify identically; both forms
 //     authorise the same challenge, whose device entry is consumed on
-//     execution (AUTH-9) and whose auth_nonce advances, so a malleated twin
+//     execution (AUTH-9) and whose signing nonce advances, so a malleated twin
 //     cannot replay, and signatures are never used as identifiers. No low-S
 //     constraint is imposed — deliberately, because real P-256
 //     authenticators emit high-S signatures and the r1 arm must accept
@@ -194,7 +193,7 @@ export ledger spec_version: Uint<32>;
 
 // MIP-0013 §3.
 
-// Schema 7. A public account-local ID identifies one enrolment. The value
+// Schema 8. A public account-local ID identifies one enrolment. The value
 // rolls on each approval. Several IDs may deliberately use the same key.
 export ledger devices: Map<Uint<16>, Bytes<32>>;
 
@@ -209,10 +208,9 @@ export ledger device_count: Uint<32>;
 // Devices active in the current epoch, across all arms. Guards the
 // last-device rule (AUTH-5).
 
-export ledger auth_nonce: Uint<64>;
-// Bumped by every seam-gated call, and only by seam-gated calls (AUTH-2,
-// AUTH-8). Every challenge covers it; a signature authorises at most one
-// executed call.
+// The approval sequence belongs to the enrolment, including across key
+// replacement. Its private rolling-entry counter can start over on rotation.
+export ledger device_nonces: Map<Uint<16>, Uint<64>>;
 
 export ledger boot: Bytes<32>;
 export ledger booted: Boolean;
@@ -230,7 +228,7 @@ export sealed ledger bootstrap_network: Bytes<32>;
 // Scoped grants (the scoped-grants MIP, section 4.1). A grant admits one
 // grantee key to a bounded subset of the withdraw operations; the grantee
 // is not a device, never counts toward device_count, and never touches
-// auth_nonce. The record stores no key, no origin, and no scheme: it is
+// device_nonces. The record stores no key, no origin, and no scheme: it is
 // keyed by grant_id, a contract-recomputable commitment to (account, arm,
 // key, [envelope,] origin_hash, slot), and every private field of the scope
 // is held as a salted commitment. The struct field names, types, and widths
@@ -345,6 +343,9 @@ export sealed ledger network_context: Bytes<32>;
 // The shared grant namespace has a single live issuer for each grant ID.
 export ledger next_device_id: Uint<32>;
 export ledger grant_issuers: Map<Bytes<32>, Uint<16>>;
+// Last round that changed the viewing key or recovery state respectively.
+export ledger view_revision: Uint<64>;
+export ledger recovery_revision: Uint<64>;
 
 // ── Constructor ─────────────────────────────────────────────────────────────
 //
@@ -375,7 +376,7 @@ constructor(
   round        = 0 as Uint<64>;
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
-  spec_version = 7 as Uint<32>;
+  spec_version = 8 as Uint<32>;
   boot         = disclose(initial_device_boot);
   booted       = false;
   bootstrap_mode = disclose(initial_bootstrap_mode);
@@ -384,7 +385,8 @@ constructor(
   device_epoch = 0 as Uint<32>;
   device_count = 0 as Uint<32>;
   next_device_id = 0;
-  auth_nonce   = 0 as Uint<64>;
+  view_revision = 0;
+  recovery_revision = 0;
   grant_generation = 0 as Uint<32>;
   // Recovery at birth (recovery MIP, Backwards Compatibility): the deploying
   // client samples a birth secret, publishes its public key P = s·G and the
@@ -408,14 +410,14 @@ constructor(
 //
 // Deterministic bootstrap: only the committed public key can activate, so
 // the permissionless circuit cannot be front-run to register a foreign
-// key. Increments round like the other permissionless circuits; does not
-// touch auth_nonce (AUTH-8).
+// key. Increments round and starts enrolment 0 at signing nonce 0.
 
 // Shared activation tail. The caller has checked the mode, commitment and
 // any signatures. A pending recovery is deliberately preserved: activation
 // may install a device capable of vetoing it, but cannot reset its deadline.
 circuit do_activate_initial_device(entry: Bytes<32>): [] {
   devices.insert(0, disclose(entry));
+  device_nonces.insert(0, 0);
   device_count = 1 as Uint<32>;
   next_device_id = 1;
   booted       = true;
@@ -585,13 +587,11 @@ export pure circuit compute_public_point_with_k256(scalar: Secp256k1Scalar): Sec
 // ── Challenge constructions, arm jubjub (MIP-0013 §5) ───────────────────────
 //
 // Preimage (§5.1):
-//   [DST_CIRCUIT, self, sig_r, pk, ...args, ...witness_values,
-//    auth_nonce, grind_nonce]
-// The gated circuit passes kernel.self(), the values its witness
-// invocations actually returned (AUTH-10), and its live auth_nonce; the
-// signer passes the deployed address, the witness values the call will
-// execute against (which the client pipeline MUST hand to the approver,
-// §5.3), and the observed auth_nonce. The signer grinds grind_nonce until
+//   [DST_CIRCUIT, approval_domain, sig_r, pk, ...args, ...witness_values,
+//    device_nonce, grind_nonce]
+// Both sides use the schema 8 approval domain, the actual witness values
+// (AUTH-10) and the signing position of the selected enrolment. Apply
+// bind_device_challenge before grinding. The signer varies grind_nonce until
 // the hash, read little-endian, is strictly below the JubJub subgroup
 // order r_J (§5.2).
 
@@ -760,7 +760,7 @@ export pure circuit challenge_remove_device_with_jubjub(
 // ── Challenge constructions, arm k256 ───────────────────────────────────────
 //
 // Preimage:
-//   [DST_CIRCUIT, self, pk_x, pk_y, ...args, ...witness_values, auth_nonce]
+//   [DST_CIRCUIT, approval_domain, pk_x, pk_y, ...args, ...witness_values, device_nonce]
 // Same binding discipline as the jubjub arm (AUTH-10, §5.3), with two
 // scheme-driven differences: no signature term (an ECDSA message must not
 // depend on its own signature) and no grinding nonce (secp256k1EcdsaVerify
@@ -927,9 +927,40 @@ export pure circuit challenge_remove_device_with_k256(
 // Order per MIP-0013 §4: consume the device entry (and insert its
 // successor), challenge (computed by the caller), verification, freshness.
 //
-// The initial and recovered device always occupy slot zero. Its existing
-// commitment and signing recipes remain usable by independent signers.
-// All other slots have explicit domain-separated entry and approval hashes.
+// The operation's existing account-address slot commits to this domain.
+// The inner challenge also binds the arm, operation, credential, payload
+// and the live caller nonce. The outer device binding distinguishes IDs.
+export pure circuit device_approval_domain(
+  network: Bytes<32>, account: ContractAddress, epoch: Uint<32>,
+  allocation_or_generation: Uint<32>, revision: Uint<64>, viewing: Uint<64>
+): ContractAddress {
+  return ContractAddress { bytes: persistentHash<[Bytes<32>, Bytes<32>, ContractAddress,
+    Uint<32>, Uint<32>, Uint<64>, Uint<64>]>([
+    pad(32, "passport:device:domain:v8"), network, account, epoch,
+    allocation_or_generation, revision, viewing
+  ]) };
+}
+
+circuit approval_domain(cursor: Uint<32>, revision: Uint<64>, viewing: Uint<64>): ContractAddress {
+  return device_approval_domain(network_context, kernel.self(), device_epoch, cursor, revision, viewing);
+}
+
+circuit device_nonce(device_id: Uint<16>): Uint<64> {
+  const id = disclose(device_id);
+  assert(device_nonces.member(id), "unknown device entry");
+  return device_nonces.lookup(id);
+}
+
+// A grant ID has at most one record in the current epoch and generation.
+// Revocation retains its issuance round. Use and issuer removal do not
+// change this version. Recovery and revoke-all clear the issuer map.
+circuit grant_revision(grant_id: Bytes<32>): Uint<64> {
+  const id = disclose(grant_id);
+  if (!grant_issuers.member(id)) { return 0; }
+  if (auth_grants.member(id)) { return auth_grants.lookup(id).issued_at; }
+  return grants.lookup(id).issued_at;
+}
+
 export pure circuit bind_device_entry(device_id: Uint<16>, inner: Bytes<32>): Bytes<32> {
   return device_id == 0 ? inner : persistentHash<[Bytes<32>, Uint<16>, Bytes<32>]>(
     [pad(32, "passport:device:entry:v7"), device_id, inner]);
@@ -948,6 +979,9 @@ circuit roll_device(device_id: Uint<16>, current: Bytes<32>, successor: Bytes<32
   const id = disclose(device_id);
   assert(devices.member(id), "unknown device entry");
   assert(devices.lookup(id) == bind_device_entry(id, current), "unknown device entry");
+  const n = device_nonces.lookup(id);
+  assert(n < 0xffffffffffffffff, "authorisation nonce exhausted");
+  device_nonces.insert(id, (n + 1) as Uint<64>);
   devices.insert(id, disclose(bind_device_entry(id, successor)));
 }
 
@@ -979,7 +1013,6 @@ circuit require_authorised_with_jubjub(
     ecMulGenerator(sig_s as JubjubScalar) == ecAdd(sig_r, ecMul(pk, c as JubjubScalar)),
     "invalid signature"
   );
-  advance_auth_nonce();
   bump_round();
 }
 
@@ -1007,17 +1040,11 @@ circuit require_authorised_with_k256(
     secp256k1EcdsaVerify(digest, sig, pk),
     "invalid signature"
   );
-  advance_auth_nonce();
   bump_round();
 }
 
-// An issued_at is drawn from this lifetime counter in both grant maps.
-circuit advance_auth_nonce(): [] {
-  assert(auth_nonce < 0xffffffffffffffff, "authorisation nonce exhausted");
-  auth_nonce = (auth_nonce + 1) as Uint<64>;
-}
-
 circuit bump_round(): [] {
+  assert(round < 0xffffffffffffffff, "account round exhausted");
   round = ((round + (1 as Uint<64>)) as Uint<64>);
 }
 
@@ -1045,7 +1072,7 @@ circuit debit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
 //
 // The MIP-0012 operation bodies, exactly once. Every `_with_<arm>` export
 // below is challenge + seam chip + one of these. None of them touches
-// auth_nonce or round — the seam chips own both.
+// the caller nonce or round. The authorisation check advances both.
 
 // MIP-0012 §5: check and debit the mirror, then send to a user address.
 circuit do_withdraw_unshielded(
@@ -1122,6 +1149,7 @@ circuit do_withdraw_shielded_to_contract(
 // MIP-0012 §6.7: the single enc_key mutation site.
 circuit do_rotate_enc_key(new_key: Bytes<32>): [] {
   enc_key = disclose(new_key);
+  view_revision = round;
 }
 
 // Allocation is monotone within an epoch. Removing an ID never frees it
@@ -1130,6 +1158,7 @@ circuit do_add_device(new_entry: Bytes<32>): [] {
   assert(next_device_id < 65536, "device IDs exhausted");
   const id = next_device_id as Uint<16>;
   devices.insert(id, disclose(bind_device_entry(id, new_entry)));
+  device_nonces.insert(id, 0);
   next_device_id = (next_device_id + 1) as Uint<32>;
   device_count = (device_count + 1) as Uint<32>;
 }
@@ -1140,6 +1169,7 @@ circuit do_remove_device(target_id: Uint<16>, caller_id: Uint<16>): [] {
   assert(id != caller_id, "cannot remove the authorising device");
   assert(devices.member(id), "unknown device entry");
   devices.remove(id);
+  device_nonces.remove(id);
   device_count = (device_count - 1) as Uint<32>;
 }
 
@@ -1175,7 +1205,7 @@ export circuit withdraw_unshielded_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_withdraw_unshielded_with_jubjub(
-    kernel.self(), sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, color, amount, recipient, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_withdraw_unshielded(color, amount, recipient);
@@ -1193,7 +1223,7 @@ export circuit withdraw_unshielded_to_contract_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_withdraw_unshielded_to_contract_with_jubjub(
-    kernel.self(), sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, color, amount, recipient, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_withdraw_unshielded_to_contract(color, amount, recipient);
@@ -1210,7 +1240,7 @@ export circuit withdraw_unshielded_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_withdraw_unshielded_with_k256(
-    kernel.self(), pk, color, amount, recipient, auth_nonce
+    approval_domain(0, 0, 0), pk, color, amount, recipient, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_withdraw_unshielded(color, amount, recipient);
@@ -1228,7 +1258,7 @@ export circuit withdraw_unshielded_to_contract_with_k256(
 ): [] {
   assert(envelope == 0, "K256 contract payment requires envelope 0");
   const challenge = challenge_withdraw_unshielded_to_contract_with_k256(
-    kernel.self(), pk, color, amount, recipient, auth_nonce
+    approval_domain(0, 0, 0), pk, color, amount, recipient, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_withdraw_unshielded_to_contract(color, amount, recipient);
@@ -1261,7 +1291,7 @@ export circuit append_inbox_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_append_inbox_with_jubjub(
-    kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, entry, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_append_inbox(entry);
@@ -1276,7 +1306,7 @@ export circuit append_inbox_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_append_inbox_with_k256(
-    kernel.self(), pk, entry, auth_nonce
+    approval_domain(0, 0, 0), pk, entry, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_append_inbox(entry);
@@ -1301,7 +1331,7 @@ export circuit withdraw_shielded_with_jubjub(
 ): Maybe<ShieldedCoinInfo> {
   const coin = held_coin(color);
   const challenge = challenge_withdraw_shielded_with_jubjub(
-    kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, recipient, color, amount, coin, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   return do_withdraw_shielded(recipient, amount, coin);
@@ -1319,7 +1349,7 @@ export circuit withdraw_shielded_with_k256(
 ): Maybe<ShieldedCoinInfo> {
   const coin = held_coin(color);
   const challenge = challenge_withdraw_shielded_with_k256(
-    kernel.self(), pk, recipient, color, amount, coin, auth_nonce
+    approval_domain(0, 0, 0), pk, recipient, color, amount, coin, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   return do_withdraw_shielded(recipient, amount, coin);
@@ -1352,7 +1382,7 @@ export circuit withdraw_shielded_to_contract_with_jubjub(
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
   const coin = held_coin(color);
   const challenge = challenge_withdraw_shielded_to_contract_with_jubjub(
-    kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, recipient, color, amount, coin, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   return do_withdraw_shielded_to_contract(recipient, amount, coin);
@@ -1370,7 +1400,7 @@ export circuit withdraw_shielded_to_contract_with_k256(
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
   const coin = held_coin(color);
   const challenge = challenge_withdraw_shielded_to_contract_with_k256(
-    kernel.self(), pk, recipient, color, amount, coin, auth_nonce
+    approval_domain(0, 0, 0), pk, recipient, color, amount, coin, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   return do_withdraw_shielded_to_contract(recipient, amount, coin);
@@ -1392,7 +1422,7 @@ export circuit rotate_enc_key_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_rotate_enc_key_with_jubjub(
-    kernel.self(), sig_r, pk, new_key, auth_nonce, grind_nonce
+    approval_domain(0, 0, view_revision), sig_r, pk, new_key, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_rotate_enc_key(new_key);
@@ -1407,7 +1437,7 @@ export circuit rotate_enc_key_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_rotate_enc_key_with_k256(
-    kernel.self(), pk, new_key, auth_nonce
+    approval_domain(0, 0, view_revision), pk, new_key, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_rotate_enc_key(new_key);
@@ -1444,7 +1474,7 @@ export circuit add_device_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_add_device_with_jubjub(
-    kernel.self(), sig_r, pk, new_entry, auth_nonce, grind_nonce
+    approval_domain(next_device_id, 0, 0), sig_r, pk, new_entry, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_add_device(new_entry);
@@ -1460,7 +1490,7 @@ export circuit rotate_device_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_rotate_device_with_jubjub(
-    kernel.self(), sig_r, pk, new_entry, auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, new_entry, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_rotate_device(device_id, new_entry);
@@ -1475,7 +1505,7 @@ export circuit add_device_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_add_device_with_k256(
-    kernel.self(), pk, new_entry, auth_nonce
+    approval_domain(next_device_id, 0, 0), pk, new_entry, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_add_device(new_entry);
@@ -1490,7 +1520,7 @@ export circuit rotate_device_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_rotate_device_with_k256(
-    kernel.self(), pk, new_entry, auth_nonce
+    approval_domain(0, 0, 0), pk, new_entry, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_rotate_device(device_id, new_entry);
@@ -1507,7 +1537,7 @@ export circuit remove_device_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_remove_device_with_jubjub(
-    kernel.self(), sig_r, pk, device_removal_intent(target_id), auth_nonce, grind_nonce
+    approval_domain(0, 0, 0), sig_r, pk, device_removal_intent(target_id), device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_remove_device(target_id, device_id);
@@ -1522,7 +1552,7 @@ export circuit remove_device_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_remove_device_with_k256(
-    kernel.self(), pk, device_removal_intent(target_id), auth_nonce
+    approval_domain(0, 0, 0), pk, device_removal_intent(target_id), device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_remove_device(target_id, device_id);
@@ -1540,7 +1570,7 @@ export circuit remove_device_with_k256(
 // helper being arm-agnostic and shared; the lifecycle circuits (issue,
 // revoke, revoke all) sit behind the unchanged device seam of the device
 // arm that authorises them. Grant calls read and advance the record's own
-// nonce and never auth_nonce (GR-5), so a grantee cannot invalidate a
+// nonce and never a device nonce (GR-5), so a grantee cannot invalidate a
 // pending owner authorisation.
 //
 // Roster at spec_version = 2 (MIP section 6.1): 30 non-pure circuits, the
@@ -2178,7 +2208,7 @@ circuit check_shielded_grant_bounds(
 
 // Steps 6 and 7. The signature covers envelope_digest(envelope, h), both S
 // forms accepted, as on the device arm. The write-back is a full struct
-// literal with the record's own fields carried through; auth_nonce,
+// literal with the record's own fields carried through; device_nonces,
 // devices, device_count, and enc_key are never written here.
 circuit settle_grant_with_k256(
   id:         Bytes<32>,
@@ -2243,7 +2273,7 @@ circuit authenticate_grant_with_jubjub(
 // the twin's challenge binds sig_r and grind_nonce, and the signer ground it
 // below the JubJub subgroup order (MIP-0013 section 5.2), so the scalar
 // image of the cast chain is canonical. The write-back is the k256 chip's,
-// field for field; auth_nonce, devices, device_count, and enc_key are never
+// field for field; device_nonces, devices, device_count, and enc_key are never
 // written here.
 circuit settle_grant_with_jubjub(
   id:         Bytes<32>,
@@ -2565,8 +2595,8 @@ export circuit withdraw_shielded_to_contract_with_grant_jubjub(
 
 // ── Grant lifecycle chips (MIP section 7.1) ─────────────────────────────────
 //
-// Device-gated through the unchanged device seam, which has advanced
-// auth_nonce and round before these bodies run. Every Map.lookup is
+// The device gate advances the caller nonce and the account round.
+// The post-call round is the unique issuance number. Every Map.lookup is
 // dominated by a member branch or assert. No spread or update syntax: every
 // struct literal is spelled out in full.
 
@@ -2623,7 +2653,7 @@ circuit do_issue_grant(
   grants.insert(id, GrantRecord {
     epoch:        device_epoch,
     gen:          grant_generation,
-    issued_at:    auth_nonce,
+    issued_at:    round,
     nonce:        0 as Uint<64>,
     spent_commit: disclose(derive_grant_spent_commit(scope_salt, 0 as Uint<128>)),
     window_start: 0 as Uint<64>,
@@ -2723,7 +2753,7 @@ export circuit issue_grant_with_k256(
     window_len, window_cap, caller
   );
   const challenge = challenge_issue_grant_with_k256(
-    kernel.self(), pk, grant_id, scope_digest, auth_nonce
+    approval_domain(grant_generation, grant_revision(grant_id), disclose(read) ? view_revision : 0), pk, grant_id, scope_digest, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_issue_grant(
@@ -2767,7 +2797,7 @@ export circuit issue_grant_v3_with_k256(
     window_len, window_cap, caller
   );
   const challenge = challenge_issue_grant_v3_with_k256(
-    kernel.self(), pk, grant_id, scope_digest, auth_nonce
+    approval_domain(grant_generation, grant_revision(grant_id), disclose(read) ? view_revision : 0), pk, grant_id, scope_digest, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_issue_grant(
@@ -2787,7 +2817,7 @@ export circuit revoke_grant_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_revoke_grant_with_k256(
-    kernel.self(), pk, grant_id, auth_nonce
+    approval_domain(grant_generation, grant_revision(grant_id), 0), pk, grant_id, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_revoke_grant(grant_id);
@@ -2801,7 +2831,7 @@ export circuit revoke_all_grants_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_revoke_all_grants_with_k256(
-    kernel.self(), pk, auth_nonce
+    approval_domain(grant_generation, 0, 0), pk, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_revoke_all_grants();
@@ -2809,7 +2839,7 @@ export circuit revoke_all_grants_with_k256(
 
 // ── Grant lifecycle, device arm jubjub ──────────────────────────────────────
 //
-// The k256 bodies behind the jubjub device seam, which advances auth_nonce
+// The k256 bodies behind the jubjub device seam, which advances the caller nonce
 // and round before the shared chip runs.
 
 export circuit issue_grant_with_jubjub(
@@ -2845,7 +2875,7 @@ export circuit issue_grant_with_jubjub(
     window_len, window_cap, caller
   );
   const challenge = challenge_issue_grant_with_jubjub(
-    kernel.self(), sig_r, pk, grant_id, scope_digest, auth_nonce, grind_nonce
+    approval_domain(grant_generation, grant_revision(grant_id), disclose(read) ? view_revision : 0), sig_r, pk, grant_id, scope_digest, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_issue_grant(
@@ -2890,7 +2920,7 @@ export circuit issue_grant_v3_with_jubjub(
     window_len, window_cap, caller
   );
   const challenge = challenge_issue_grant_v3_with_jubjub(
-    kernel.self(), sig_r, pk, grant_id, scope_digest, auth_nonce, grind_nonce
+    approval_domain(grant_generation, grant_revision(grant_id), disclose(read) ? view_revision : 0), sig_r, pk, grant_id, scope_digest, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_issue_grant(
@@ -2911,7 +2941,7 @@ export circuit revoke_grant_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_revoke_grant_with_jubjub(
-    kernel.self(), sig_r, pk, grant_id, auth_nonce, grind_nonce
+    approval_domain(grant_generation, grant_revision(grant_id), 0), sig_r, pk, grant_id, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_revoke_grant(grant_id);
@@ -2926,7 +2956,7 @@ export circuit revoke_all_grants_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_revoke_all_grants_with_jubjub(
-    kernel.self(), sig_r, pk, auth_nonce, grind_nonce
+    approval_domain(grant_generation, 0, 0), sig_r, pk, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_revoke_all_grants();
@@ -2979,11 +3009,11 @@ circuit require_live_jubjub_point(x: JubjubPoint): [] {
 // BOTH nonce points are bound so neither signature can be lifted into a
 // different pairing. Binds everything the submission fixes — the stored
 // key it opens, the successor key and its derived entry's epoch, the
-// successor recovery key, the current authorisation nonce, and the
+// successor recovery key, the recovery and viewing revisions, and the
 // wall-clock bound the veto window is anchored on — so a delegated prover
 // can produce exactly the submission the recovering party authorised and
-// no other (REC-11). The authorisation nonce makes a cancelled submission
-// unreplayable: cancel is seam-gated and advances it.
+// no other (REC-11). Cancelling advances the recovery revision, preventing
+// replay of the submission.
 export pure circuit challenge_recover_submit(
   self_addr:             ContractAddress,
   recovery_key:          JubjubPoint,
@@ -3137,6 +3167,7 @@ circuit do_publish_recovery_session(
   recovery_phi_len = disclose(phi_len);
   recovery_wrap    = disclose(wrap);
   recovery_version = 1 as Uint<32>;
+  recovery_revision = round;
 }
 
 export circuit publish_recovery_session_with_jubjub(
@@ -3156,8 +3187,8 @@ export circuit publish_recovery_session_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_publish_recovery_session_with_jubjub(
-    kernel.self(), sig_r, pk, new_recovery_pk, session_nonce,
-    phi_1, phi_2, phi_3, phi_4, phi_len, wrap, auth_nonce, grind_nonce
+    approval_domain(0, recovery_revision, view_revision), sig_r, pk, new_recovery_pk, session_nonce,
+    phi_1, phi_2, phi_3, phi_4, phi_len, wrap, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_publish_recovery_session(new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
@@ -3179,8 +3210,8 @@ export circuit publish_recovery_session_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_publish_recovery_session_with_k256(
-    kernel.self(), pk, new_recovery_pk, session_nonce,
-    phi_1, phi_2, phi_3, phi_4, phi_len, wrap, auth_nonce
+    approval_domain(0, recovery_revision, view_revision), pk, new_recovery_pk, session_nonce,
+    phi_1, phi_2, phi_3, phi_4, phi_len, wrap, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_publish_recovery_session(new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
@@ -3195,13 +3226,13 @@ export circuit publish_recovery_session_with_k256(
 // scalar enters the proof — the two signatures are the only private inputs
 // — so the proof may be produced by a delegated prover, who learns nothing
 // it could reuse (REC-11). The challenge binds the successor key, the
-// successor recovery key P', the post-bump epoch, the current nonce, and
+// successor recovery key P', the post-bump epoch, both revisions, and
 // the wall-clock bound, so the prover can produce exactly one submission.
 //
 // Q and P' are checked for small order (the co-signature then establishes
 // possession of Q's prime-order component). The stored P is checked here
 // too, so a weak birth key deployed by a careless client can never open the
-// gate. Binding the expected epoch and nonce rejects a submission built
+// gate. Binding the expected epoch and revision rejects a submission built
 // against stale state (MIP-0013 §8 (a)). The wall-clock upper bound anchors
 // the veto window; the assert rejects a bound that has already passed, so
 // the window cannot be shortened by understating now, and because the bound
@@ -3220,7 +3251,7 @@ export circuit recover_submit(
 ): [] {
   assert(!pending_recovery, "recovery already pending");
   assert(expected_epoch == device_epoch, "stale epoch");
-  assert(expected_nonce == auth_nonce, "stale authorisation nonce");
+  assert(expected_nonce == recovery_revision, "stale recovery revision");
   require_live_jubjub_point(recovery_pk);
   require_live_jubjub_point(successor_pk);
   require_live_jubjub_point(successor_recovery_pk);
@@ -3230,8 +3261,8 @@ export circuit recover_submit(
   assert(successor_recovery_pk != recovery_pk, "recovery commitment reused");
   const post_epoch = ((device_epoch + (1 as Uint<32>)) as Uint<32>);
   const challenge = challenge_recover_submit(
-    kernel.self(), recovery_pk, sig_r_recovery, successor_pk, sig_r_successor,
-    successor_recovery_pk, post_epoch, auth_nonce, now_upper, grind_nonce
+    approval_domain(0, 0, view_revision), recovery_pk, sig_r_recovery, successor_pk, sig_r_successor,
+    successor_recovery_pk, post_epoch, recovery_revision, now_upper, grind_nonce
   );
   // The signers ground the challenge below the JubJub subgroup order
   // (MIP-0013 §5.2), so the scalar image of the cast chain is canonical.
@@ -3254,6 +3285,7 @@ export circuit recover_submit(
   pending_recovery_pk = disclose(successor_recovery_pk);
   pending_not_before  = ((disclose(now_upper) + veto_window) as Uint<64>);
   bump_round();
+  recovery_revision = round;
 }
 
 // Seam-gated cancel (recovery MIP §6 step 5): any live device vetoes a
@@ -3271,6 +3303,7 @@ export circuit recover_submit(
 // asserts nothing about the pending key: a cancel must always be able to
 // clear whatever submission wrote.
 circuit do_recover_cancel(): [] {
+  recovery_revision = round;
   assert(pending_recovery, "no recovery pending");
   pending_recovery    = false;
   pending_entry       = pad(32, "");
@@ -3287,7 +3320,7 @@ export circuit recover_cancel_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_recover_cancel_with_jubjub(
-    kernel.self(), sig_r, pk, auth_nonce, grind_nonce
+    approval_domain(0, recovery_revision, 0), sig_r, pk, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_recover_cancel();
@@ -3300,7 +3333,7 @@ export circuit recover_cancel_with_k256(
   envelope:    Uint<8>,
   device_id: Uint<16>,
 ): [] {
-  const challenge = challenge_recover_cancel_with_k256(kernel.self(), pk, auth_nonce);
+  const challenge = challenge_recover_cancel_with_k256(approval_domain(0, recovery_revision, 0), pk, device_nonce(device_id));
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_recover_cancel();
 }
@@ -3310,8 +3343,7 @@ export circuit recover_cancel_with_k256(
 // existing entry, the successor's precomputed entry is the sole live
 // device, the successor recovery key replaces the consumed one, and the
 // published vector is invalidated (the secret it protected is spent).
-// auth_nonce advances so any authorisation cached against the old state is
-// dead on arrival.
+// The new epoch invalidates every old approval, including those for ID 0.
 export circuit recover_finalise(): [] {
   assert(pending_recovery, "no recovery pending");
   // Block time >= pending_not_before, as the negation of the strict bound.
@@ -3328,6 +3360,8 @@ export circuit recover_finalise(): [] {
   // was pending, before installing the sole authorised successor (AUTH-6).
   devices.resetToDefault();
   devices.insert(0, pending_entry);
+  device_nonces.resetToDefault();
+  device_nonces.insert(0, 0);
   grant_issuers.resetToDefault();
   device_count = 1 as Uint<32>;
   next_device_id = 1;
@@ -3342,6 +3376,6 @@ export circuit recover_finalise(): [] {
   pending_entry       = pad(32, "");
   pending_recovery_pk = ecMul(pending_recovery_pk, 0 as JubjubScalar); // the identity; see do_recover_cancel
   pending_not_before  = 0 as Uint<64>;
-  advance_auth_nonce();
   bump_round();
+  recovery_revision = round;
 }

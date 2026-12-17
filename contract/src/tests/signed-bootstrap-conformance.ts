@@ -173,7 +173,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     assert.ok(saved.transactionId); await recordTx(label, { txId: saved.transactionId! });
     const activated = await account.ledgerState();
     assert.equal(activated.booted, true); assert.equal(activated.device_count, 1n);
-    assert.equal(activated.auth_nonce, 0n); assert.equal(activated.device_epoch, 0n);
+    assert.equal(activated.device_nonces.lookup(0n), 0n); assert.equal(activated.device_epoch, 0n);
     assert.equal(activated.round, pending.round + 1n); assert.deepEqual(activated.boot, new Uint8Array(32));
     assert.equal(activated.pending_not_before, pending.pending_not_before);
     assert.deepEqual(activated.pending_entry, pending.pending_entry);

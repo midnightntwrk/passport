@@ -58,7 +58,7 @@ await runScenario('auth-replay', async () => {
     () => accountTwo.withdrawUnshieldedWithAuth(NIGHT, SPEND, recipient, authForOne),
   );
   const twoUntouched = await accountTwo.ledgerState();
-  if (twoUntouched.auth_nonce !== 0n || twoUntouched.unshielded_balances.lookup(NIGHT) !== FUND) {
+  if (twoUntouched.device_nonces.lookup(0n) !== 0n || twoUntouched.unshielded_balances.lookup(NIGHT) !== FUND) {
     throw new Error('cross-account replay changed account two state');
   }
 
@@ -91,8 +91,8 @@ await runScenario('auth-replay', async () => {
     () => s.account.withdrawShieldedToContractWithAuth(dest, minted.color, SPEND, authShielded, heldCoin),
   );
   const oneAfter = await s.account.ledgerState();
-  if (oneAfter.auth_nonce !== ctx.authNonce) {
-    throw new Error('cross-circuit replay advanced auth_nonce');
+  if (oneAfter.device_nonces.lookup(0n) !== ctx.authNonce) {
+    throw new Error('cross-circuit replay advanced device nonce');
   }
   console.log('  ✓ both replays rejected at the seam; no witness or asset consulted');
 

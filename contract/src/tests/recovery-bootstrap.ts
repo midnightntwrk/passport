@@ -45,7 +45,7 @@ async function activate(sim: AccountSim, device: AnyDevice, salt: Uint8Array) {
 }
 
 async function rotate(sim: AccountSim, device: AnyDevice, counter: bigint, key = bytes()) {
-  const ctx = sim.callContext();
+  const ctx = sim.callContext(device);
   const auth = device.arm === 'jubjub'
     ? device.sign(jubjubChallenges.rotateEncKey(ctx, device.pk, key), counter)
     : device.arm === 'k256'
@@ -56,7 +56,7 @@ async function rotate(sim: AccountSim, device: AnyDevice, counter: bigint, key =
 }
 
 async function cancel(sim: AccountSim, device: AnyDevice, counter: bigint) {
-  const ctx = sim.callContext();
+  const ctx = sim.callContext(device);
   const auth = device.arm === 'jubjub'
     ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
     : device.arm === 'k256'
@@ -83,7 +83,7 @@ function snapshot(sim: AccountSim): string {
   const l = sim.ledger();
   return JSON.stringify({
     boot: l.boot, booted: l.booted, epoch: l.device_epoch,
-    count: l.device_count, devices: [...l.devices], nonce: l.auth_nonce, round: l.round,
+    count: l.device_count, devices: [...l.devices], nonces: [...l.device_nonces], round: l.round,
     pending: l.pending_recovery, pendingEntry: l.pending_entry,
     pendingKey: l.pending_recovery_pk, pendingTime: l.pending_not_before,
     recoveryKey: l.recovery_pk, phi: [...l.recovery_phi], phiLength: l.recovery_phi_len,
@@ -116,7 +116,7 @@ for (const profile of profiles) {
     await rejectsUnchanged(sim, () => activate(sim, original, salt), /already activated/);
     assertConsumed(sim);
     assert.equal(sim.ledger().device_epoch, 1n);
-    assert.equal(sim.ledger().auth_nonce, 1n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
     assert.deepEqual(sim.ledger().recovery_pk, nextRecovery.pk);
     assert.equal(sim.ledger().pending_recovery, false);
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 0n)]);
@@ -146,7 +146,7 @@ for (const profile of profiles) {
     sim.advanceTime(Number(WINDOW));
     await sim.call('recover_finalise');
     assert.equal(sim.ledger().device_epoch, 2n);
-    assert.equal(sim.ledger().auth_nonce, beforeFinalise.auth_nonce + 1n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
     assert.deepEqual(sim.ledger().recovery_pk, laterRecovery.pk);
     assertConsumed(sim);
     assertDevices(sim, [laterSuccessor.entryAt(sim.address, 2n, 0n)]);
@@ -171,7 +171,7 @@ for (const profile of profiles) {
     await activate(sim, original, salt);
     assertConsumed(sim);
     assert.equal(sim.ledger().device_epoch, 0n);
-    assert.equal(sim.ledger().auth_nonce, 0n, 'normal activation does not touch auth_nonce');
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n, 'normal activation starts ID 0 at nonce zero');
     assert.equal(sim.ledger().round, 1n);
     assertDevices(sim, [original.entryAt(sim.address, 0n, 0n)]);
     await rotate(sim, original, 0n);
@@ -204,7 +204,7 @@ for (const profile of profiles) {
     await submit(f);
     await activate(sim, original, salt);
     assert.equal(sim.ledger().pending_recovery, true);
-    assert.equal(sim.ledger().auth_nonce, 0n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
     await cancel(sim, original, 0n);
     assertConsumed(sim);
     assert.equal(sim.ledger().pending_recovery, false);

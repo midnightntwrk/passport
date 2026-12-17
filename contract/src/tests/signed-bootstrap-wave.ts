@@ -32,24 +32,28 @@ const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', f
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 7n) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 8n) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
     new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
-  if (schema < 7n) {
-    // Restore the historical two-row layout, omitting the fields added later.
+  if (schema < 8n) {
+    // Restore the historical row layout, omitting the fields added later.
     // Both the old device set and the new device map are empty at birth.
-    const split = schema === 6n ? 14 : 12;
-    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, split + 15);
+    const split = schema === 7n ? 1 : schema === 6n ? 14 : 12;
+    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, schema === 7n ? 31 : split + 15);
     const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
     const uint8 = new CompactTypeUnsignedInteger(0xffn, 1);
     cells[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(schema) });
-    cells[8] = StateValue.newCell({ alignment: uint8.alignment(), value: uint8.toValue(0n) });
+    if (schema < 7n) cells[8] = StateValue.newCell({ alignment: uint8.alignment(), value: uint8.toValue(0n) });
+    const uint64 = new CompactTypeUnsignedInteger(0xffff_ffff_ffff_ffffn, 8);
+    cells[9] = StateValue.newCell({ alignment: uint64.alignment(), value: uint64.toValue(0n) });
     const row = (values: StateValue[]) => values.reduce((a, v) => a.arrayPush(v), StateValue.newArray());
-    birth.currentContractState.data = new ChargedState(row([row(cells.slice(0, split)), row(cells.slice(split))]));
+    const rows = [row(cells.slice(0, split)), row(cells.slice(split, split + 15))];
+    if (schema === 7n) rows.push(row(cells.slice(split + 15)));
+    birth.currentContractState.data = new ChargedState(row(rows));
   }
   const initial = new ContractState();
   initial.data = ContractState.deserialize(birth.currentContractState.serialize()).data;
@@ -78,9 +82,9 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
     setKey: (value: typeof key | undefined) => { storedKey = value; } };
 }
 
-for (const schema of [4n, 5n, 6n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
+for (const schema of [4n, 5n, 6n, 7n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
   const f = await fixture(1n, true, schema);
-  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 7/);
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 8/);
   assert.equal(f.submitted.length, 0);
 });
 

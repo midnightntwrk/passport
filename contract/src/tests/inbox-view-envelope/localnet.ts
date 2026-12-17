@@ -96,7 +96,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       assert.equal(inbox.type(), 'map'); assert.equal(BigInt(inbox.asMap().keys().length), ledger.inbox_count);
       const inboxFrame = new ContractState(); inboxFrame.data = new ChargedState(StateValue.decode(inbox.encode()));
       return { contractStateBytes: state.serialize().length, inboxFrameBytes: inboxFrame.serialize().length,
-        inboxCount: String(ledger.inbox_count), authNonce: String(ledger.auth_nonce) };
+        inboxCount: String(ledger.inbox_count), authNonce: String(ledger.device_nonces.lookup(0n)) };
     }
     async function appendEnvelope(name: string, entry: Uint8Array) {
       label = name; const before = await stateSize(), started = performance.now();

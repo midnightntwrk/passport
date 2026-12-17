@@ -590,7 +590,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
   await waitForLedger(
     () => account.ledgerState(),
     'jubjub device enrolled',
-    (l) => l.device_count === 2n && l.auth_nonce === l0.auth_nonce + 1n,
+    (l) => l.device_count === 2n && l.device_nonces.lookup(0n) === l0.device_nonces.lookup(0n) + 1n,
   );
   console.log(`  ✓ enrolled: ${enrol.txId}`);
   prerequisites.push({ what: 'add_device_with_k256 (enrol jubjub device)', txId: enrol.txId, outcome: 'accepted' });

@@ -22,7 +22,7 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const addr = bytes(32, 31), otherAddr = bytes(32, 32);
 const owner = new JubjubDevice(5n), grantee = new JubjubGrantee(5n), successor = new JubjubDevice(11n);
 const nextRecovery = new JubjubDevice(13n).pk;
-const ctx = { contractAddress: addr, authNonce: 0n };
+const ctx = { snapshot: null, contractAddress: addr, authNonce: 0n };
 const pk = owner.pk, R = c.compute_public_point_with_jubjub(7n);
 const mod = (n: bigint) => (n % JUBJUB_R + JUBJUB_R) % JUBJUB_R;
 function inverse(n: bigint) {
@@ -58,7 +58,7 @@ if (stage === 'nonces') {
     jubjubChallenges.rotateEncKey(ctx, pk, bytes()),
     jubjubChallenges.addDevice(ctx, pk, bytes()),
     jubjubChallenges.removeDevice(ctx, pk, bytes()),
-    jubjubChallenges.issueGrant(ctx, pk, bytes(), bytes()),
+    jubjubChallenges.issueGrant(ctx, pk, bytes(), bytes(), false),
     jubjubChallenges.revokeGrant(ctx, pk, bytes()),
     jubjubChallenges.revokeAllGrants(ctx, pk),
     jubjubChallenges.recoverCancel(ctx, pk),

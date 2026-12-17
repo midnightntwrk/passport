@@ -108,8 +108,9 @@ The device boot commitment (`midnight:account:boot:r1:v2`) and rolling entry
 (`midnight:account:device:r1:v2`) bind the **public key, RP hash and exact
 origin**, in that declaration order. The policy cannot be changed by the prover.
 Operation challenges use the `midnight:account:auth:r1:v1:<operation>`
-domain and bind account address, key coordinates, arguments, consumed
-witness coin (where applicable) and `auth_nonce`. Coordinates use the
+domain and bind the [schema 8 approval domain](README.md#device-ids),
+enrolment, key coordinates, arguments, consumed witness coin (where
+applicable) and the enrolment's own signing nonce. Coordinates use the
 same 32-byte little-endian recipe as the k256 arm. Signature bytes are
 private proof inputs.
 

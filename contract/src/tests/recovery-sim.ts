@@ -331,7 +331,7 @@ await runScenario('recovery-sim', async () => {
       while ((challenge = bytesToBigIntLE(build(sigRRecovery, sigRSuccessor, grind))) >= JUBJUB_R) grind++;
       const sigSSuccessor = (rSuccessor + challenge * successor.sk) % JUBJUB_R;
       await rejects(
-        () => weak.call('recover_submit', successor.pk, nextRecoveryPk, state.device_epoch, state.auth_nonce, now,
+        () => weak.call('recover_submit', successor.pk, nextRecoveryPk, state.device_epoch, state.recovery_revision, now,
           sigRRecovery, rRecovery, sigRSuccessor, sigSSuccessor, grind),
         'recovery key is the identity',
         'the forgery is refused at the gate: the stored key is checked before any signature is examined',
@@ -387,21 +387,22 @@ await runScenario('recovery-sim', async () => {
     await rejects(() => sim.call('recover_finalise'), 'veto window still open', 'finalisation blocked before the window elapses');
     sim.advanceTime(3600);
     await rejects(() => sim.call('recover_finalise'), 'veto window still open', 'still blocked an hour in');
-    const nonceBeforeCancel = sim.ledger().auth_nonce;
+    const nonceBeforeCancel = sim.ledger().device_nonces.lookup(0n);
+    const revisionBeforeCancel = sim.ledger().recovery_revision;
     await sim.authorised('recover_cancel', (ctx, d) => jubjubChallenges.recoverCancel(ctx, d.pk), []);
     l = sim.ledger();
     assert(l.pending_recovery === false, 'cancel clears the pending record');
     assert(l.device_epoch === l6.device_epoch, 'a cancelled attempt leaves the epoch unchanged');
-    assert(l.auth_nonce === nonceBeforeCancel + 1n, 'cancel advances the authorisation nonce through the seam');
+    assert(l.device_nonces.lookup(0n) === nonceBeforeCancel + 1n, 'cancel advances the authorisation nonce through the seam');
     await rejects(
       () => sim.call('recover_submit', ...firstArgs),
-      'stale authorisation nonce',
-      'the cancelled submission replayed verbatim is rejected (the nonce advanced)',
+      'stale recovery revision',
+      'the cancelled submission replayed verbatim is rejected (the recovery revision advanced)',
     );
-    const stale = sim.recoverSubmitArgs(session.secretField, successor, successorRecoveryPk, BigInt(sim.now), { nonce: nonceBeforeCancel });
+    const stale = sim.recoverSubmitArgs(session.secretField, successor, successorRecoveryPk, BigInt(sim.now), { nonce: revisionBeforeCancel });
     await rejects(
       () => sim.call('recover_submit', ...stale),
-      'stale authorisation nonce',
+      'stale recovery revision',
       'a fresh signature over the pre-cancel nonce is rejected too',
     );
     await rejects(() => sim.call('recover_finalise'), 'no recovery pending', 'nothing to finalise after a cancel');
@@ -427,14 +428,13 @@ await runScenario('recovery-sim', async () => {
     await submitRecovery(sim, session, successor, successorRecoveryPk);
 
     sim.advanceTime(Number(WINDOW) + 60);
-    const nonceBeforeFinalise = sim.ledger().auth_nonce;
     const roundBeforeFinalise = sim.ledger().round;
     const successorEntry = sim.ledger().pending_entry;
     assert(sim.ledger().devices.size() > 0n, 'recovery starts with a nonempty device set');
     await sim.call('recover_finalise');
     l = sim.ledger();
     assert(l.device_epoch === epochBefore + 1n, 'finalisation bumps the device epoch');
-    assert(l.auth_nonce === nonceBeforeFinalise + 1n, 'finalisation advances the authorisation nonce (MIP-0013 §8 d)');
+    assert(l.device_nonces.lookup(0n) === 0n, 'finalisation starts a new enrolment at nonce zero');
     assert(l.round === roundBeforeFinalise + 1n, 'finalisation advances the round counter');
     assert(l.device_count === 1n, 'exactly one device at the new epoch (MIP-0013 §8c)');
     assert(l.devices.size() === 1n, 'finalisation replaces the whole device set (AUTH-6)');
@@ -488,7 +488,7 @@ await runScenario('recovery-sim', async () => {
     const snapshot = () => {
       const state = gs.ledger();
       return JSON.stringify({
-        round: state.round, authNonce: state.auth_nonce, epoch: state.device_epoch,
+        round: state.round, authNonce: state.device_nonces.lookup(0n), epoch: state.device_epoch,
         count: state.device_count, devices: [...state.devices],
         grants: [...state.grants], generation: state.grant_generation,
         balances: [...state.unshielded_balances], inboxCount: state.inbox_count,
@@ -498,7 +498,7 @@ await runScenario('recovery-sim', async () => {
     const issue = async (index: number, owner: JubjubDevice) => {
       const grant = grants[index];
       await gs.authorised('issue_grant',
-        (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, grant.id, scopeDigest(grant.salt, scope)),
+        (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, grant.id, scopeDigest(grant.salt, scope), scope.read),
         [grant.id, ...scopeArgs(scope), grant.salt], owner);
       assert(gs.ledger().grants.lookup(grant.id).epoch === gs.ledger().device_epoch,
         `grant ${index} receives the contract's current epoch`);
@@ -526,7 +526,7 @@ await runScenario('recovery-sim', async () => {
       }));
       for (const entry of entries) {
         await gs.authorised('issue_grant',
-          (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, entry.id, scopeDigest(entry.salt, scope)),
+          (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, entry.id, scopeDigest(entry.salt, scope), scope.read),
           [entry.id, ...scopeArgs(scope), entry.salt]);
       }
       const spendSlot = async (entry: typeof entries[number]) => {
@@ -551,7 +551,7 @@ await runScenario('recovery-sim', async () => {
         `${grantee.arm}: sibling spend does not revive or advance the revoked slot`);
       assert(afterSpend.grants.lookup(entries[1].id).nonce === 1n,
         `${grantee.arm}: same key's other slot still spends`);
-      assert(afterSpend.auth_nonce === beforeSpend.auth_nonce && afterSpend.device_count === beforeSpend.device_count &&
+      assert(afterSpend.device_nonces.lookup(0n) === beforeSpend.device_nonces.lookup(0n) && afterSpend.device_count === beforeSpend.device_count &&
         afterSpend.devices.size() === BigInt(deviceEntries.length) && deviceEntries.every(([id, entry]) => Buffer.from(afterSpend.devices.lookup(id)).equals(entry)),
         `${grantee.arm}: slot-isolated spend preserves device authority`);
     }
@@ -561,12 +561,12 @@ await runScenario('recovery-sim', async () => {
     const expiredId = delegates[0].grantId(gs.address, origin, 250n);
     const expiredScope = { ...scope, expiresAt: BigInt(gs.now - 60) };
     await gs.authorised('issue_grant',
-      (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, expiredId, scopeDigest(expiredSalt, expiredScope)),
+      (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, expiredId, scopeDigest(expiredSalt, expiredScope), expiredScope.read),
       [expiredId, ...scopeArgs(expiredScope), expiredSalt]);
     const beforeExpiredReissue = snapshot();
     const renewalSalt = new Uint8Array(randomBytes(32));
     await rejects(() => gs.authorised('issue_grant',
-      (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, expiredId, scopeDigest(renewalSalt, scope)),
+      (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, expiredId, scopeDigest(renewalSalt, scope), scope.read),
       [expiredId, ...scopeArgs(scope), renewalSalt]), 'grant already active',
       'expired but unrevoked record cannot be reissued');
     assert(snapshot() === beforeExpiredReissue, 'expired-record reissue refusal changes no state');
@@ -581,7 +581,7 @@ await runScenario('recovery-sim', async () => {
       const wrapId = grantee.grantId(gs.address, origin, wrapSlot);
       await gs.call('deposit_unshielded', wrapColor, maxU128);
       await gs.authorised('issue_grant',
-        (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, wrapId, scopeDigest(wrapSalt, wrapScope)),
+        (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, wrapId, scopeDigest(wrapSalt, wrapScope), wrapScope.read),
         [wrapId, ...scopeArgs(wrapScope), wrapSalt]);
       const spend = async (amount: bigint, spentPrev: bigint) => {
         const record = gs.ledger().grants.lookup(wrapId);
@@ -619,7 +619,7 @@ await runScenario('recovery-sim', async () => {
       const foreignSlot = 244n;
       const foreignId = grantee.grantId(gs.address, origin, foreignSlot);
       await gs.authorised('issue_grant',
-        (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, foreignId, scopeDigest(foreignSalt, foreignScope)),
+        (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, foreignId, scopeDigest(foreignSalt, foreignScope), foreignScope.read),
         [foreignId, ...scopeArgs(foreignScope), foreignSalt]);
       // Deliberately supply an adversarial wallet-local witness. This tests
       // the circuit's object guard, before any shielded custody operation.
@@ -662,7 +662,7 @@ await runScenario('recovery-sim', async () => {
     gs.advanceTime(Number(WINDOW) + 60);
     await gs.call('recover_finalise');
     gs.adoptRecoveredDevice(successor);
-    assert(gs.ledger().auth_nonce === preFinalise.auth_nonce + 1n, 'recovery advances the device nonce once');
+    assert(gs.ledger().device_nonces.lookup(0n) === 0n, 'recovery starts the successor at nonce zero');
     assert(gs.ledger().device_epoch === originalGrantEpoch + 1n, 'recovery advances the grant-invalidating epoch');
     assert(originalDeviceEntries.every(([, entry]) => !Buffer.from(gs.ledger().devices.lookup(0n)).equals(entry)), 'recovery retires every previous device entry');
     for (let i = 0; i < grants.length; i++) await refuse(i, `grant ${i} cannot spend after recovery`);
@@ -699,7 +699,7 @@ await runScenario('recovery-sim', async () => {
       await signedSpend(i)();
       const after = gs.ledger();
       assert(after.grants.lookup(grant.id).nonce === 1n, 'fresh successor-issued grant spends once');
-      assert(after.auth_nonce === before.auth_nonce && after.device_count === before.device_count,
+      assert(after.device_nonces.lookup(0n) === before.device_nonces.lookup(0n) && after.device_count === before.device_count,
         'grant spend preserves the device nonce and count');
       assert(deviceEntries.length === Number(after.devices.size()) && deviceEntries.every(([id, entry]) => Buffer.from(after.devices.lookup(id)).equals(entry)),
         'grant spend preserves every device entry');

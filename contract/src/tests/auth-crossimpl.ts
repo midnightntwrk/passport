@@ -59,7 +59,7 @@ await runScenario('auth-crossimpl', async () => {
   );
 
   step('Rust device signs a withdrawal; TS proves and submits it');
-  const ctx = await s.account.callContext();
+  const ctx = await s.account.callContext(deviceId);
   const sig = rustSignWithdrawUnshieldedK256({
     sk: rust.sk,
     contractAddress: ctx.contractAddress,
@@ -67,6 +67,7 @@ await runScenario('auth-crossimpl', async () => {
     amount: SPEND,
     recipient,
     authNonce: ctx.authNonce, deviceId,
+    networkContext: ctx.snapshot.network_context, deviceEpoch: ctx.snapshot.device_epoch,
   });
   details.challenge = sig.challenge;
   // The Rust device was registered by add_device, so its rolling entry

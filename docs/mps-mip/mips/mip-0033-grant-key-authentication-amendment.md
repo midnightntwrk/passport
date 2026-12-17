@@ -510,7 +510,7 @@ Apply these changes to the base MIP's combined conformance profile.
 **Alternative proposal.** [Passport #300](https://github.com/midnightntwrk/passport/pull/300)
 uses the [issuing enrolment](per-device-authorisation-amendment.md#4-grants-reissue-and-removal)
 to decide which grants become unusable. The proposal below uses the holder's
-key. It describes a separate design from schema 7.
+key. It describes a separate design from schemas 7 and 8.
 
 These requirements extend the schema-6 profile. Once removal commits, the ACC MUST refuse attempts
 by the removed device's key to authenticate actions or spend funds through any earlier grant.

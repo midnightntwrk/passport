@@ -10,6 +10,7 @@ import { equalBytes } from './webauthn.js';
 import { originHash, type AnyDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
 import { assertBootstrapNetwork, deriveBootstrapNetwork, type BootstrapNetworkConfig } from './signed-bootstrap.js';
 import { checkGrantExpiry, type GrantPreflightOptions } from './grant-preflight.js';
+import { approvalDomain, type CallContext } from './approval.js';
 import { allCircuits } from './wave-deploy.js';
 import type { GrantAuthenticationWitness } from './witnesses.js';
 
@@ -270,8 +271,9 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   return { permission: AUTHENTICATE, snapshot, network, chain: expected.caip2Id, issuers, profiles, granteeSchemes };
 }
 
-export function signAuthenticationIssue(device: AnyDevice, account: Uint8Array, id: Uint8Array, digest: Uint8Array, nonce: bigint, counter: bigint) {
-  const a = { bytes: account };
+export function signAuthenticationIssue(device: AnyDevice, ctx: CallContext, id: Uint8Array, digest: Uint8Array, counter: bigint) {
+  const a = approvalDomain(ctx, 'grant', id);
+  const nonce = ctx.authNonce;
   switch (device.arm) {
     case 'jubjub': return device.sign((r, g) => pureCircuits.challenge_issue_auth_grant_with_jubjub(a, r, device.pk, id, digest, nonce, g), counter);
     case 'k256': return device.sign(pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, nonce), counter);

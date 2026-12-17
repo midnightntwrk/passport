@@ -42,7 +42,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     const origin = originHash('https://grant.example'), salt = new Uint8Array(32).fill(9);
     const id = grantee.grantId(payer.address, origin, 0n);
     const scope = spendScope({ withdrawUnshieldedToContract: true, color, recipient: payee.address, cap: amount, expiresAt: 0n });
-    await payer.authorised('issue_grant_v3', (ctx, device) => jubjubChallenges.issueGrantV3(ctx, device.pk, id, scopeDigest(salt, scope)),
+    await payer.authorised('issue_grant_v3', (ctx, device) => jubjubChallenges.issueGrantV3(ctx, device.pk, id, scopeDigest(salt, scope), scope.read),
       [id, ...scopeArgs(scope), salt]);
     opening = openingOf(scope, salt, origin, 0n);
   }
@@ -137,7 +137,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
           }
         }
         const beforeAccounts = [payer, payee].map(account => account.state.state.encode());
-        const beforeAuthNonce = payer.ledger().auth_nonce;
+        const beforeAuthNonce = payer.ledger().device_nonces.lookup(0n);
         const grantId = route === 'grant' ? grantee.grantId(payer.address, opening!.originHash, opening!.slot) : undefined;
         const beforeGrantNonce = grantId ? payer.ledger().grants.lookup(grantId).nonce : undefined;
         const withoutReceipt = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', input.tx.serialize());
@@ -169,7 +169,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
           }
         }
         assert.deepEqual([payer, payee].map(account => account.state.state.encode()), beforeAccounts);
-        assert.equal(payer.ledger().auth_nonce, beforeAuthNonce);
+        assert.equal(payer.ledger().device_nonces.lookup(0n), beforeAuthNonce);
         if (grantId) assert.equal(payer.ledger().grants.lookup(grantId).nonce, beforeGrantNonce);
         return input;
       } },
@@ -187,7 +187,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
     ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
     : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
-  await t.test('the standalone payment helper uses the schema 7 account executable', async () => {
+  await t.test('the standalone payment helper uses the schema 8 account executable', async () => {
     const prepared = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
     let args: unknown[];
     if (route === 'device') {
@@ -393,8 +393,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     assert.deepEqual(order, ['prove', 'balance', 'submit']);
   }
 
-  // A different device advances only its own rolling entry and the shared
-  // auth_nonce. The originally approved device is still enrolled at its counter.
+  // A different device advances only its own entry and signing position.
   const other = await payer.enrolDevice();
   const pinned = states.get(payer.addressHex)!;
   pinned.data = payer.state;
@@ -402,10 +401,16 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   const newKey = new Uint8Array(32).fill(7);
   await payer.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, newKey), [newKey], other);
   const after = payer.ledger();
-  assert.equal(after.auth_nonce, before.auth_nonce + 1n);
+  assert.equal(after.device_nonces.lookup(other.deviceId), before.device_nonces.lookup(other.deviceId) + 1n);
+  assert.equal(after.device_nonces.lookup(0n), before.device_nonces.lookup(0n));
   const approvedEntry = payer.device.entryAt(payer.address, before.device_epoch, 1n);
   assert.deepEqual(before.devices.lookup(0n), approvedEntry);
   assert.deepEqual(after.devices.lookup(0n), approvedEntry);
+  // Only a subsequent approval by the payer should trip the device check.
+  pinned.data = payer.state;
+  const nextKey = new Uint8Array(32).fill(8);
+  await payer.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, nextKey), [nextKey]);
+  assert.equal(payer.ledger().device_nonces.lookup(0n), after.device_nonces.lookup(0n) + 1n);
   for (const stage of ['approval', 'DUST retry'] as const) {
     await t.test(`a changed device auth nonce during ${stage} stops the next proof`, async t => {
       const signer = t.mock.method(payer.device, 'sign');

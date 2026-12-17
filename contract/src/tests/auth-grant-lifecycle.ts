@@ -1,4 +1,4 @@
-// Execute the schema-7 Compact issuers and revocation paths against local ledger state.
+// Execute the schema-8 Compact issuers and revocation paths against local ledger state.
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -107,7 +107,7 @@ async function lifecycle(owner: AnyDevice) {
   const authArgsFor = async (salt: Uint8Array, expiresAt: number, audience = callers, network = sim.ledger().network_context) => {
     const p = authenticationPolicy(sim.address, { operation: vectorScope.operation, callers: audience, expires_at: expiresAt }, salt);
     const hash = c.derive_auth_grant_scope_digest({ bytes: sim.address }, network, p.policy, BigInt(expiresAt));
-    const auth = await signAuthenticationIssue(owner, sim.address, id, hash, sim.ledger().auth_nonce, counter);
+    const auth = await signAuthenticationIssue(owner, sim.callContext(owner), id, hash, counter);
     return [id, operation, p.count, p.c0, p.c1, BigInt(expiresAt), salt, ...authArgs(auth)];
   };
   const submitAuth = async (args: unknown[]) => {
@@ -122,8 +122,8 @@ async function lifecycle(owner: AnyDevice) {
     const hash = scopeDigest(salt, scope), ctx = sim.callContext();
     const builder = v3 ? 'issueGrantV3' : 'issueGrant';
     const auth = owner.arm === 'jubjub'
-      ? owner.sign(jubjubChallenges[builder](ctx, owner.pk, id, hash), counter)
-      : await owner.sign((owner.arm === 'k256' ? k256Challenges : p256Challenges)[builder](ctx, owner.pk, id, hash), counter);
+      ? owner.sign(jubjubChallenges[builder](ctx, owner.pk, id, hash, scope.read), counter)
+      : await owner.sign((owner.arm === 'k256' ? k256Challenges : p256Challenges)[builder](ctx, owner.pk, id, hash, scope.read), counter);
     return [id, ...scopeArgs(scope), salt, ...authArgs(auth)];
   }
   const submitOrdinary = async (v3: boolean, args: unknown[]) => {
@@ -161,7 +161,7 @@ async function lifecycle(owner: AnyDevice) {
     await assert.rejects(() => submitAuth(changed));
   }
   await assert.rejects(async () => submitAuth(await authArgsFor(random(), 0, callers, random())));
-  assert.equal(sim.ledger().auth_nonce, 0n);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
   assert.equal(sim.ledger().auth_grants.member(id), false);
 
   // Both successful signatures were made against the same prestate. Settling one
@@ -169,14 +169,14 @@ async function lifecycle(owner: AnyDevice) {
   const racingOrdinary = await ordinaryArgs(false);
   await submitAuth(sample);
   const authRecord = sim.ledger().auth_grants.lookup(id);
-  assert.deepEqual(authRecord, { epoch: 0n, gen: 0n, issued_at: 1n, nonce: 0n, active: true, expires_at: 0n,
+  assert.deepEqual(authRecord, { epoch: 0n, gen: 0n, issued_at: sim.ledger().round, nonce: 0n, active: true, expires_at: 0n,
     policy: c.derive_auth_grant_policy({ bytes: sim.address }, sample[6] as Uint8Array, operation, 2n,
       addr(callers[0]), addr(callers[1])) });
   assert.equal(sim.ledger().grants.member(id), false);
   assert.equal(ordinarySignIn(sim, id, authRecord.issued_at), false);
   await assert.rejects(() => submitOrdinary(false, racingOrdinary), /unknown device/);
   for (const v3 of [false, true]) await assert.rejects(() => issueOrdinary(v3), /grant already active/);
-  assert.equal(sim.ledger().auth_nonce, 1n);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
   await revoke();
 
   for (const v3 of [false, true]) {
@@ -184,7 +184,7 @@ async function lifecycle(owner: AnyDevice) {
     await issueOrdinary(v3);
     const ordinary = sim.ledger().grants.lookup(id);
     assert.ok(ordinary.issued_at > authRecord.issued_at);
-    assert.equal(sim.ledger().auth_grants.lookup(id).active, false);
+    assert.equal(sim.ledger().auth_grants.member(id), false);
     assert.equal(ordinarySignIn(sim, id, ordinary.issued_at), true);
     assert.equal(ordinarySignIn(sim, id, authRecord.issued_at), false);
     await assert.rejects(() => submitAuth(racingAuth), /unknown device/);
@@ -200,9 +200,9 @@ async function lifecycle(owner: AnyDevice) {
     assert.equal(ordinarySignIn(sim, id, expired.issued_at), false);
     await revoke();
     assert.deepEqual(sim.ledger().auth_grants.lookup(id), { ...expired, active: false });
-    const nonce = sim.ledger().auth_nonce;
-    await assert.rejects(() => revoke(), /grant not live/);
-    assert.equal(sim.ledger().auth_nonce, nonce);
+    const nonce = sim.ledger().device_nonces.lookup(0n);
+    await assert.rejects(() => revoke(), /unknown grant/);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), nonce);
   }
 
   await issueOrdinary(true, BigInt(sim.now - 1));
@@ -221,8 +221,8 @@ async function lifecycle(owner: AnyDevice) {
   if (owner.arm !== 'jubjub') return;
   // Exhaustion cannot reset issued_at or reactivate earlier epochs/generations.
   const before = sim.state;
-  sim.setCounter('auth_nonce', (1n << 64n) - 1n);
-  assert.equal(sim.ledger().auth_nonce, (1n << 64n) - 1n);
+  sim.setCounter('device_nonce', (1n << 64n) - 1n);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), (1n << 64n) - 1n);
   await assert.rejects(() => issueAuth(), /authorisation nonce exhausted/);
   sim.state = before;
   sim.setCounter('grant_generation', 0xffff_ffffn);

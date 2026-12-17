@@ -186,7 +186,7 @@ function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin =
   const providers = { privateStateProvider: provider };
   const client = () => {
     const account = Reflect.construct(CustodyAccount, [bytesToHex(address), address, { ...providers }, 'multi-coin', { callTx }]) as CustodyAccount;
-    account.ledgerState = async () => ({ spec_version: 7n, auth_nonce: 0n, device_epoch: 0n,
+    account.ledgerState = async () => ({ spec_version: 8n, device_nonces: { member: () => true, lookup: () => 0n }, network_context: new Uint8Array(32).fill(1), device_epoch: 0n,
       grant_generation: 0n, enc_key: enc,
       devices: { member: () => true, lookup: () => signer.entryAt(address, 0n, 0n) },
       grant_issuers: { member: () => true, lookup: () => 0n },
@@ -199,7 +199,8 @@ function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin =
   const scope = spendScope({ withdrawShielded: twin === 'user', withdrawShieldedToContract: twin === 'contract',
     color: colour, cap: 100n, expiresAt: 0n, readPkHash: b(13) });
   const opening = openingOf(scope, b(11), b(12), 0n);
-  const context = { contractAddress: address, authNonce: 0n };
+  const context = { contractAddress: address, authNonce: 0n,
+    snapshot: { network_context: new Uint8Array(32).fill(1), device_epoch: 0n } as any };
   const grantContext = { contractAddress: address, grantId: signer.arm && mode === 'grant'
     ? signer.grantId(address, opening.originHash, opening.slot) : b(0), issuedAt: 4n, grantNonce: 5n };
   const builderFor = (selected: QualifiedCoin, amount = 1n) => {
@@ -440,7 +441,7 @@ for (const twin of ['user', 'contract'] as const) {
       sim.privateState = next.currentPrivateState;
       assert.ok(sim.privateState.spentCoins?.[id]);
       assert.deepEqual(liveIds(sim.privateState), deposits.slice(counter + 1).map(coinId));
-      assert.equal(sim.ledger().auth_nonce, BigInt(counter + 1));
+      assert.equal(sim.ledger().device_nonces.lookup(0n), BigInt(counter + 1));
     }
   });
 }
@@ -462,7 +463,7 @@ test('generated runtime refuses authorisation signed over a different qualified 
   }
   assert.ok(inRange, 'bounded search found a canonical mismatched challenge');
   sim.privateState = withSelectedCoin(withCoin(twoCoins(), { ...coin(2, 20n), mtIndex: served.mt_index }), served);
-  const before = copy(sim.privateState), nonce = sim.ledger().auth_nonce;
+  const before = copy(sim.privateState), nonce = sim.ledger().device_nonces.lookup(0n);
   await assert.rejects(() => sim.call('withdraw_shielded_with_jubjub', { bytes: recipient }, colour, 1n, ...authArgs(auth)), error => {
     const message = String(error);
     assert.match(message, /invalid signature/i);
@@ -470,5 +471,5 @@ test('generated runtime refuses authorisation signed over a different qualified 
     return true;
   });
   assert.deepEqual(sim.privateState, before, 'rejected runtime call does not persist the consumed witness state');
-  assert.equal(sim.ledger().auth_nonce, nonce);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), nonce);
 });

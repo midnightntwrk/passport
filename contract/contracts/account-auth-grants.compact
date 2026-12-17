@@ -88,13 +88,13 @@ circuit register_grant_issuer(grant_id: Bytes<32>, device_id: Uint<16>): [] {
     const ordinary = grants.lookup(id);
     assert(!live || !ordinary.active || ordinary.epoch != device_epoch || ordinary.gen != grant_generation,
            "grant already active");
-    if (!live) { grants.remove(id); }
+    grants.remove(id);
   }
   if (auth_grants.member(id)) {
     const auth = auth_grants.lookup(id);
     assert(!live || !auth.active || auth.epoch != device_epoch || auth.gen != grant_generation,
            "grant already active");
-    if (!live) { auth_grants.remove(id); }
+    auth_grants.remove(id);
   }
   grant_issuers.insert(id, disclose(device_id));
 }
@@ -103,7 +103,7 @@ circuit do_issue_auth_grant(device_id: Uint<16>, grant_id: Bytes<32>, expires_at
   const id = disclose(grant_id);
   register_grant_issuer(id, device_id);
   auth_grants.insert(id, AuthGrant {
-    epoch: device_epoch, gen: grant_generation, issued_at: auth_nonce, nonce: 0,
+    epoch: device_epoch, gen: grant_generation, issued_at: round, nonce: 0,
     active: true, expires_at: disclose(expires_at), policy: disclose(policy)
   });
 }
@@ -116,7 +116,7 @@ export circuit issue_auth_grant_with_jubjub(
 ): [] {
   const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
   const challenge = challenge_issue_auth_grant_with_jubjub(
-    kernel.self(), sig_r, pk, grant_id, digest, auth_nonce, grind_nonce);
+    approval_domain(grant_generation, grant_revision(grant_id), 0), sig_r, pk, grant_id, digest, device_nonce(device_id), grind_nonce);
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_issue_auth_grant(device_id, grant_id, expires_at, policy);
 }
@@ -128,7 +128,7 @@ export circuit issue_auth_grant_with_k256(
   device_id: Uint<16>,
 ): [] {
   const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
-  const challenge = challenge_issue_auth_grant_with_k256(kernel.self(), pk, grant_id, digest, auth_nonce);
+  const challenge = challenge_issue_auth_grant_with_k256(approval_domain(grant_generation, grant_revision(grant_id), 0), pk, grant_id, digest, device_nonce(device_id));
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_issue_auth_grant(device_id, grant_id, expires_at, policy);
 }

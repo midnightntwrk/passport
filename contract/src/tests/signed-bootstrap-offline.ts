@@ -140,7 +140,7 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
 
 test('B01/B07/B08: deploy first, deposit before activation, install exactly one target and preserve unrelated state', async () => {
   const f = await dormant();
-  assert.equal(f.sim.ledger().spec_version, 7n);
+  assert.equal(f.sim.ledger().spec_version, 8n);
   assert.equal(f.sim.ledger().next_device_id, 0n);
   assert.equal(f.sim.ledger().booted, false);
   assert.equal(f.sim.ledger().devices.size(), 0n);
@@ -153,7 +153,7 @@ test('B01/B07/B08: deploy first, deposit before activation, install exactly one 
   const l = f.sim.ledger();
   assert.equal(l.booted, true); assert.deepEqual(l.boot, zero);
   assert.equal(l.round, round + 1n); assert.equal(l.device_count, 1n);
-  assert.equal(l.device_epoch, 0n); assert.equal(l.auth_nonce, 0n);
+  assert.equal(l.device_epoch, 0n); assert.equal(l.device_nonces.lookup(0n), 0n);
   assert.deepEqual([...l.devices], [[0n, a.passkey.device.entryAt(f.sim.address, 0n, 0n)]]);
   assert.equal(l.next_device_id, 1n);
   assert.deepEqual(snapshotPreserved(f.sim), before);
@@ -162,7 +162,7 @@ test('B01/B07/B08: deploy first, deposit before activation, install exactly one 
   const key = bytes(), auth = await a.passkey.device.sign(p256Challenges.rotateEncKey(f.sim.callContext(), a.passkey.pk, key), 0n);
   await f.sim.call('rotate_enc_key_with_p256', key, ...authArgs(auth));
   assert.deepEqual(f.sim.ledger().enc_key, key, 'installed entry is usable by the approved passkey');
-  assert.equal(f.sim.ledger().auth_nonce, 1n);
+  assert.equal(f.sim.ledger().device_nonces.lookup(0n), 1n);
 });
 
 test('B02/B03: modified public keys, policies, nonce points and signatures fail without state changes', async () => {

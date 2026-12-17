@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (70 circuits in schema 7):
+// deploys in budgeted waves (70 circuits in schema 8):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -136,8 +136,8 @@ export const allCircuits = (): string[] => [
   ...AUTHENTICATION_CIRCUITS,
 ];
 
-// Check the local executable separately from the live ledger. An older
-// bundle would otherwise build owner calls without an enrolment ID.
+// The roster alone does not distinguish schemas 7 and 8. Check the live
+// ledger (or constructor state) separately with readAccountLedger.
 export function accountExecutable(
   bundle: CompiledContract.CompiledContract<CompactContract.Any, any>,
 ): ReturnType<typeof ContractExecutable.make<CompactContract.Any, any>> {
@@ -145,7 +145,7 @@ export function accountExecutable(
   const ids = new Set<string>(executable.getProvableCircuitIds());
   const roster = allCircuits();
   if (ids.size !== roster.length || roster.some(id => !ids.has(id))) {
-    throw new Error('account_not_capable: schema 7 account bundle required');
+    throw new Error('account_not_capable: schema 8 account bundle required');
   }
   return executable;
 }
@@ -401,7 +401,7 @@ export interface WaveDeployOptions {
  * a remove-and-insert update REPLACES an operation's verifier key, and a
  * `ContractOperation` carries nothing but that key, so whoever holds the
  * signing key can substitute their own relation for `withdraw_shielded_with_*`
- * and release the account's assets with no device signature and no auth_nonce
+ * and release the account's assets with no device signature and no device nonce
  * advance. That is a path around the seam the contract header calls the gate
  * on every asset-releasing circuit, and a single key holding it contradicts
  * the 1-of-n device model MIP-0013 specifies.

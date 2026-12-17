@@ -187,7 +187,7 @@ function entryChecks(arm: string, device: JubjubDevice | K256Device, other: Jubj
 }
 
 await runScenario('unit-offline', async () => {
-  const ctx: CallContext = { contractAddress: new Uint8Array(randomBytes(32)), authNonce: 0n };
+  const ctx: CallContext = { snapshot: null, contractAddress: new Uint8Array(randomBytes(32)), authNonce: 0n };
   const color = new Uint8Array(32);
   const recipient = new Uint8Array(randomBytes(32));
 
@@ -317,7 +317,7 @@ await runScenario('unit-offline', async () => {
       Buffer.from(pureCircuits.derive_grant_id_with_k256({ bytes: addr }, kDevice.pk, K256_ENVELOPE_NONE, color, 10n))),
     '[k256] independent grant fixture matches a valid key');
     assert(Buffer.from(k256AddDeviceChallengeFixture(addr, kDevice.pk, color, 7n)).equals(
-      Buffer.from(k256Challenges.addDevice({ contractAddress: addr, authNonce: 7n }, kDevice.pk, color))),
+      Buffer.from(k256Challenges.addDevice({ snapshot: null, contractAddress: addr, authNonce: 7n }, kDevice.pk, color))),
     '[k256] independent add-device challenge fixture matches a valid key');
   }
 

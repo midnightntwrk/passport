@@ -18,7 +18,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Schema 7 accounts can commit to
+**Signed first-passkey bootstrap.** Schema 8 accounts can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -38,12 +38,12 @@ Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 7`**. The deployment roster has **70 on-chain circuits**.
-Schema 7 adds `rotate_device_with_<arm>` for all three owner arms and changes
-the device ledger and authorisation arguments. See [device IDs](#device-ids).
-**The reference wallet supports schema 7 only.** Connection checks the live
+The constructor sets **`spec_version = 8`**. The deployment roster has **70 on-chain circuits**.
+Schema 8 assigns an independent signing nonce to every enrolment on all
+three owner arms. See [device IDs](#device-ids).
+**The reference wallet supports schema 8 only.** Connection checks the live
 layout and version before accessing private state. Deployment and resume use
-the schema 7 roster. For an earlier pre-release account or checkpoint, deploy
+the schema 8 roster. For an earlier pre-release account or checkpoint, deploy
 a fresh account and set up its recovery, devices and grants again. The wallet
 provides no migration of balances, grants or addresses.
 
@@ -57,7 +57,7 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 7 and the recognised payment verifier keys on both sides. Before requesting approval, it
+schema 8 and the recognised payment verifier keys on both sides. Before requesting approval, it
 checks that the two accounts are distinct and the payer's mirror covers the amount
 in the selected color. K256 contract payments require envelope 0 whether the
 signer is the owner's device or a grantee. An enrolled K256 device can issue
@@ -131,7 +131,7 @@ settlement under concurrent payers still need separate evidence. Run
 regressions alongside the new offline cases.
 
 Run `npm run test:unshielded-contract-keyed` after a keyed build to test payments
-between two schema 7 accounts. The proving provider needs the payer's proving keys.
+between two schema 8 accounts. The proving provider needs the payer's proving keys.
 
 For public reads, use `readAccountLedger(state.data)` to check the layout and
 `spec_version` before reading fields. For example,
@@ -200,32 +200,48 @@ several enrolments. Use `removeDeviceById` if only the ID is available.
 Both `addDevice` and `addDeviceEntry` return `{ txId, deviceId }`. Save the ID
 with the account and epoch before the device rotates its credential.
 
-In the Rust signer's `derive_grant` request, set `device.device_id` to the
-issuing or revoking enrolment's numeric ID. Omitting it selects ID 0 and
-preserves the legacy encoding. For k256, apply the envelope directly to the
-returned challenge. Jubjub returns the signed approval. The grantee's
-`sign_grant` request uses the grant's own nonce.
+**Concurrent rotation.** A phone can sign `removeDeviceById(phone, laptopId)`
+once. Even if the laptop rotates its key twice and issues a grant before the
+removal executes, the original approval still works. Removal disables every
+grant issued by that laptop ID. A pending `revokeGrant(phone, grantId)`
+also survives the issuer's rotation and the grantee's use of the grant.
+It cannot revoke a later issuance under the same grant ID.
 
-**Concurrent rotation.** If a laptop rotates its key, a phone can still call
-`removeDeviceById(phone, laptopId)` or `revokeGrant(phone, grantId)` with
-the original ID. Both approvals sign the account's shared `auth_nonce`.
-If the rotation lands first, the nonce advances and the pending approval
-fails. Check the device epoch and, for a grant, its `issued_at` before
-signing again. Recovery can reuse a device ID, and reissue can reuse a grant ID.
-Repeated owner actions can keep forcing retries. Spending or authenticating
-with a grant leaves `auth_nonce` unchanged.
+Each enrolment has a public `device_nonces[id]` starting at zero. Each
+successful owner call advances only the caller's nonce, including rotation.
+Rotation resets only the private credential use counter. A second approval
+from the same ID at the same nonce becomes stale when the first executes.
+Recovery starts a new epoch and invalidates all earlier approvals. Grant use
+advances the grant's own nonce. The account still advances `round` to order
+state changes and assign each grant a unique `issued_at` at issuance.
+An owner signature never includes the current account round.
 
-The [MIP amendments for independent device counters](../docs/mps-mip/mips/per-device-authorisation-amendment.md)
-propose a separate signing nonce for each enrolment. Under that proposal,
-the phone could reuse its approval after the laptop rotates, although the
-prover might need to rebuild the transaction. Schema 7 still requires a
-fresh signature in this case.
+A stale transaction may need rebuilding and proving again. Retain the
+approval only while the caller, epoch, nonce, target and operation-specific
+versions still match. A device remains an owner until removal executes.
+It can act first, including removing the phone. Signing a removal reserves
+neither ordering nor priority on the network.
+
+For manual signing, use `await account.callContext(device)` to read the nonce
+and signing inputs together. Supply the selected ID as `device_id` for Rust
+`sign` requests and as `device.device_id` for `derive_grant` (default 0).
+Both take `network_context`, `device_epoch` and the selected ID's `auth_nonce`
+at the same level as `device_id`. Grant management also takes
+`grant_generation`, `prior_issued_at` (zero when the ID has no issuance in
+that epoch and generation, retained on revocation), and `view_revision`.
+Apply the k256 envelope directly to the returned challenge. Jubjub returns
+the signed approval. The grantee's `sign_grant` uses the grant's own nonce.
+
+See the [schema 8 signing inputs](../docs/mps-mip/mips/per-device-authorisation-amendment.md#schema-8-implementation-in-passport-300)
+for the operation-specific bindings and how the deployed format would differ
+from the proposed MIP signing bytes.
 
 The wallet supplies the inner entry derived for the account, current epoch and
 counter zero on enrolment and rotation. The contract binds the assigned ID to
-the stored commitment and the caller ID to device approvals. ID 0 retains the
-original entry and challenge formats. Other IDs use `bind_device_entry` and
-`bind_device_challenge` before signature grinding or envelope processing.
+the stored commitment and the caller ID to device approvals. Every owner
+challenge commits to the network, account and epoch, including ID 0. For
+nonzero IDs, `bind_device_entry` and `bind_device_challenge` also wrap the
+entry and challenge with the ID before grinding or envelope processing.
 IDs are public and link activity across counter and key changes. They do not
 prove key uniqueness or hide a known candidate key. Under the
 [revocation scope agreed in #192](https://github.com/midnightntwrk/passport/issues/192),
@@ -251,7 +267,7 @@ configuration or publish a usable session while a device remains available.
 Ordinary grantees live in the `grants` map. Authentication grants live in `auth_grants`. Withdrawal checks bind the grantee,
 operation, object, scope openings, nonce, expiry, and quantitative bounds.
 Grant calls settle their own record without rolling the owner's entries or
-advancing `auth_nonce`; `revoke_all_grants` advances `grant_generation` and
+advancing any device nonce. `revoke_all_grants` advances `grant_generation` and
 clears both maps and the issuer index. An optional immediate-contract-caller pin is checked through
 `kernel.caller()`, not a caller-supplied address. It does not authenticate a
 browser origin or the calling circuit. See [GRANTS-CALLER.md](GRANTS-CALLER.md).
@@ -306,7 +322,7 @@ when the delegate rotates keys.
 
 | Event | What the dApp should do |
 |---|---|
-| The owner replaces an enrolled device | In schema 7, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
+| The owner replaces an enrolled device | In schema 8, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
@@ -346,7 +362,7 @@ belong to upstream submission/numbering, not a locally invented number.
 
 The [draft register](../docs/mps-mip/README.md) tracks canonical links.
 Implementation and evidence are distinct from publication, independent review,
-and Path to Active acceptance. The wallet checks for schema 7 before
+and Path to Active acceptance. The wallet checks for schema 8 before
 collecting a grant signature or submitting a pre-signed issuance. Every
 grant scope includes `caller_commit`, even for unrestricted grants.
 
@@ -621,7 +637,7 @@ whole-wallet recovery.
 
 ## Known issues and remaining validation
 
-1. **Revocation covers one enrolment.** Schema 7 removes the ID and
+1. **Revocation covers one enrolment.** Schema 8 removes the ID and
    disables grants issued by that ID. The same key can remain enrolled
    under another ID. See [device IDs](#device-ids) and the historical
    schema-6 behaviour in erratum 8.
@@ -811,7 +827,7 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:custody-shielded`, `test:custody-discovery`, `test:custody-payments`, `test:leak-audit` | MIP-0012 Testing 1–5, 7–8; historical receipts in `evidence/cust-*.json`. |
 | `test:custody-unshielded` | MIP-0012 Testing 6; distinguish its NIGHT funding from non-native grant tests. |
 | `test:grants-offline`, `test:grants-conformance`, `test:grants-unshielded` | [E1](GRANTS-E1.md), [E2](GRANTS-E2.md), [E3](GRANTS-E3.md), and `evidence/grants-e4-*.json`; later additions are in [GRANTS-COMPLETION.md](GRANTS-COMPLETION.md). `GRANTS_E2_GROUPS` and `GRANTS_E4_GROUPS` truncate their own scenario sequences; they do not select recovery scenarios. |
-| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 7 grant issuance, rejection of archived accounts and immediate caller checks. |
+| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 8 grant issuance, rejection of archived accounts and immediate caller checks. |
 | `test:p256-offline`, `test:p256`, `test:p256-browser`, `verify:p256-browser` | Fixed WebAuthn profile, proving samples, interactive real-browser experiment and recorded-assertion verification; [profile and evidence](WEBAUTHN.md). |
 | `test:ledger-flex-offline`, `test:ledger-flex-grant` | Captured Ledger signature checks and an interactive localnet grant spend/revocation experiment; [setup and evidence boundaries](WEBAUTHN.md#ledger-flex-grant-experiment). |
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
@@ -844,7 +860,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. Schema 7 supports mode 0.
+   envelope/policy fields where required. Schema 8 supports mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.
@@ -901,7 +917,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    clean key-generation run. The explicit future-epoch, differing-counter,
    pending-device-enrolment and all-scheme retirement matrix remains broader
    than that run. Individual device removal remains separate (erratum 8).
-8. **Historical behaviour through schema 6.** See [schema 7](#device-ids) for the current enrolment and issuer rules.
+8. **Historical behaviour through schema 6.** See [schema 8](#device-ids) for the current enrolment and issuer rules.
 
    **MIP-0013 §6 removal removes an entry, not a device, so revocation does
    not revoke.** The device set holds single-use entries and carries no

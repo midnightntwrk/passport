@@ -235,7 +235,7 @@ await runScenario('recovery-offline', async () => {
 
   step('challenge domain separation for the new operations (AUTH-3)');
   const device = JubjubDevice.generate();
-  const ctx: CallContext = { contractAddress: addr, authNonce: 0n };
+  const ctx: CallContext = { snapshot: null, contractAddress: addr, authNonce: 0n };
   const phiTuple = [phi[0], phi[1], phi[2], 0n] as const;
   const publishBuilder = jubjubChallenges.publishRecoverySession(
     ctx, device.pk, commitment, sid, phiTuple, 3n, wrap,

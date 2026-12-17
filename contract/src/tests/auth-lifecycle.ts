@@ -48,14 +48,14 @@ await runScenario('auth-lifecycle', async () => {
   );
   assert.deepEqual(initial.devices.lookup(enrolled.deviceId), enrolled.entryAt(s.account.addressBytes, 0n, 0n));
 
-  step('test 6b: rotation preserves the assigned ID and resets its counter');
+  step('test 6b: rotation preserves the assigned ID and resets the credential counter');
   const second = deviceAtId(K256Device.generate(), enrolled.deviceId);
   const rotation = await s.account.rotateDevice(enrolled, second);
   details.rotateDeviceTx = rotation.txId;
   const rotated = await waitForLedger(
     () => s.account.ledgerState(),
     'credential rotated',
-    (l) => l.auth_nonce === initial.auth_nonce + 1n,
+    (l) => l.device_nonces.lookup(second.deviceId) === initial.device_nonces.lookup(second.deviceId) + 1n,
   );
   assert.equal(rotated.device_count, 2n);
   assert.equal(rotated.next_device_id, initial.next_device_id);

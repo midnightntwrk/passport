@@ -161,7 +161,9 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     const policySalt = new Uint8Array(randomBytes(32));
     const { count, c0, c1, policy } = authenticationPolicy(A, bounds, policySalt);
     const digest = Account.pureCircuits.derive_auth_grant_scope_digest({ bytes: A }, N, policy, 0n);
-    const auth = await signAuthenticationIssue(issuer.owner, A, id, digest, current(issuer.address).auth_nonce, issuer.counter);
+    const snapshot = current(issuer.address);
+    const auth = await signAuthenticationIssue(issuer.owner, { contractAddress: A, snapshot,
+      authNonce: snapshot.device_nonces.lookup(issuer.owner.deviceId ?? 0n) }, id, digest, issuer.counter);
     await execute(issuer.address, 'issue_auth_grant_with_jubjub', [id, scopeOperation, count, c0, c1, 0n, policySalt, ...authArgs(auth)]);
     issuer.counter++;
     assert.equal(current(issuer.address).grants.member(id), false);
@@ -258,7 +260,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     assert.deepEqual(registered().resolver, last);
     assert.deepEqual(custody(), initialCustody);
     const old = await prepare(target, name, next);
-    const ctx = { contractAddress: A, authNonce: current().auth_nonce };
+    const ctx = { contractAddress: A, snapshot: current(), authNonce: current().device_nonces.lookup(0n) };
     assert.deepEqual(current().auth_grants.lookup(otherId), otherRecord);
     const auth = primary.owner.sign(jubjubChallenges.revokeGrant(ctx, primary.owner.pk, id), primary.counter);
     await execute(acc, 'revoke_grant_with_jubjub', [id, ...authArgs(auth)]);
@@ -280,10 +282,10 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   const before = await issue(replacement), old = await before.prepare(target, name, next);
   const successor = new JubjubDevice(41n), successorRecovery = new JubjubDevice(43n);
   const state = current(), nowUpper = BigInt(now + 1);
-  const challenge = recoverSubmitChallenge({ contractAddress: A, authNonce: state.auth_nonce }, recovery.pk,
+  const challenge = recoverSubmitChallenge({ contractAddress: A, snapshot: state, authNonce: state.recovery_revision }, recovery.pk,
     successor.pk, successorRecovery.pk, state.device_epoch + 1n, nowUpper);
   const signatures = signRecoverSubmit(recovery, successor, challenge, { successorRecoveryPk: successorRecovery.pk,
-    expectedEpoch: state.device_epoch, expectedNonce: state.auth_nonce, nowUpper });
+    expectedEpoch: state.device_epoch, expectedNonce: state.recovery_revision, nowUpper });
   await execute(acc, 'recover_submit', recoverSubmitArgs(signatures));
   now += 65;
   await execute(acc, 'recover_finalise', []);

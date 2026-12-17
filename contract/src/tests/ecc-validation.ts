@@ -84,10 +84,13 @@ class Sim {
     return result.result;
   }
   L() { return ledger(this.state); }
-  context() { return { contractAddress: this.address, authNonce: this.L().auth_nonce }; }
+  context(id = 0n) {
+    const snapshot = this.L();
+    return { contractAddress: this.address, authNonce: snapshot.device_nonces.lookup(id), snapshot };
+  }
   snapshot() {
     const l = this.L();
-    return { round: l.round, nonce: l.auth_nonce, count: l.device_count,
+    return { round: l.round, nonces: [...l.device_nonces], count: l.device_count,
       epoch: l.device_epoch, pending: l.pending_recovery, enc: [...l.enc_key],
       fullState: this.state.toString(false) };
   }
@@ -189,7 +192,7 @@ async function main() {
     const s = await Sim.create(); await s.activate();
     await check('device/enrol commitment', v.name, () => s.enrol(v.pk), true, s);
     const sig = schnorr(v.name === 'identity (0,1)' ? 0n : owner.sk,
-      (r, g) => c.bind_device_challenge(1n, jubjubChallenges.rotateEncKey(s.context(), v.pk, salt)(r, g)));
+      (r, g) => c.bind_device_challenge(1n, jubjubChallenges.rotateEncKey(s.context(1n), v.pk, salt)(r, g)));
     await check('device/authorise jubjub', v.name,
       () => s.call('rotate_enc_key_with_jubjub', salt, v.pk, 0n,
         sig.sig_r, sig.sig_s, sig.grind_nonce, 1n), v.expected, s);
@@ -203,7 +206,7 @@ async function main() {
       await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
       const auth = v.expected
         ? await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges)
-          .rotateEncKey(s.context(), device.pk, salt), 0n)
+          .rotateEncKey(s.context(1n), device.pk, salt), 0n)
         : arm === 'k256'
           ? { arm: 'k256' as const, pk: v.pk, use_counter: 0n, device_id: 1n, sig: { r: 1n, s: 1n }, envelope: 0n }
           : { arm: 'p256' as const, pk: v.pk, use_counter: 0n, device_id: 1n, policy,
@@ -221,7 +224,7 @@ async function main() {
     const id = c.derive_grant_id_with_jubjub({ bytes: s.address }, v.pk, origin, 0n);
     await check('grant/issue committed jubjub key', v.name, async () => {
       await s.authorised('issue_grant', [id, ...scopeArgs(scope), salt],
-        jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope)));
+        jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope), scope.read));
       assert.ok(s.L().grants.member(id));
     }, true, s);
     await s.call('deposit_unshielded', zero(), 10n);
@@ -310,7 +313,7 @@ async function main() {
 
 async function issue(s: Sim, id: Uint8Array, scope: ReturnType<typeof spendScope>) {
   await s.authorised('issue_grant', [id, ...scopeArgs(scope), salt],
-    jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope)));
+    jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope), scope.read));
   await s.call('deposit_unshielded', zero(), 10n);
   const g = s.L().grants.lookup(id);
   return { contractAddress: s.address, grantId: id, issuedAt: g.issued_at, grantNonce: g.nonce };
@@ -393,7 +396,7 @@ async function extendedChecks() {
       const s = await Sim.create(); await s.activate();
       const entry = device.entryAt(s.address, 0n, 0n);
       await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
-      const a = await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges).rotateEncKey(s.context(), device.pk, salt), 0n);
+      const a = await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges).rotateEncKey(s.context(1n), device.pk, salt), 0n);
       const low = a.sig.s < order - a.sig.s ? a.sig.s : order - a.sig.s;
       a.sig = { r: a.sig.r, s: variant === 'high s' ? order - low : low };
       if (variant === 'zero r') a.sig.r = 0n;

@@ -82,13 +82,13 @@ export circuit activate_initial_passkey(
   assert(devices.isEmpty(), "bootstrap requires an empty device set");
   assert(device_count == 0, "bootstrap requires zero devices");
   assert(device_epoch == 0, "bootstrap requires epoch zero");
-  assert(auth_nonce == 0, "bootstrap requires nonce zero");
+  assert(device_nonces.isEmpty(), "bootstrap requires an empty nonce map");
   require_bootstrap_jubjub_point(temporary_pk);
   require_bootstrap_jubjub_point(sig_r);
   assert(derive_signed_boot_commitment(bootstrap_network, temporary_pk, policy) == boot,
          "boot commitment mismatch");
   const intent = derive_signed_boot_intent(
-    bootstrap_network, kernel.self(), boot, pk, policy, device_epoch, auth_nonce
+    bootstrap_network, kernel.self(), boot, pk, policy, device_epoch, 0
   );
   const challenge = challenge_signed_boot_jubjub(sig_r, temporary_pk, intent, grind_nonce);
   // Enforce the integer subgroup bound before scalar casts, which otherwise

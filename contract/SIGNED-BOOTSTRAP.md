@@ -22,12 +22,12 @@ values are sealed. Mode 0 requires a zero network domain and retains the
 legacy per-arm commitment recipes. Mode 1 requires a nonzero commitment and
 network domain, and uses `activate_initial_passkey`. Unknown modes and
 cross-mode activation fail. The reference wallet supports both modes on
-schema 7. It provides no in-place migration or mode reset.
+schema 8. It provides no in-place migration or mode reset.
 
 [`account-bootstrap.compact`](contracts/account-bootstrap.compact) fixes format
 1, P-256 scheme 2, and WebAuthn profile 1. Its exact-length MIP-0021 tags and typed
 hashes bind the network, account address, constructor commitment, temporary
-public key, final passkey, RP/origin policy, epoch, and authorisation nonce.
+public key, final passkey, RP/origin policy, epoch, and the fixed initial nonce of zero.
 The passkey challenge and Jubjub signature challenge have separate tags.
 The circuit recomputes the intent and final device entry; callers cannot
 substitute an opaque digest or entry.
@@ -37,7 +37,7 @@ Jubjub points and canonical response/challenge scalars before reducing casts,
 and verifies both signatures. WebAuthn enforces the existing bounded
 `wa-json134-or-chrome243` profile, including UP+UV. Success atomically installs
 one epoch-0/counter-0 entry, clears `boot`, sets `booted`, and increments `round`
-once. It leaves `auth_nonce`, viewing state, balances, inbox, grants, and recovery
+once. It sets `device_nonces[0]` to zero and leaves viewing state, balances, inbox, grants, and recovery
 state unchanged. `round` is deliberately absent from the intent, so deposits
 do not invalidate retained approvals.
 
@@ -77,7 +77,7 @@ maintenance signing key and private viewing state stay in the protected
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
 Resume verifies the saved deployment intent and derives the bootstrap mode
-from its initial state. It accepts only schema 7 and its 70-circuit roster.
+from its initial state. It accepts only schema 8 and its 70-circuit roster.
 Start a new deployment for any earlier pre-release checkpoint.
 The account seals a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
 

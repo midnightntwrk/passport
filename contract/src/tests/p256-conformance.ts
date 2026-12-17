@@ -82,11 +82,11 @@ await runScenario('P-256/WebAuthn on-node', async () => {
   step('bypass adapter: tampered policy, argument, signature and stale authorisation fail locally');
   const key = rnd(), context = await account.callContext();
   const auth = await f.device.sign(p256Challenges.rotateEncKey(context, f.pk, key), await account.resolveUseCounter(f.device));
-  const before = (await account.ledgerState()).auth_nonce;
+  const before = (await account.ledgerState()).device_nonces.lookup(0n);
   await assert.rejects(() => account.rotateEncKeyWithAuth(key, { ...auth, policy: { ...auth.policy, rp_id_hash: rnd() } }));
   await assert.rejects(() => account.rotateEncKeyWithAuth(rnd(), auth));
   await assert.rejects(() => account.rotateEncKeyWithAuth(key, { ...auth, sig: { ...auth.sig, s: 1n } }));
-  assert.equal((await account.ledgerState()).auth_nonce, before);
+  assert.equal((await account.ledgerState()).device_nonces.lookup(0n), before);
   label = 'p256 valid after negative probes'; await record(label, await account.rotateEncKeyWithAuth(key, auth));
   await assert.rejects(() => account.rotateEncKeyWithAuth(key, auth));
 
