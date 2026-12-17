@@ -2,6 +2,8 @@
 
 P-384 ECDSA fits at `k=21`. P-521 ECDSA and Ed448 take `k=22`. With one-time certification of an enrolled Apple Secure Enclave key, ML-DSA-65 fits at `k=21` and ML-DSA-87 at `k=22`. Each increment of `k` doubles the size of the proving domain. These are standalone verification calls. Passport authorization and replay protection would add constraints.
 
+The [16 December post-quantum benchmarks](../pq-signatures/README.md) compare these ML-DSA profiles with WOTS+, SLH-DSA and FN-DSA. They also test a draft SLH-DSA profile for account recovery.
+
 ## Circuit sizes on Compact 0.37.0
 
 The 4 December 2026 runs used Compact runtime 0.22.0, native ZKIR 3.2.0, the 3.2.1 WASM evaluator, and MinoCrab revision `258ec945`. A dash marks a key-enrollment profile that applies only to ML-DSA.

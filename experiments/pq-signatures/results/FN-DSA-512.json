@@ -1,0 +1,31 @@
+{
+  "algorithm": "FN-DSA-512",
+  "toolchain": {
+    "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "zkir": "midnight-zkir 3.2.0",
+    "evaluator": "3.2.1"
+  },
+  "profile": "enrolled raw key",
+  "signature_bytes": 666,
+  "public_key_bytes": 897,
+  "hash_to_point_words": 748,
+  "k": 22,
+  "rows": 3449759,
+  "instructions": 3030050,
+  "private_hint_fields": 50375,
+  "ir_sha256": "c5f41b3fe58b1222041a8abcc03aff6769b654ccc865b5d26fd8fd927ed939fd",
+  "contract_checks": {
+    "runtime": "0.22.0",
+    "evaluator": "3.2.1",
+    "unregistered credential (contract)": "rejected by ledger credential check",
+    "valid": "accepted",
+    "different challenge": "Error: Equality constraint failed: Native(-) != Native(01)",
+    "changed nonce": "Error: Equality constraint failed: Native(-) != Native(01)",
+    "changed signature body": "Error: Equality constraint failed: Native(-) != Native(01)",
+    "malformed header": "Error: Equality constraint failed: Native(38) != Native(39)"
+  },
+  "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+  "zkir": "midnight-zkir 3.2.0"
+}

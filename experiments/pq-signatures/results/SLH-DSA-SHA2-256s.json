@@ -1,0 +1,34 @@
+{
+  "algorithm": "SLH-DSA-SHA2-256s",
+  "toolchain": {
+    "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "zkir": "midnight-zkir 3.2.0",
+    "evaluator": "3.2.1"
+  },
+  "k": 26,
+  "rows": 34697831,
+  "profile": "enrolled key",
+  "public_key_bytes": 64,
+  "signature_bytes": 29792,
+  "chains_per_wots": 67,
+  "steps_per_chain": 15,
+  "source_sha256": "2e5c295774852819d615ad7e2e5482f885facf472b5abbdb0db483c6e10ded6c",
+  "ir_sha256": "98744c0d91403645967dd0f7066aed76758d29223532e03e3292e34a833ac26f",
+  "byte_slices": 381,
+  "contract": {
+    "valid": "accepted",
+    "different challenge": "rejected",
+    "different registered root": "rejected",
+    "changed randomiser": "rejected",
+    "changed FORS": "rejected",
+    "changed WOTS": "rejected",
+    "changed authentication path": "rejected"
+  },
+  "binary_ir": {
+    "valid": "accepted",
+    "changed WOTS": "rejected"
+  },
+  "shake_calls": {}
+}

@@ -1,0 +1,148 @@
+{
+  "algorithm": "SHAKE256",
+  "toolchain": {
+    "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "zkir": "midnight-zkir 3.2.0",
+    "evaluator": "3.2.1"
+  },
+  "hashes": {
+    "104->24": {
+      "shell_rows": 84,
+      "increment": 166534,
+      "k": 18,
+      "rows": 166618,
+      "instructions": 145294,
+      "private_hint_fields": 936,
+      "ir_sha256": "22b7614b2aa9e2bf69b2f6f33faf2564719add5c04eda99ce6c3ef3503de3c35",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(c520492ba073679d445df807892cd7900ae5187ea59421f7) != Native(c420492ba073679d445df807892cd7900ae5187ea59421f7)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "106->32": {
+      "shell_rows": 108,
+      "increment": 166810,
+      "k": 18,
+      "rows": 166918,
+      "instructions": 145635,
+      "private_hint_fields": 954,
+      "ir_sha256": "0c94c1d53459ae0b842dfdd7fa81494818c48837d0d2495a1e85071855aa137e",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(10fd053512ad6a5c5ee14d69bae247ce169b047ce04567340376c4b6fcb057) != Native(11fd053512ad6a5c5ee14d69bae247ce169b047ce04567340376c4b6fcb057)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "106->39": {
+      "shell_rows": 108,
+      "increment": 166922,
+      "k": 18,
+      "rows": 167030,
+      "instructions": 145803,
+      "private_hint_fields": 954,
+      "ir_sha256": "f2a468e65b403145e7403d5ff1565416d4c5821291a91d89cd7e374d590d0a9b",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(10fd053512ad6a5c5ee14d69bae247ce169b047ce04567340376c4b6fcb057) != Native(11fd053512ad6a5c5ee14d69bae247ce169b047ce04567340376c4b6fcb057)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "1280->24": {
+      "shell_rows": 540,
+      "increment": 1687820,
+      "k": 21,
+      "rows": 1688360,
+      "instructions": 1468410,
+      "private_hint_fields": 11520,
+      "ir_sha256": "18fff74e74175d2a27afa83ee384317597ee5e527c35b31d8269cfdc692cc360",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(659caab86e1f7e53f20d7bc0c80eddce3f51c4dcfdd1494f) != Native(649caab86e1f7e53f20d7bc0c80eddce3f51c4dcfdd1494f)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "1664->24": {
+      "shell_rows": 684,
+      "increment": 2194550,
+      "k": 22,
+      "rows": 2195234,
+      "instructions": 1909104,
+      "private_hint_fields": 14976,
+      "ir_sha256": "8a662144de6b667f8c8e89db1f17fd2b33ff09c026c5b450331a3eee966f6067",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(6245636d3b46ac6a77521592c6cad6b9b602c1a4e4078732) != Native(6345636d3b46ac6a77521592c6cad6b9b602c1a4e4078732)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "272->24": {
+      "shell_rows": 154,
+      "increment": 501540,
+      "k": 19,
+      "rows": 501694,
+      "instructions": 435313,
+      "private_hint_fields": 2448,
+      "ir_sha256": "7b45bcea9c598d502e6ca29f5c4eca65db2d0593f89b987df4fa83add520a7ec",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(8379a36d10791291fbc946794bf8009519fd0b2ff6c0bd99) != Native(8279a36d10791291fbc946794bf8009519fd0b2ff6c0bd99)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "464->24": {
+      "shell_rows": 226,
+      "increment": 672686,
+      "k": 20,
+      "rows": 672912,
+      "instructions": 584961,
+      "private_hint_fields": 4176,
+      "ir_sha256": "3aa97a1cd655347c441f6c2cb381c700d1f38bb3b85a203264d14f4d8de03e04",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(c024dc76b253b32d426582c6ac1fed15f25a5efb86dc26bd) != Native(c124dc76b253b32d426582c6ac1fed15f25a5efb86dc26bd)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    },
+    "80->24": {
+      "shell_rows": 82,
+      "increment": 165558,
+      "k": 18,
+      "rows": 165640,
+      "instructions": 144317,
+      "private_hint_fields": 720,
+      "ir_sha256": "9c7818556a5174b90127bba5893760c9cf5f7d9cc825cb9aac88e8debfbe3956",
+      "contract_checks": {
+        "runtime": "0.22.0",
+        "evaluator": "3.2.1",
+        "valid": "accepted",
+        "wrong digest": "Error: Equality constraint failed: Native(c2a11a26513bc86d6251bb14da1e7dd654e1072daa0bc8f0) != Native(c3a11a26513bc86d6251bb14da1e7dd654e1072daa0bc8f0)"
+      },
+      "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+      "zkir": "midnight-zkir 3.2.0"
+    }
+  }
+}

@@ -14,6 +14,7 @@ This repository holds the plan, the research that backs it, the reference materi
 | A stakeholder wanting the plan | https://midnightntwrk.github.io/passport |
 | Looking for current development status | [`docs/plans/STATUS.md`](docs/plans/STATUS.md) — dated observations, including the 2 November ACC update |
 | Reviewing or auditing the account contract | [`contract/README.md`](contract/README.md) — scope, known issues, evidence, and reproduction |
+| Comparing post-quantum signatures in Compact | [Verification benchmarks](experiments/pq-signatures/README.md) — circuit sizes, recovery trade-offs and reproducible tests |
 | A developer joining the team | [`docs/arc42.md`](docs/arc42.md) — architecture and implementation boundaries |
 | Looking for documentation ownership | [`docs/README.md`](docs/README.md) — source map and maintenance rules |
 | Reviewing MIPs and MPSs | [`docs/plans/MIPS.md`](docs/plans/MIPS.md) — standards register |
@@ -45,6 +46,7 @@ passport/
 │   ├── stack.md · architecture.md · features.md · pitfalls.md · summary.md
 ├── experiments/                 Cryptographic experiments and prototypes
 │   ├── account-custody-prototype/ Account-custody prototype and localnet tests
+│   ├── pq-signatures/           WOTS+, SLH-DSA and FN-DSA compared with ML-DSA
 │   ├── redjubjub-wallet/        Schnorr-in-Compact-circuit validation (TypeScript)
 │   ├── redjubjub-wallet-rs/     Schnorr-in-Compact-circuit validation (Rust)
 │   └── nearfall-evaluation/     Subtree — Midnight-related evaluation archive
