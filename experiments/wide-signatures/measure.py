@@ -177,6 +177,7 @@ def run(args, work):
 def measure_entry(
     work, toolchain, words, public, verify, cases, credential_width=0,
     certification=None, optimize_ir=None, witness_tail=0, circuit_factory=Circuit,
+    native_checker=None,
 ):
     """Size a verifier and check independent input transcripts against its binary IR."""
     compactc, zkir = (toolchain / name for name in ("compactc", "zkir-v3"))
@@ -258,9 +259,10 @@ def measure_entry(
         if certification:
             item["certificationOpening"] = certification["openings"][tuple(item["initialCredential"])]
     (work / "fixtures.json").write_text(json.dumps(fixtures))
-    checked = subprocess.check_output(
-        ["node", HERE / "runtime.mjs", work, file.with_suffix(".bzkir")], text=True
-    )
+    command = ["node", HERE / "runtime.mjs", work, file.with_suffix(".bzkir")]
+    if native_checker:
+        command.append(native_checker)
+    checked = subprocess.check_output(command, text=True)
     return dict(
         k=k,
         rows=rows,

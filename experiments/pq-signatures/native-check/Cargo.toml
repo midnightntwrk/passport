@@ -1,0 +1,10 @@
+[package]
+name = "pq-native-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+midnight-serialize = "=1.2.1"
+midnight-transient-crypto = "=3.1.0"
+midnight-zkir = "=3.2.0"

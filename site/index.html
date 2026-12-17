@@ -790,10 +790,11 @@
       </header>
 
       <div class="facts">
-        <a class="fact" href="https://github.com/midnightntwrk/passport/blob/d17902e/experiments/wide-signatures/COMPARISON.md" target="_blank" rel="noopener">
-          <span class="fact-kicker">8 Dec · benchmark merged</span>
-          <h3>Signature verification costs</h3>
-          <p>The 4 December measurements compare P-384, P-521, Ed448 and ML-DSA circuits using Compact 0.37.0, runtime 0.22.0 and bundled ZKIR 3.2.0. They measure circuit size. Proof times for the larger circuits are estimates.</p>
+        <a class="fact" href="https://github.com/midnightntwrk/passport/blob/main/experiments/pq-signatures/README.md" target="_blank" rel="noopener">
+          <span class="fact-kicker">16 Dec · Compact benchmark</span>
+          <h3>Post-quantum signatures</h3>
+          <p>Single-use WOTS+ fits at k=21. The draft SLH-DSA-SHA2-192-24 recovery check fits at k=22 with 58,420 positions left. Each step in k doubles the circuit domain.</p>
+          <span class="fact-foot">Compare all verifiers ↗</span>
         </a>
         <a class="fact" href="https://github.com/midnightntwrk/passport/blob/9aed517/contract/GRANT-AUTHENTICATION.md#recorded-evidence" target="_blank" rel="noopener">
           <span class="fact-kicker">4 Dec · reference implementation</span>

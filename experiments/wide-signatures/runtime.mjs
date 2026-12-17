@@ -1,14 +1,15 @@
 // Execute the compiled entry point locally, then check its exact proof preimage.
 import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [work, irPath] = process.argv.slice(2);
+const [work, irPath, nativeChecker] = process.argv.slice(2);
 const require = createRequire(path.join(work, "package.json"));
 const rt = await import(require.resolve("@midnight-ntwrk/compact-runtime"));
-const { check } = await import(require.resolve("@midnightntwrk/zkir-v3"));
+const { check: wasmCheck } = await import(require.resolve("@midnightntwrk/zkir-v3"));
 const { Contract, ledger } = await import(
   pathToFileURL(path.join(work, "managed/contract/index.js"))
 );
@@ -21,6 +22,15 @@ const provider = {
     verifierKey: new Uint8Array(),
   }),
 };
+// Large circuits can exceed the WASM evaluator's memory. Give the optional
+// native checker exactly the same binary and serialised contract preimage.
+async function check(preimage, keys) {
+  if (!nativeChecker || keys !== provider) return wasmCheck(preimage, keys);
+  const run = spawnSync(nativeChecker, [irPath], { input: preimage });
+  if (run.error) throw run.error;
+  if (run.status === 2) throw new Error(run.stderr.toString().trim());
+  if (run.status !== 0) throw new Error("native checker failed: " + run.stderr);
+}
 const version = (name) =>
   JSON.parse(
     readFileSync(path.join(work, "node_modules", name, "package.json")),

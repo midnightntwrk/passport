@@ -7,7 +7,7 @@
 window.PASSPORT_DATA = {
   meta: {
     drafted: '2026/05/01',
-    updated: '2026/12/14',
+    updated: '2026/12/16',
     version: 'draft-4',
   },
 
@@ -1275,6 +1275,14 @@ window.PASSPORT_DATA = {
       source: 'https://github.com/midnightntwrk/passport/pull/250',
       components: ['C23'],
     },
+    {
+      when: '2026/12/16',
+      kind: 'validated',
+      title: 'Post-quantum signature circuits compared in Compact',
+      detail: 'SLH-DSA-SHA2-192s and 256s took k=25 and k=26. The original enrolled ML-DSA-65 and ML-DSA-87 circuits took k=22 and k=23. Pre-standard FN-DSA-512 and 1024 also took k=22 and k=23. The SLH-DSA SHAKE figures are projections. Full proof times remain unmeasured.',
+      components: ['C5', 'C6', 'C14'],
+      evidence: ['pq-signature-sizes'],
+    },
   ],
 
   // ---------------------------------------------------------------------------
@@ -1495,7 +1503,7 @@ window.PASSPORT_DATA = {
       status: 'Published upstream — Proposed',
       components: ['C5', 'C6'],
       promises: ['P6'],
-      evidence: ['acc-profile', 'signature-verifier-sizes'],
+      evidence: ['acc-profile', 'signature-verifier-sizes', 'pq-signature-sizes'],
     },
     {
       id: 'MPS-0054',
@@ -1798,6 +1806,14 @@ window.PASSPORT_DATA = {
       summary: 'Standalone verifiers were sized on Compact 0.37.0, runtime 0.22.0 and bundled native ZKIR 3.2.0, with WASM evaluator 3.2.1 and MinoCrab 258ec945. Full proving time for the large circuits is still an estimate.',
       validates: ['C5', 'C6'],
       status: 'Circuit sizing and valid/invalid execution checks',
+    },
+    {
+      id: 'pq-signature-sizes',
+      name: 'Post-quantum verification benchmarks',
+      url: 'https://github.com/midnightntwrk/passport/blob/main/experiments/pq-signatures/README.md',
+      summary: 'Compare WOTS+, SLH-DSA and pre-standard FN-DSA with ML-DSA on Compact 0.37.0. The draft SHA2-192-24 recovery experiment includes account, epoch and successor checks. The full Passport recovery flow is outside the measurement.',
+      validates: ['C5', 'C6'],
+      status: 'Standalone circuit sizes, SHAKE projections and reproducible tests',
     },
     {
       id: 'proving-key-regeneration',

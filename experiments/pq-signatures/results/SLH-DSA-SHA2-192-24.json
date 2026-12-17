@@ -1,0 +1,36 @@
+{
+  "algorithm": "SLH-DSA-SHA2-192-24",
+  "toolchain": {
+    "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "zkir": "midnight-zkir 3.2.0",
+    "evaluator": "3.2.1"
+  },
+  "k": 22,
+  "rows": 4135884,
+  "profile": "recovery",
+  "public_key_bytes": 48,
+  "signature_bytes": 7752,
+  "chains_per_wots": 67,
+  "steps_per_chain": 7,
+  "source_sha256": "2f054be0d8d155ceb1261f56e9a7226c878917ff1a28edd2eb732b4cf27f7c81",
+  "ir_sha256": "6335ce5741199bd4b37e5bbe072d759672ee4c0c7ba57c278be8c1acddc41890",
+  "byte_slices": 726,
+  "contract": {
+    "valid": "accepted",
+    "different successor": "rejected",
+    "different registered root": "rejected",
+    "different account": "rejected",
+    "replay after epoch change": "rejected",
+    "changed randomiser": "rejected",
+    "changed FORS": "rejected",
+    "changed WOTS": "rejected",
+    "changed authentication path": "rejected"
+  },
+  "binary_ir": {
+    "valid": "accepted",
+    "changed WOTS": "rejected"
+  },
+  "shake_calls": {}
+}

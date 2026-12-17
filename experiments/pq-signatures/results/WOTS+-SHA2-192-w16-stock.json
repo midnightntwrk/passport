@@ -1,0 +1,33 @@
+{
+  "algorithm": "WOTS+-SHA2-192-w16",
+  "toolchain": {
+    "compactc": "0.37.0 (60d8bf030 2026-12-01)",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "zkir": "midnight-zkir 3.2.0",
+    "evaluator": "3.2.1"
+  },
+  "k": 24,
+  "rows": 10634758,
+  "profile": "single-use",
+  "public_key_bytes": 48,
+  "signature_bytes": 1224,
+  "chains_per_wots": 51,
+  "steps_per_chain": 15,
+  "source_sha256": "171c8a80ce88ab4b9aac838682723a7ad39f241fb188de16e155a1b92ac19c12",
+  "ir_sha256": "c69b8e2485263495d81d4d7454d909ae610930432c5af81f0a30ae2143dd4b0c",
+  "byte_slices": 0,
+  "contract": {
+    "valid": "accepted",
+    "different challenge": "rejected",
+    "different registered root": "rejected",
+    "second use": "rejected",
+    "changed WOTS": "rejected",
+    "changed checksum": "rejected"
+  },
+  "binary_ir": {
+    "valid": "accepted",
+    "changed WOTS": "rejected"
+  },
+  "shake_calls": {}
+}
