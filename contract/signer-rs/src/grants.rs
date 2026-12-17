@@ -33,10 +33,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
-    bytes32_from_hex, circuit_dst, el_bytes, el_point, el_uint, envelope_digest, hash_below_r,
-    is_unshielded_withdrawal, jubjub_point_json, jubjub_scalar_to_hex, jubjub_secret_from_hex,
-    k256_point_json, k256_signing_key_from_hex, persistent_hash, pk_coords_le,
-    random_nonzero_jubjub_scalar, Arm, Element, CONTRACT_PAYMENT,
+    bind_device_challenge, bytes32_from_hex, circuit_dst, el_bytes, el_point, el_uint,
+    envelope_digest, hash_below_r, is_unshielded_withdrawal, jubjub_point_json,
+    jubjub_scalar_to_hex, jubjub_secret_from_hex, k256_point_json, k256_signing_key_from_hex,
+    persistent_hash, pk_coords_le, random_nonzero_jubjub_scalar, Arm, Element, CONTRACT_PAYMENT,
 };
 use midnight_base_crypto::fab::{AlignmentAtom, AlignmentSegment, ValueAtom};
 
@@ -1132,6 +1132,9 @@ pub struct DeviceJson {
     pub sk: String,
     /// The account's `auth_nonce` as the device seam will read it.
     pub auth_nonce: String,
+    /// The issuing or revoking enrolment. Legacy calls and ID 0 use the inner challenge.
+    #[serde(default)]
+    pub device_id: u16,
 }
 
 /// The plaintext scope of section 4.2 on the wire. Feature strings map to
@@ -1322,26 +1325,26 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             let device_sk = k256_signing_key_from_hex(&device.sk)?;
             let device_vk = device_sk.verifying_key();
             let (dx, dy) = pk_coords_le(device_vk)?;
+            // The caller applies the device envelope to the bound challenge.
+            let bind = |inner| bind_device_challenge(device.device_id, inner);
             out["device_pk"] = k256_point_json(device_vk)?;
             out["lifecycle_challenges"] = json!({
                 "auth_nonce": auth_nonce,
                 (issue): hex::encode(challenge_issue_grant_k256(issue,
                     &self_addr, &dx, &dy, &grant_id, &sd, auth_nonce,
-                )?),
+                ).and_then(bind)?),
                 "revoke_grant": hex::encode(challenge_revoke_grant_k256(
                     &self_addr, &dx, &dy, &grant_id, auth_nonce,
-                )?),
+                ).and_then(bind)?),
                 "revoke_all_grants": hex::encode(challenge_revoke_all_grants_k256(
                     &self_addr, &dx, &dy, auth_nonce,
-                )?),
+                ).and_then(bind)?),
             });
         } else {
-            let device_sk = jubjub_secret_from_hex(&device.sk)?;
-            let device_pk = EmbeddedGroupAffine(JubjubSubgroup::generator() * device_sk);
+            let (device_pk, signatures) =
+                sign_lifecycle_jubjub(issue, &self_addr, device, &grant_id, &sd, auth_nonce)?;
             out["device_pk"] = jubjub_point_json(&device_pk)?;
-            out["lifecycle_signatures"] = sign_lifecycle_jubjub(
-                issue, &self_addr, &device_sk, &device_pk, &grant_id, &sd, auth_nonce,
-            )?;
+            out["lifecycle_signatures"] = signatures;
         }
     }
     Ok(out)
@@ -1354,53 +1357,62 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
 fn sign_lifecycle_jubjub(
     issue: &str,
     self_addr: &[u8; 32],
-    device_sk: &JubjubScalar,
-    device_pk: &EmbeddedGroupAffine,
+    device: &DeviceJson,
     grant_id: &[u8; 32],
     scope_digest: &[u8; 32],
     auth_nonce: u64,
-) -> Result<serde_json::Value> {
+) -> Result<(EmbeddedGroupAffine, serde_json::Value)> {
+    let device_sk = jubjub_secret_from_hex(&device.sk)?;
+    let device_pk = EmbeddedGroupAffine(JubjubSubgroup::generator() * device_sk);
     let mut out = serde_json::Map::new();
     out.insert("auth_nonce".into(), json!(auth_nonce));
+    // The verifier range-checks the bound hash. Bind every grinding candidate.
+    let bind = |inner| bind_device_challenge(device.device_id, inner);
 
     let (r, sig_r) = fresh_nonce();
-    let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
+    let ground = grind_and_sign(&device_sk, &r, |grind_nonce| {
         challenge_issue_grant_jubjub(
             issue,
             self_addr,
             &sig_r,
-            device_pk,
+            &device_pk,
             grant_id,
             scope_digest,
             auth_nonce,
             grind_nonce,
         )
+        .and_then(bind)
     })?;
     out.insert(issue.into(), ground_signature_json(&sig_r, &ground)?);
 
     let (r, sig_r) = fresh_nonce();
-    let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
+    let ground = grind_and_sign(&device_sk, &r, |grind_nonce| {
         challenge_revoke_grant_jubjub(
             self_addr,
             &sig_r,
-            device_pk,
+            &device_pk,
             grant_id,
             auth_nonce,
             grind_nonce,
         )
+        .and_then(bind)
     })?;
-    out.insert("revoke_grant".into(), ground_signature_json(&sig_r, &ground)?);
+    out.insert(
+        "revoke_grant".into(),
+        ground_signature_json(&sig_r, &ground)?,
+    );
 
     let (r, sig_r) = fresh_nonce();
-    let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
-        challenge_revoke_all_grants_jubjub(self_addr, &sig_r, device_pk, auth_nonce, grind_nonce)
+    let ground = grind_and_sign(&device_sk, &r, |grind_nonce| {
+        challenge_revoke_all_grants_jubjub(self_addr, &sig_r, &device_pk, auth_nonce, grind_nonce)
+            .and_then(bind)
     })?;
     out.insert(
         "revoke_all_grants".into(),
         ground_signature_json(&sig_r, &ground)?,
     );
 
-    Ok(serde_json::Value::Object(out))
+    Ok((device_pk, serde_json::Value::Object(out)))
 }
 
 // ── A minimal SHA-256 writer for the one off-chain, unpadded derivation ────
@@ -2394,8 +2406,20 @@ mod tests {
             device: Some(DeviceJson {
                 sk: "0x02".into(),
                 auth_nonce: "7".into(),
+                device_id: 0,
             }),
         }
+    }
+
+    #[test]
+    fn lifecycle_device_id_is_optional_and_bounded() {
+        let mut device = json!({"sk": "0x02", "auth_nonce": "7"});
+        let parse = |v| serde_json::from_value::<DeviceJson>(v).map(|d| d.device_id);
+        assert_eq!(parse(device.clone()).unwrap(), 0);
+        device["device_id"] = json!(65535);
+        assert_eq!(parse(device.clone()).unwrap(), u16::MAX);
+        device["device_id"] = json!(65536);
+        assert!(parse(device).is_err());
     }
 
     #[test]
@@ -3240,6 +3264,7 @@ mod tests {
             device: Some(DeviceJson {
                 sk: "0x07".into(),
                 auth_nonce: "7".into(),
+                device_id: 0,
             }),
         };
         let out = derive_grant(&req).unwrap();
@@ -3323,6 +3348,7 @@ mod tests {
         k1.device = Some(DeviceJson {
             sk: "0x02".into(),
             auth_nonce: "7".into(),
+            device_id: 0,
         });
         let out = derive_grant(&k1).unwrap();
         assert!(out.get("lifecycle_signatures").is_none());

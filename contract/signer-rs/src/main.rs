@@ -78,7 +78,7 @@
 //!   {"cmd":"derive_grant","arm":"k256"|"jubjub","sk":"0x…","envelope":0,
 //!    "contract_address":"…","client_id":"…","slot":0,"scope_salt":"…",
 //!    "scope":{…the plaintext scope…},"spent":"200",
-//!    "device":{"sk":"0x…","auth_nonce":"7"}}
+//!    "device":{"sk":"0x…","auth_nonce":"7","device_id":1}}
 //!     → {"pk":{…},"origin_hash":"…","grant_id":"…","object_commit":"…",
 //!        "spent_commit_at_issue":"…","spent_commit":"…","rp_commit":"…",
 //!        "scope_digest":"…","grant_dsts":{…},"device_pk":{…},
@@ -89,6 +89,8 @@
 //!     "grind_nonce":"…","challenge":"…","attempts":n} per circuit,
 //!     because a JubJub challenge commits to its own nonce point and to
 //!     the grinding nonce and so cannot be published before it is signed.
+//!     The optional device_id defaults to 0. Lifecycle challenges already
+//!     bind the device ID. Apply the k256 envelope to the returned bytes.
 //!
 //! The grant seam is the `grants` module: the identity, commitment, scope
 //! digest, and challenge recipes of the scoped-grants MIP, built from the
