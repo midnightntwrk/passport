@@ -7,7 +7,7 @@ import { createCircuitContext } from '@midnight-ntwrk/compact-runtime';
 import { CustodyAccount } from '../wallet/account.js';
 import type { ChangeJournal, DurableTransactionAdapter, TransactionObservation } from '../wallet/change-journal.js';
 import { bytesToHex } from '../wallet/hex.js';
-import { generateEncKeyPair, sealInboxEntry } from '../wallet/inbox.js';
+import { generateEncKeyPair, openInboxEntry, sealInboxEntry } from '../wallet/inbox.js';
 import { inboxWalk } from '../wallet/discovery.js';
 import { JubjubDevice, jubjubChallenges } from '../wallet/signer.js';
 import { coinId, coinsForColour, emptyCoinStore, withCoin } from '../wallet/witnesses.js';
@@ -90,6 +90,7 @@ async function runtimeFixture() {
     return account;
   };
   return { sim, keys, observed, client, state: () => jsonCopy(privateState),
+    installViewingKey: (secret: Uint8Array) => { privateState.encSecretKeyHex = bytesToHex(secret); },
     losePrivateState: () => { privateState = emptyCoinStore(keys.secretKey); } };
 }
 
@@ -162,6 +163,55 @@ test('completed journal restores lost private adoption and never resurrects subs
   assert.equal(f.state().spentCoins?.[coinId(first.change!)], true);
   assert.equal(f.observed.submissions.filter(name => name.startsWith('withdraw_')).length, 2);
   assert.equal(f.observed.submissions.filter(name => name.startsWith('append_inbox')).length, 1);
+});
+
+test('coin appends require the sealing key before signing, while opaque entries use a separate method', async t => {
+  const f = await runtimeFixture(), account = f.client(), device = f.sim.device;
+  const oldEntry = sealInboxEntry(f.keys.publicKey, input);
+  const next = generateEncKeyPair(), other = await f.sim.enrolDevice();
+  await f.sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, next.publicKey),
+    [next.publicKey], other);
+  const sign = t.mock.method(device, 'sign');
+  const before = f.sim.state.state.encode();
+  // @ts-expect-error JavaScript callers can omit the key despite the required parameter.
+  await assert.rejects(account.appendInbox(device, oldEntry), /viewing key used to seal the coin entry is required/);
+  await assert.rejects(account.appendInbox(device, oldEntry, f.keys.publicKey), /Viewing key changed before inbox signing/);
+  assert.equal(sign.mock.callCount(), 0);
+  assert.deepEqual(f.observed.management, []);
+  assert.deepEqual(f.sim.state.state.encode(), before);
+
+  const index = f.sim.ledger().inbox_count;
+  const fresh = sealInboxEntry(next.publicKey, input);
+  await account.appendInbox(device, fresh, next.publicKey);
+  assert.deepEqual(openInboxEntry(next.secretKey, f.sim.ledger().inbox.lookup(index)),
+    { nonce: input.nonce, color: input.color, value: input.value });
+  const opaque = new Uint8Array(192).fill(42);
+  await account.appendOpaqueInbox(device, opaque);
+  assert.deepEqual(f.sim.ledger().inbox.lookup(index + 1n), opaque);
+  assert.equal(sign.mock.callCount(), 2);
+});
+
+test('viewing-key rotation between sealing and signing requires fresh owner ciphertext', async () => {
+  const f = await runtimeFixture(), next = generateEncKeyPair();
+  const other = await f.sim.enrolDevice();
+  f.observed.loseSpendResponse = true;
+  await assert.rejects(() => f.client().withdrawShielded(f.sim.device, recipient, colour, 30n, coinId(input)), /response lost/);
+  const account = f.client(), context = account.callContext.bind(account);
+  account.callContext = async device => {
+    await f.sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, next.publicKey),
+      [next.publicKey], other);
+    return context(device);
+  };
+  await assert.rejects(account.reconcileChanges(f.sim.device), /Viewing key changed before inbox signing/);
+  assert.deepEqual(f.observed.preparations, ['withdraw_shielded_with_jubjub']);
+  const restarted = f.client();
+  f.installViewingKey(next.secretKey);
+  const [entry] = await restarted.reconcileChanges(f.sim.device);
+  assert.equal(entry.stage, 'complete');
+  assert.deepEqual(f.observed.submissions, ['withdraw_shielded_with_jubjub', 'append_inbox_with_jubjub']);
+  const opened = openInboxEntry(next.secretKey, f.sim.ledger().inbox.lookup(2n));
+  assert.equal(opened?.value, 70n);
+  assert.equal(bytesToHex(opened!.nonce), entry.change!.nonceHex);
 });
 
 test('unknown spend quarantine permits key management while refusing another shielded spend', async () => {

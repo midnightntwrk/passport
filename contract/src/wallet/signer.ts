@@ -46,14 +46,8 @@ import {
 /** The authorisation arms the contract exports circuits for. */
 export type Arm = 'jubjub' | 'k256' | 'p256';
 
-export interface CallContext {
-  /** The account's contract address, raw bytes (binds the account, AUTH-3). */
-  contractAddress: Uint8Array;
-  /** The auth_nonce the call will execute against (pre-increment, AUTH-2). */
-  authNonce: bigint;
-}
-
-const addr = (ctx: CallContext) => ({ bytes: ctx.contractAddress });
+export { checkedDeviceId, deviceCallContext, type CallContext } from './approval.js';
+import { approvalDomain, checkedDeviceId, type CallContext } from './approval.js';
 
 /** Reject malformed imported signing secrets before deriving a public key. */
 function assertSigningSecret(sk: bigint, order: bigint, curve: string): void {
@@ -94,6 +88,7 @@ export interface JubjubAuthorisation {
   /** The device's current use counter — the rolling-entry position
    *  (AUTH-9). Not part of the challenge; bound by entry consumption. */
   use_counter: bigint;
+  device_id: bigint;
   sig_r: JubjubPoint;
   sig_s: bigint;
   grind_nonce: bigint;
@@ -102,11 +97,12 @@ export interface JubjubAuthorisation {
 /**
  * A jubjub-arm challenge builder: the per-circuit §5.1 preimage hash,
  * closed over the account address, the circuit's arguments, and the
- * observed auth_nonce. The signer varies only grind_nonce.
+ * caller’s signing nonce. The signer varies only grind_nonce.
  */
 export type ChallengeBuilder = (sigR: JubjubPoint, grindNonce: bigint) => Uint8Array;
 
 export class JubjubDevice {
+  declare readonly deviceId?: bigint;
   readonly arm = 'jubjub' as const;
   readonly pk: JubjubPoint;
 
@@ -120,10 +116,11 @@ export class JubjubDevice {
   }
 
   /** The device's rolling entry at a given account/epoch/counter (§3). */
+  entryAt(this: DeviceBinding, contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array;
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.derive_device_entry_with_jubjub(
+    return pureCircuits.bind_device_entry(checkedDeviceId(this.deviceId), pureCircuits.derive_device_entry_with_jubjub(
       { bytes: contractAddress }, this.pk, epoch, counter,
-    );
+    ));
   }
 
   /** The MIP-0013 §3 boot commitment for this device's arm. */
@@ -133,14 +130,15 @@ export class JubjubDevice {
 
   /** Produce (R, s, grind_nonce) for the call the builder describes.
    *  `useCounter` is carried alongside for the seam's entry consumption. */
-  sign(challenge: ChallengeBuilder, useCounter: bigint): JubjubAuthorisation {
+  sign(this: EnrolledDevice<JubjubDevice>, challenge: ChallengeBuilder, useCounter: bigint): JubjubAuthorisation {
+    const id = checkedDeviceId(this.deviceId);
     const r = randomJubjubScalar();
     const sigR = pureCircuits.compute_public_point_with_jubjub(r);
 
     let grindNonce = 0n;
     let c: bigint;
     for (;;) {
-      const h = challenge(sigR, grindNonce);
+      const h = pureCircuits.bind_device_challenge(id, challenge(sigR, grindNonce));
       const hInt = bytesToBigIntLE(h);
       if (hInt < JUBJUB_R) {
         c = hInt;
@@ -150,12 +148,12 @@ export class JubjubDevice {
     }
 
     const s = (r + ((c % JUBJUB_R) * this.sk) % JUBJUB_R) % JUBJUB_R;
-    return { arm: 'jubjub', pk: this.pk, use_counter: useCounter, sig_r: sigR, sig_s: s, grind_nonce: grindNonce };
+    return { arm: 'jubjub', pk: this.pk, device_id: id, use_counter: useCounter, sig_r: sigR, sig_s: s, grind_nonce: grindNonce };
   }
 }
 
 // Per-circuit challenge builders (MIP-0013 §5.1). Preimage:
-// [DST_CIRCUIT, self, sig_r, pk, ...args, ...witness_values, auth_nonce,
+// [DST_CIRCUIT, approval_domain, sig_r, pk, ...args, ...witness_values, device_nonce,
 // grind_nonce] with args in declaration order and the values returned by
 // the circuit's witness invocations pinned after them (AUTH-10) — for the
 // two shielded spends that is the held_coin result, which is why their
@@ -166,13 +164,13 @@ export const jubjubChallenges = {
     (ctx: CallContext, pk: JubjubPoint, color: Uint8Array, amount: bigint, recipient: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_withdraw_unshielded_with_jubjub(
-        addr(ctx), sigR, pk, color, amount, { bytes: recipient }, ctx.authNonce, grind,
+        approvalDomain(ctx), sigR, pk, color, amount, { bytes: recipient }, ctx.authNonce, grind,
       ),
   withdrawUnshieldedToContract:
     (ctx: CallContext, pk: JubjubPoint, color: Uint8Array, amount: bigint, recipient: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_withdraw_unshielded_to_contract_with_jubjub(
-        addr(ctx), sigR, pk, color, amount, { bytes: recipient }, ctx.authNonce, grind,
+        approvalDomain(ctx), sigR, pk, color, amount, { bytes: recipient }, ctx.authNonce, grind,
       ),
 
   // The witness-consuming circuits bind the held_coin return value into
@@ -182,60 +180,69 @@ export const jubjubChallenges = {
     (ctx: CallContext, pk: JubjubPoint, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_withdraw_shielded_with_jubjub(
-        addr(ctx), sigR, pk, { bytes: recipient }, color, amount, coin, ctx.authNonce, grind,
+        approvalDomain(ctx), sigR, pk, { bytes: recipient }, color, amount, coin, ctx.authNonce, grind,
       ),
 
   withdrawShieldedToContract:
     (ctx: CallContext, pk: JubjubPoint, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_withdraw_shielded_to_contract_with_jubjub(
-        addr(ctx), sigR, pk, { bytes: recipient }, color, amount, coin, ctx.authNonce, grind,
+        approvalDomain(ctx), sigR, pk, { bytes: recipient }, color, amount, coin, ctx.authNonce, grind,
       ),
 
   appendInbox:
     (ctx: CallContext, pk: JubjubPoint, entry: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_append_inbox_with_jubjub(addr(ctx), sigR, pk, entry, ctx.authNonce, grind),
+      pureCircuits.challenge_append_inbox_with_jubjub(approvalDomain(ctx, 'view'), sigR, pk, entry, ctx.authNonce, grind),
 
   rotateEncKey:
     (ctx: CallContext, pk: JubjubPoint, newKey: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_rotate_enc_key_with_jubjub(addr(ctx), sigR, pk, newKey, ctx.authNonce, grind),
+      pureCircuits.challenge_rotate_enc_key_with_jubjub(approvalDomain(ctx, 'view'), sigR, pk, newKey, ctx.authNonce, grind),
 
   // The new device travels as its derived entry (a commitment to the key
   // AND its arm), so enrolment across arms needs no per-arm-pair builder.
   addDevice:
     (ctx: CallContext, pk: JubjubPoint, newEntry: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_add_device_with_jubjub(addr(ctx), sigR, pk, newEntry, ctx.authNonce, grind),
+      pureCircuits.challenge_add_device_with_jubjub(approvalDomain(ctx, 'add'), sigR, pk, newEntry, ctx.authNonce, grind),
+
+  proposeRotation:
+    (ctx: CallContext, pk: JubjubPoint, newEntry: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_propose_rotation_with_jubjub(approvalDomain(ctx), sigR, pk, newEntry, ctx.authNonce, grind),
+  confirmRotation:
+    (ctx: CallContext, pk: JubjubPoint, pending: Uint8Array): ChallengeBuilder =>
+    (sigR, grind) =>
+      pureCircuits.challenge_confirm_rotation_with_jubjub(approvalDomain(ctx), sigR, pk, pending, ctx.authNonce, grind),
 
   removeDevice:
     (ctx: CallContext, pk: JubjubPoint, commitment: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_remove_device_with_jubjub(addr(ctx), sigR, pk, commitment, ctx.authNonce, grind),
+      pureCircuits.challenge_remove_device_with_jubjub(approvalDomain(ctx), sigR, pk, commitment, ctx.authNonce, grind),
 
   // Grant lifecycle (scoped-grants MIP section 6.1): device-gated over
-  // auth_nonce in the same tag family. The issue challenge's argument list
+  // device_nonce in the same tag family. The issue challenge's argument list
   // is [grant_id, scope_digest]: the device signs the salted digest of the
   // sixteen plaintext fields, not the fields themselves.
   issueGrant:
-    (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array, digest: Uint8Array): ChallengeBuilder =>
+    (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array, digest: Uint8Array, read: boolean): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_issue_grant_with_jubjub(addr(ctx), sigR, pk, grantId, digest, ctx.authNonce, grind),
+      pureCircuits.challenge_issue_grant_with_jubjub(approvalDomain(ctx, 'grant', grantId, read), sigR, pk, grantId, digest, ctx.authNonce, grind),
   issueGrantV3:
-    (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array, digest: Uint8Array): ChallengeBuilder =>
+    (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array, digest: Uint8Array, read: boolean): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_issue_grant_v3_with_jubjub(addr(ctx), sigR, pk, grantId, digest, ctx.authNonce, grind),
+      pureCircuits.challenge_issue_grant_v3_with_jubjub(approvalDomain(ctx, 'grant', grantId, read), sigR, pk, grantId, digest, ctx.authNonce, grind),
 
   revokeGrant:
     (ctx: CallContext, pk: JubjubPoint, grantId: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_revoke_grant_with_jubjub(addr(ctx), sigR, pk, grantId, ctx.authNonce, grind),
+      pureCircuits.challenge_revoke_grant_with_jubjub(approvalDomain(ctx, 'grant', grantId), sigR, pk, grantId, ctx.authNonce, grind),
 
   revokeAllGrants:
     (ctx: CallContext, pk: JubjubPoint): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_revoke_all_grants_with_jubjub(addr(ctx), sigR, pk, ctx.authNonce, grind),
+      pureCircuits.challenge_revoke_all_grants_with_jubjub(approvalDomain(ctx, 'all'), sigR, pk, ctx.authNonce, grind),
 
   // Recovery (recovery MIP section 5, section 6): the session publish binds
   // the whole artefact set; the cancel binds only the standard set.
@@ -251,14 +258,14 @@ export const jubjubChallenges = {
     ): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_publish_recovery_session_with_jubjub(
-        addr(ctx), sigR, pk, newRecoveryPk, sessionNonce,
+        approvalDomain(ctx, 'publish'), sigR, pk, newRecoveryPk, sessionNonce,
         phi[0], phi[1], phi[2], phi[3], phiLen, wrap, ctx.authNonce, grind,
       ),
 
   recoverCancel:
     (ctx: CallContext, pk: JubjubPoint): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_recover_cancel_with_jubjub(addr(ctx), sigR, pk, ctx.authNonce, grind),
+      pureCircuits.challenge_recover_cancel_with_jubjub(approvalDomain(ctx, 'cancel'), sigR, pk, ctx.authNonce, grind),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -302,6 +309,7 @@ export interface K256Authorisation {
   /** The device's current use counter — the rolling-entry position
    *  (AUTH-9). Not part of the challenge; bound by entry consumption. */
   use_counter: bigint;
+  device_id: bigint;
   sig: EcdsaSignature;
   /** The device's envelope id: the signature covers
    *  SHA-256(prefix(envelope) || challenge) (`envelope_digest` in the
@@ -318,7 +326,12 @@ export const K256_ENVELOPE_NONE = 0n;
 export const K256_ENVELOPE_CONNECTOR = 1n;
 export type K256Envelope = typeof K256_ENVELOPE_NONE | typeof K256_ENVELOPE_CONNECTOR;
 
+function k256DeviceDigest(envelope: K256Envelope, id: bigint, challenge: Uint8Array): Uint8Array {
+  return pureCircuits.envelope_digest(envelope, pureCircuits.bind_device_challenge(id, challenge));
+}
+
 export class K256Device {
+  declare readonly deviceId?: bigint;
   readonly arm = 'k256' as const;
   readonly pk: Secp256k1Point;
 
@@ -338,10 +351,11 @@ export class K256Device {
   }
 
   /** The device's rolling entry at a given account/epoch/counter. */
+  entryAt(this: DeviceBinding, contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array;
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
-    return pureCircuits.derive_device_entry_with_k256(
+    return pureCircuits.bind_device_entry(checkedDeviceId(this.deviceId), pureCircuits.derive_device_entry_with_k256(
       { bytes: contractAddress }, this.pk, this.envelope, epoch, counter,
-    );
+    ));
   }
 
   /** The boot commitment for this device's arm and envelope. */
@@ -353,74 +367,81 @@ export class K256Device {
    *  SHA-256(prefix(envelope) || challenge), recomputed through the
    *  contract's own exported pure circuit so wallet and circuit can never
    *  disagree. Never the challenge itself. */
-  signedDigest(challenge: Uint8Array): Uint8Array {
-    return pureCircuits.envelope_digest(this.envelope, challenge);
+  signedDigest(this: EnrolledDevice<K256Device>, challenge: Uint8Array): Uint8Array {
+    return k256DeviceDigest(this.envelope, checkedDeviceId(this.deviceId), challenge);
   }
 
   /** ECDSA-sign the envelope digest of the 32-byte challenge (passed to
    *  the curve library as a prehash, since the envelope hash is already
    *  applied). `useCounter` is carried alongside for the seam's entry
    *  consumption. */
+  sign(this: EnrolledDevice, challenge: Uint8Array, useCounter: bigint): K256Authorisation;
   sign(challenge: Uint8Array, useCounter: bigint): K256Authorisation {
-    const digest = this.signedDigest(challenge);
+    const id = checkedDeviceId(this.deviceId);
+    const digest = k256DeviceDigest(this.envelope, id, challenge);
     const sigBytes = secp256k1.sign(digest, scalarToBytesBE(this.sk), { prehash: false });
     const { r, s } = secp256k1.Signature.fromBytes(sigBytes);
     return {
-      arm: 'k256', pk: this.pk, use_counter: useCounter, sig: { r, s },
+      arm: 'k256', pk: this.pk, device_id: id, use_counter: useCounter, sig: { r, s },
       envelope: this.envelope,
     };
   }
 }
 
 // Per-circuit challenge digests. Preimage: [DST_CIRCUIT, self, pk_x, pk_y,
-// ...args, ...witness_values, auth_nonce] with the same binding discipline
+// ...args, ...witness_values, device_nonce] with the same binding discipline
 // as the jubjub arm (AUTH-10). Each builder mirrors one gated circuit and
 // returns the digest the device signs.
 
 export const k256Challenges = {
   withdrawUnshielded: (ctx: CallContext, pk: Secp256k1Point, color: Uint8Array, amount: bigint, recipient: Uint8Array): Uint8Array =>
     pureCircuits.challenge_withdraw_unshielded_with_k256(
-      addr(ctx), pk, color, amount, { bytes: recipient }, ctx.authNonce,
+      approvalDomain(ctx), pk, color, amount, { bytes: recipient }, ctx.authNonce,
     ),
   withdrawUnshieldedToContract: (ctx: CallContext, pk: Secp256k1Point, color: Uint8Array, amount: bigint, recipient: Uint8Array): Uint8Array =>
     pureCircuits.challenge_withdraw_unshielded_to_contract_with_k256(
-      addr(ctx), pk, color, amount, { bytes: recipient }, ctx.authNonce,
+      approvalDomain(ctx), pk, color, amount, { bytes: recipient }, ctx.authNonce,
     ),
 
   withdrawShielded: (ctx: CallContext, pk: Secp256k1Point, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin): Uint8Array =>
     pureCircuits.challenge_withdraw_shielded_with_k256(
-      addr(ctx), pk, { bytes: recipient }, color, amount, coin, ctx.authNonce,
+      approvalDomain(ctx), pk, { bytes: recipient }, color, amount, coin, ctx.authNonce,
     ),
 
   withdrawShieldedToContract: (ctx: CallContext, pk: Secp256k1Point, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin): Uint8Array =>
     pureCircuits.challenge_withdraw_shielded_to_contract_with_k256(
-      addr(ctx), pk, { bytes: recipient }, color, amount, coin, ctx.authNonce,
+      approvalDomain(ctx), pk, { bytes: recipient }, color, amount, coin, ctx.authNonce,
     ),
 
   appendInbox: (ctx: CallContext, pk: Secp256k1Point, entry: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_append_inbox_with_k256(addr(ctx), pk, entry, ctx.authNonce),
+    pureCircuits.challenge_append_inbox_with_k256(approvalDomain(ctx, 'view'), pk, entry, ctx.authNonce),
 
   rotateEncKey: (ctx: CallContext, pk: Secp256k1Point, newKey: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_rotate_enc_key_with_k256(addr(ctx), pk, newKey, ctx.authNonce),
+    pureCircuits.challenge_rotate_enc_key_with_k256(approvalDomain(ctx, 'view'), pk, newKey, ctx.authNonce),
 
   addDevice: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_add_device_with_k256(addr(ctx), pk, newEntry, ctx.authNonce),
+    pureCircuits.challenge_add_device_with_k256(approvalDomain(ctx, 'add'), pk, newEntry, ctx.authNonce),
+
+  proposeRotation: (ctx: CallContext, pk: Secp256k1Point, newEntry: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_propose_rotation_with_k256(approvalDomain(ctx), pk, newEntry, ctx.authNonce),
+  confirmRotation: (ctx: CallContext, pk: Secp256k1Point, pending: Uint8Array): Uint8Array =>
+    pureCircuits.challenge_confirm_rotation_with_k256(approvalDomain(ctx), pk, pending, ctx.authNonce),
 
   removeDevice: (ctx: CallContext, pk: Secp256k1Point, commitment: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_remove_device_with_k256(addr(ctx), pk, commitment, ctx.authNonce),
+    pureCircuits.challenge_remove_device_with_k256(approvalDomain(ctx), pk, commitment, ctx.authNonce),
 
   // Grant lifecycle (scoped-grants MIP section 6.1), family
   // `midnight:account:auth:k1:v1:<op>`; see the jubjub builders.
-  issueGrant: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array, digest: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_issue_grant_with_k256(addr(ctx), pk, grantId, digest, ctx.authNonce),
-  issueGrantV3: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array, digest: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_issue_grant_v3_with_k256(addr(ctx), pk, grantId, digest, ctx.authNonce),
+  issueGrant: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array, digest: Uint8Array, read: boolean): Uint8Array =>
+    pureCircuits.challenge_issue_grant_with_k256(approvalDomain(ctx, 'grant', grantId, read), pk, grantId, digest, ctx.authNonce),
+  issueGrantV3: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array, digest: Uint8Array, read: boolean): Uint8Array =>
+    pureCircuits.challenge_issue_grant_v3_with_k256(approvalDomain(ctx, 'grant', grantId, read), pk, grantId, digest, ctx.authNonce),
 
   revokeGrant: (ctx: CallContext, pk: Secp256k1Point, grantId: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_revoke_grant_with_k256(addr(ctx), pk, grantId, ctx.authNonce),
+    pureCircuits.challenge_revoke_grant_with_k256(approvalDomain(ctx, 'grant', grantId), pk, grantId, ctx.authNonce),
 
   revokeAllGrants: (ctx: CallContext, pk: Secp256k1Point): Uint8Array =>
-    pureCircuits.challenge_revoke_all_grants_with_k256(addr(ctx), pk, ctx.authNonce),
+    pureCircuits.challenge_revoke_all_grants_with_k256(approvalDomain(ctx, 'all'), pk, ctx.authNonce),
 
   // Recovery (recovery MIP section 5, section 6), family
   // `midnight:account:auth:k1:v1:<op>`; see the jubjub builders.
@@ -434,12 +455,12 @@ export const k256Challenges = {
     wrap: Uint8Array,
   ): Uint8Array =>
     pureCircuits.challenge_publish_recovery_session_with_k256(
-      addr(ctx), pk, newRecoveryPk, sessionNonce,
+      approvalDomain(ctx, 'publish'), pk, newRecoveryPk, sessionNonce,
       phi[0], phi[1], phi[2], phi[3], phiLen, wrap, ctx.authNonce,
     ),
 
   recoverCancel: (ctx: CallContext, pk: Secp256k1Point): Uint8Array =>
-    pureCircuits.challenge_recover_cancel_with_k256(addr(ctx), pk, ctx.authNonce),
+    pureCircuits.challenge_recover_cancel_with_k256(approvalDomain(ctx, 'cancel'), pk, ctx.authNonce),
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -447,18 +468,44 @@ export const k256Challenges = {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type AnyDevice = JubjubDevice | K256Device | P256Device;
+export interface DeviceBinding { readonly deviceId: bigint }
+export type EnrolledDevice<D extends AnyDevice = AnyDevice> = D & DeviceBinding;
 export type Authorisation = JubjubAuthorisation | K256Authorisation | P256Authorisation;
+
+/** Bind a credential to one enrolment without changing its other uses.
+ * The initial device and recovery successor have ID zero. */
+export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): EnrolledDevice<D> {
+  return Object.create(device, { deviceId: { value: checkedDeviceId(deviceId), enumerable: true } });
+}
+
+/** Inner commitment for an addition or rotation proposal. The contract
+ *  supplies the enrolment ID. No credential signs during this handoff. */
+export function deviceEnrolmentEntry(device: AnyDevice, address: Uint8Array, epoch: bigint): Uint8Array {
+  return deviceInnerEntry(device, address, epoch, 0n);
+}
+
+/** Derive once per counter when comparing a credential with multiple IDs. */
+export function deviceInnerEntry(device: AnyDevice, address: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
+  const account = { bytes: address };
+  switch (device.arm) {
+    case 'jubjub': return pureCircuits.derive_device_entry_with_jubjub(account, device.pk, epoch, counter);
+    case 'k256': return pureCircuits.derive_device_entry_with_k256(account, device.pk, device.envelope, epoch, counter);
+    case 'p256': return pureCircuits.derive_device_entry_with_p256(account, device.pk, device.policy, epoch, counter);
+  }
+}
 
 /** The trailing circuit arguments an Authorisation expands to, in the
  *  order the arm's gated circuits declare them. */
 export function authArgs(a: Authorisation): unknown[] {
+  const deviceId = checkedDeviceId(a.device_id);
   if (a.arm === 'p256') {
     const { arm, ...auth } = a;
-    return [auth];
+    return [{ ...auth, device_id: deviceId }];
   }
-  return a.arm === 'jubjub'
+  const args = a.arm === 'jubjub'
     ? [a.pk, a.use_counter, a.sig_r, a.sig_s, a.grind_nonce]
     : [a.pk, a.use_counter, a.sig, a.envelope];
+  return [...args, deviceId];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -475,7 +522,7 @@ export function authArgs(a: Authorisation): unknown[] {
 // bit-exactly, and the signing side needs no node or prover.
 //
 // Two rosters coexist and never mix: the DEVICE arm (which device signs
-// the lifecycle calls, over auth_nonce) and the GRANTEE arm (which curve
+// the lifecycle calls, over device_nonce) and the GRANTEE arm (which curve
 // the grantee key lives on, over the record's own nonce). A k256 owner may
 // issue to a jubjub grantee and vice versa.
 
@@ -739,7 +786,7 @@ export function openingOf(scope: PlainScope, scopeSalt: Uint8Array, originHash: 
  * The signing context of one grant call (section 6.3): the account, the
  * record's id, and the two record fields the challenge binds, read from
  * the ledger before signing. `grantNonce` is the record's own freshness
- * counter (pre-increment), never `auth_nonce`.
+ * counter (pre-increment), independent of the signing device.
  */
 export interface GrantContext {
   contractAddress: Uint8Array;

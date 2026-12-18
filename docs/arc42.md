@@ -4,6 +4,11 @@
 > implementation, and its remaining gaps. The [documentation map](README.md)
 > assigns ownership of requirements, standards, decisions, and evidence.
 
+**Schema 8 update · 2026/12/17.** [Sections 6.3–6.4](#63-device-addition-and-removal)
+describe the current wallet's enrolment, grant and removal rules. It implements
+a draft change to accepted MIP-0033 GR-2. Older deployment measurements and
+the review basis below retain their original scope.
+
 **Review basis — 2026/11/06:** Passport `origin/main` was fetched and resolved to
 [`fc19e471536febb2133f20e817847251622dcdf5`](https://github.com/midnightntwrk/passport/tree/fc19e471536febb2133f20e817847251622dcdf5).
 The implementation and requirements below were checked against that tree;
@@ -219,7 +224,7 @@ record after its waiting period. Logical blocks are not separately deployed serv
 | Surface | Current source/evidence boundary |
 |---|---|
 | Custody / authorisation (C1, C4, C5) | Three arms, shared ledger; [reference guide](../contract/README.md) documents deviations and validation layers. |
-| Grants (C10–C12, C23) | **`spec_version = 3`** includes caller commitments. Schema-v2 accounts need fresh deployment for v3 scope encoding; an unrelated device-identity remedy has not shipped. |
+| Grants (C10–C12, C23) | **Schema 8 only.** Enrolment IDs identify issuers. See [§6.4](#64-scoped-grant) for the wallet's draft departure from accepted GR-2. |
 | Recovery (C13–C15) | MIP-0022; publication, submit, cancel and finalise circuits exist. Finalisation clears all device entries before installing the successor. The old absent-circuit gap against MIP-0013 §8's MUST is no longer present; full conformance is not inferred. |
 | Direct passkey authorisation (C5, C9) | `p256` / `wa-json134`; [WEBAUTHN.md](../contract/WEBAUTHN.md) and [measurements](../contract/P256-MEASUREMENTS.md) delimit browser and proof evidence. |
 | Proving / viewing state (C6, C16, C17) | Reference client plus bounded [browser-proving](../experiments/account-custody-prototype/BROWSER-PROVING-SCOPE.md) and [viewing-key-sharing](plans/viewing-key-sharing.md) work; not a completed production private-state service. |
@@ -295,11 +300,31 @@ subtotals. Optional application preserves siblings and local spent markers.
 Neither a full inbox pass nor observed change establishes complete account
 recovery or the outcome of an uncertain journal operation.
 
-### 6.3 Device Addition and Removal
+### 6.3 Device Addition, Rotation and Removal
 
-A live device enrols a derived entry, including across arms. Removal cannot target the
-authorising device's post-roll entry, so that device remains usable. It does not guarantee
-that the removed device's key has no other entry. **Erratum 8 remains open.**
+In [schema 8](../contract/README.md#device-ids), an account assigns each
+enrolment a public ID within its recovery epoch. The wallet returns a signer
+bound to that ID on addition and confirmation of rotation. A caller must choose the signing
+enrolment explicitly, including ID 0. Matching a key cannot identify one
+enrolment because the same credential may be registered more than once.
+
+Addition keeps the existing owner and requires no signature from the added
+credential. Rotation requires two transactions. The current credential
+proposes an entry for its own ID and remains usable until the replacement
+proves possession by confirming it. The current owner can cancel or replace
+a pending proposal. The two signatures can use different schemes.
+
+A surviving owner can remove another enrolment by ID after the target has
+rotated or while a proposal is pending. Removal clears the target's proposal.
+Recovery finalisation clears all proposals. Removal disables ordinary and authentication grants issued by
+the removed ID. Their records can remain in storage. Readers verify issuer
+membership. Other enrolments and grants from other issuers remain usable,
+even when they share a credential with the removed enrolment. A compromised
+key therefore requires checking every remaining authority it can exercise.
+
+**Earlier accounts and the separate holder-based proposal.** The reference
+wallet requires schema 8 on both sides of an account payment. Earlier accounts
+require fresh deployments.
 
 On schema 6, grants issued by the removed device survive. Grant records have no
 `issued_by` field. The owner's roster or other records must identify each grant
@@ -308,7 +333,7 @@ For suspected compromise, grant draft §7.3 requires the owner's client to call
 `revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal.
 
 Spending and authentication grants held by the removed device's key also survive
-schema-6 removal. The proposed MIP-0033 profile blocks on-chain spending and
+schema-6 removal. A separate holder-based proposal blocks on-chain spending and
 authentication with those grants. Independent grantees retain their authorisation,
 including grants issued by the removed device. Even an empty removal history has
 an account-specific hiding commitment. Before first use, the grantee or its prover
@@ -318,10 +343,18 @@ independent grantees is still open. [Selective device removal](mps-mip/mips/mip-
 
 ### 6.4 Scoped Grant
 
-An owner issues a bounded grant; a grantee signs an allowed operation. The
+**Draft grant profile.** [Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
+require an authoriser to refuse known device keys as grantees on the same
+account. The schema 8 wallet deliberately permits that reuse under a
+[local amendment](mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
+It exposes `account.grantProfile` and identifies the draft during consent.
+Possession of the same private key can confer both authorities. Grant
+authority alone cannot issue grants. The accepted rule remains canonical.
+
+An owner issues a bounded grant. A grantee signs an allowed operation. The
 account checks scope openings, nonce, expiry, signature, and an optional
 immediate-caller pin before custody mutations. It updates grant-local state
-without rolling device entries or advancing `auth_nonce`. Revocation can target
+without rolling device entries or advancing any device nonce. Revocation can target
 one grant or clear the register and advance `grant_generation`.
 
 `kernel.caller()` identifies the immediate claiming contract, not its circuit,
@@ -461,9 +494,13 @@ MIP-0030 preserves the `k1:v2`/`r1:v2` boot/device versus `v1` challenge distinc
 
 ### 8.4 Freshness and Retirement
 
-Device counters, `auth_nonce`, epochs, grant nonces and generations have different
-scopes. Recovery must both advance epoch and retire opaque entries; individual
-removal and compromise-driven grant revocation remain separate operations.
+Each enrolment has its own signing nonce. Proposal, cancellation and confirmation
+each advance it once. Confirmation consumes the replacement's private
+credential counter zero and installs counter one. The account round orders state
+changes and identifies each issuance. It is absent from the signed removal.
+A pending revocation binds one issuance, so it survives grant use but cannot
+revoke a replacement. Recovery advances the epoch and retires old entries
+and approvals.
 
 ### 8.5 Substitutable Services
 
@@ -523,7 +560,7 @@ These scenarios refine existing requirements; evidence limits are part of each c
 |---|---|---|---|
 | Q1 — P6, P5′ | A device or recovery authority approves a separately proved operation. | Zero signing/recovery-secret values cross into proving; signatures bind the intended operation/state. | Source interfaces and recovery gate; complete API/log disclosure review remains separate. |
 | Q2 — custody privacy, P14 | An observer inspects account state during shielded custody. | No plaintext shielded coin nonce, color, or value is stored in public account ledger state. | Design requirement supported by schema inspection, **not certified by the leak audit**. Its aggregate positive-control check does not demonstrate detection for every surface and value encoding. Per-surface controls and the wider P14 disclosure inventory remain required. |
-| Q3 — I-4.2, P11 | A surviving device removes a compromised key that enrolled multiple entries. | Zero further operations through any entry of that key; client also revokes potentially issued grants. | Entry-scoped removal still fails complete device retirement (erratum 8). Grant draft §7.3 separately requires `revoke_all_grants`. |
+| Q3 — I-4.2, P11 | A surviving device removes one of several enrolments of a compromised key. | That ID and its issued grants become unusable even across rotation. Full key retirement requires removing sibling IDs and revoking grants held under other issuers. | [Schema 8 runtime tests](../contract/src/tests/device-ids.ts) cover issuer scoping. Proof and node checks remain open. |
 | Q4 — I-5.3/I-5.4, P5′ | Recovery completes after valid submit and an uncancelled veto window. | Preserve account/holdings, recover viewing capability, and retain exactly the authorised successor; no prior or pre-planted entry revives. | Reset fixes erratum 7; two corrected recoveries on-node in the 23 October record. Future-epoch/counter/pending-enrolment/all-scheme combinations remain a wider matrix; usable setup and fresh wrap required. |
 | Q5 — I-8.2, P13 | An ancillary provider fails while chain and required user material remain available. | Complete the relevant operation through an independent provider or supported self-hosting. | Package-level evidence only; complete provider/sponsor/guardian failover unverified. |
 | Q6 — signer interoperability | Independent Rust/TypeScript implementations process identical call inputs. | Agree on specified challenge/encoding bytes and verify signatures; do not assume randomised signatures must be identical. | [crossimpl-offline.ts](../contract/src/tests/crossimpl-offline.ts) covers JubJub/k256 device/grant cases; [auth-crossimpl.ts](../contract/src/tests/auth-crossimpl.ts) is k256-only on-node. No committed raw receipt for that specific on-node run was found; the suite alone is not a run result. [23 October record](../contract/GRANTS-COMPLETION.md) reports offline validation. |
@@ -545,7 +582,7 @@ Priorities below reflect architectural impact, not an approved schedule or likel
 
 | Priority / ID | Risk and consequence | Mitigation / next decision |
 |---|---|---|
-| High R1 | Individual-device removal leaves sibling entries live; compromise may leave issued grants usable. | Resolve erratum 8 in C1/C13; apply grant draft's client revoke-all obligation. Do not attribute the device-identity remedy to schema v3. |
+| High R1 | A compromised key can still act through sibling IDs or grants from other issuers after one enrolment is removed. | Review other enrolments and grants independently. Revoke all grants if their scope is unknown. See [device removal](#63-device-addition-and-removal). |
 | High R2 | Misconfigured/stale recovery material or old deployed finalisation can defeat continuity or I-5.4. | Require usable setup and wrap lifecycle; deploy corrected atomic retirement for erratum 7; expand adversarial matrix. The source reset and bounded node evidence are present, not a remaining absent-circuit defect. |
 | High R3 | Overstated privacy or cryptographic evidence conceals unsupported assurances. | Per-surface leak controls, complete disclosure profiles, independent/cryptographic review, and explicit proof-versus-runtime distinctions. |
 | High R4 | Production deployment/quality commitments and I-8.1 interpretation unresolved. | Set operations, authority, and quality criteria before production readiness. |

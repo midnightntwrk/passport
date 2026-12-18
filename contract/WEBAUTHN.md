@@ -91,16 +91,18 @@ This is not an attestation-verification service.
 const credential = await createBrowserCredential(
   location.hostname, location.origin, 'My account',
 );
-const device = new P256Device(
+const credentialSigner = new P256Device(
   credential.pk, credential.rpId, credential.origin,
   browserAssertionProvider(credential.credentialId, credential.rpId),
 );
-await account.addDevice(existingDevice, device);
+const { device, deviceId } = await account.addDevice(existingDevice, credentialSigner);
 await account.rotateEncKey(device, newEncryptionKey);
 ```
 
+Save the enrolment `deviceId` with the account and epoch. Keep it distinct
+from the WebAuthn credential ID. On reconnect, use `deviceAtId(credentialSigner, deviceId)`.
 Persist the credential ID, public key, RP ID and origin as credential
-metadata; the assertion provider can also bridge a browser to a separate
+metadata. The assertion provider can also bridge a browser to a separate
 prover process. `softwarePasskey` lives only in the test fixtures and uses
 OpenSSL to provide an independent signing oracle.
 
@@ -108,8 +110,9 @@ The device boot commitment (`midnight:account:boot:r1:v2`) and rolling entry
 (`midnight:account:device:r1:v2`) bind the **public key, RP hash and exact
 origin**, in that declaration order. The policy cannot be changed by the prover.
 Operation challenges use the `midnight:account:auth:r1:v1:<operation>`
-domain and bind account address, key coordinates, arguments, consumed
-witness coin (where applicable) and `auth_nonce`. Coordinates use the
+domain and bind the [schema 8 approval domain](README.md#device-ids),
+enrolment, key coordinates, arguments, consumed witness coin (where
+applicable) and the enrolment's own signing nonce. Coordinates use the
 same 32-byte little-endian recipe as the k256 arm. Signature bytes are
 private proof inputs.
 

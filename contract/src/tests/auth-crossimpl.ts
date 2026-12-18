@@ -50,7 +50,7 @@ await runScenario('auth-crossimpl', async () => {
   const rustEntry = pureCircuits.derive_device_entry_with_k256(
     { bytes: s.account.addressBytes }, rust.pk, K256_ENVELOPE_NONE, l0.device_epoch, 0n,
   );
-  await s.account.addDeviceEntry(s.device, rustEntry);
+  const { deviceId } = await s.account.addDeviceEntry(s.device, rustEntry);
   s.account.registerDevice(rust.pk);
   await waitForLedger(
     () => s.account.ledgerState(),
@@ -59,14 +59,15 @@ await runScenario('auth-crossimpl', async () => {
   );
 
   step('Rust device signs a withdrawal; TS proves and submits it');
-  const ctx = await s.account.callContext();
+  const ctx = await s.account.callContext(deviceId);
   const sig = rustSignWithdrawUnshieldedK256({
     sk: rust.sk,
     contractAddress: ctx.contractAddress,
     color: NIGHT,
     amount: SPEND,
     recipient,
-    authNonce: ctx.authNonce,
+    authNonce: ctx.authNonce, deviceId,
+    networkContext: ctx.snapshot.network_context, deviceEpoch: ctx.snapshot.device_epoch,
   });
   details.challenge = sig.challenge;
   // The Rust device was registered by add_device, so its rolling entry
@@ -75,7 +76,7 @@ await runScenario('auth-crossimpl', async () => {
   const r = await s.account.withdrawUnshieldedWithAuth(NIGHT, SPEND, recipient, {
     arm: 'k256',
     pk: sig.pk,
-    use_counter: 0n,
+    use_counter: 0n, device_id: deviceId,
     sig: sig.sig,
     envelope: K256_ENVELOPE_NONE,
   });

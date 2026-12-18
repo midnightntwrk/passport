@@ -6,9 +6,9 @@ import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { AccountSim } from './sim.js';
 import { softwarePasskey } from './p256-fixtures.js';
-import {
+import { deviceAtId,
   authArgs, JubjubDevice, K256Device, jubjubChallenges, k256Challenges,
-  type AnyDevice,
+  type AnyDevice, type EnrolledDevice,
 } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 
@@ -35,7 +35,7 @@ async function dormant(original: AnyDevice) {
   assert.equal(sim.ledger().booted, false);
   assert.deepEqual(sim.ledger().boot, original.bootCommitment(salt));
   assertDevices(sim, []);
-  return { sim, original, salt, recovery, nextRecovery, successor };
+  return { sim, original: deviceAtId(original, 0n), salt, recovery, nextRecovery, successor: deviceAtId(successor, 0n) };
 }
 
 async function activate(sim: AccountSim, device: AnyDevice, salt: Uint8Array) {
@@ -44,8 +44,8 @@ async function activate(sim: AccountSim, device: AnyDevice, salt: Uint8Array) {
   return sim.call(`activate_initial_device_with_${device.arm}`, device.pk, salt, ...extra);
 }
 
-async function rotate(sim: AccountSim, device: AnyDevice, counter: bigint, key = bytes()) {
-  const ctx = sim.callContext();
+async function rotate(sim: AccountSim, device: EnrolledDevice, counter: bigint, key = bytes()) {
+  const ctx = sim.callContext(device);
   const auth = device.arm === 'jubjub'
     ? device.sign(jubjubChallenges.rotateEncKey(ctx, device.pk, key), counter)
     : device.arm === 'k256'
@@ -55,8 +55,8 @@ async function rotate(sim: AccountSim, device: AnyDevice, counter: bigint, key =
   assert.deepEqual(sim.ledger().enc_key, key);
 }
 
-async function cancel(sim: AccountSim, device: AnyDevice, counter: bigint) {
-  const ctx = sim.callContext();
+async function cancel(sim: AccountSim, device: EnrolledDevice, counter: bigint) {
+  const ctx = sim.callContext(device);
   const auth = device.arm === 'jubjub'
     ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
     : device.arm === 'k256'
@@ -75,15 +75,15 @@ function assertDevices(sim: AccountSim, expected: Uint8Array[]) {
   assert.equal(l.device_count, BigInt(expected.length), 'device_count matches the expected membership');
   assert.equal(l.devices.size(), BigInt(expected.length), 'actual set size matches device_count');
   const hex = (entry: Uint8Array) => Buffer.from(entry).toString('hex');
-  assert.deepEqual([...l.devices].map(hex).sort(), expected.map(hex).sort(), 'exact live device set');
-  for (const entry of expected) assert.ok(l.devices.member(entry));
+  assert.deepEqual([...l.devices].map(([, entry]) => hex(entry)).sort(), expected.map(hex).sort(), 'exact live device set');
+  expected.forEach((entry, id) => assert.deepEqual(l.devices.lookup(BigInt(id)), entry));
 }
 
 function snapshot(sim: AccountSim): string {
   const l = sim.ledger();
   return JSON.stringify({
     boot: l.boot, booted: l.booted, epoch: l.device_epoch,
-    count: l.device_count, devices: [...l.devices], nonce: l.auth_nonce, round: l.round,
+    count: l.device_count, devices: [...l.devices], nonces: [...l.device_nonces], round: l.round,
     pending: l.pending_recovery, pendingEntry: l.pending_entry,
     pendingKey: l.pending_recovery_pk, pendingTime: l.pending_not_before,
     recoveryKey: l.recovery_pk, phi: [...l.recovery_phi], phiLength: l.recovery_phi_len,
@@ -116,7 +116,7 @@ for (const profile of profiles) {
     await rejectsUnchanged(sim, () => activate(sim, original, salt), /already activated/);
     assertConsumed(sim);
     assert.equal(sim.ledger().device_epoch, 1n);
-    assert.equal(sim.ledger().auth_nonce, 1n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
     assert.deepEqual(sim.ledger().recovery_pk, nextRecovery.pk);
     assert.equal(sim.ledger().pending_recovery, false);
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 0n)]);
@@ -127,18 +127,18 @@ for (const profile of profiles) {
     await rejectsUnchanged(sim, () => activate(sim, original, salt), /already activated/);
     assertConsumed(sim);
 
-    const enrolled = JubjubDevice.generate();
-    const enrolledEntry = enrolled.entryAt(sim.address, 1n, 0n);
+    const enrolled = deviceAtId(JubjubDevice.generate(), 1n);
+    const enrolledEntry = deviceAtId(enrolled, 0n).entryAt(sim.address, 1n, 0n);
     const add = successor.sign(jubjubChallenges.addDevice(sim.callContext(), successor.pk, enrolledEntry), 1n);
     await sim.call('add_device_with_jubjub', enrolledEntry, ...authArgs(add));
-    assertDevices(sim, [successor.entryAt(sim.address, 1n, 2n), enrolledEntry]);
+    assertDevices(sim, [successor.entryAt(sim.address, 1n, 2n), enrolled.entryAt(sim.address, 1n, 0n)]);
     await rotate(sim, enrolled, 0n);
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 2n), enrolled.entryAt(sim.address, 1n, 1n)]);
     await rejectsUnchanged(sim, () => activate(sim, original, salt), /already activated/);
 
     // A second legitimate recovery must retain the consumed bootstrap and
     // retire every previously live entry, including a successor-enrolled key.
-    const laterSuccessor = JubjubDevice.generate();
+    const laterSuccessor = deviceAtId(JubjubDevice.generate(), 0n);
     const laterRecovery = JubjubDevice.generate();
     await sim.recoverSubmit(nextRecovery, laterSuccessor, laterRecovery.pk, BigInt(sim.now));
     const beforeFinalise = sim.ledger();
@@ -146,11 +146,11 @@ for (const profile of profiles) {
     sim.advanceTime(Number(WINDOW));
     await sim.call('recover_finalise');
     assert.equal(sim.ledger().device_epoch, 2n);
-    assert.equal(sim.ledger().auth_nonce, beforeFinalise.auth_nonce + 1n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
     assert.deepEqual(sim.ledger().recovery_pk, laterRecovery.pk);
     assertConsumed(sim);
     assertDevices(sim, [laterSuccessor.entryAt(sim.address, 2n, 0n)]);
-    for (const entry of previousEntries) assert.equal(sim.ledger().devices.member(entry), false);
+    for (const [, entry] of previousEntries) assert.notDeepEqual(sim.ledger().devices.lookup(0n), entry);
     await rejectsUnchanged(sim, () => activate(sim, original, salt), /already activated/);
     await rejectsUnchanged(sim, () => rotate(sim, successor, 2n), /unknown device entry/);
     await rejectsUnchanged(sim, () => rotate(sim, enrolled, 1n), /unknown device entry/);
@@ -171,7 +171,7 @@ for (const profile of profiles) {
     await activate(sim, original, salt);
     assertConsumed(sim);
     assert.equal(sim.ledger().device_epoch, 0n);
-    assert.equal(sim.ledger().auth_nonce, 0n, 'normal activation does not touch auth_nonce');
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n, 'normal activation starts ID 0 at nonce zero');
     assert.equal(sim.ledger().round, 1n);
     assertDevices(sim, [original.entryAt(sim.address, 0n, 0n)]);
     await rotate(sim, original, 0n);
@@ -204,7 +204,7 @@ for (const profile of profiles) {
     await submit(f);
     await activate(sim, original, salt);
     assert.equal(sim.ledger().pending_recovery, true);
-    assert.equal(sim.ledger().auth_nonce, 0n);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
     await cancel(sim, original, 0n);
     assertConsumed(sim);
     assert.equal(sim.ledger().pending_recovery, false);
@@ -231,7 +231,7 @@ for (const profile of profiles) {
     await sim.call('recover_finalise');
     assertConsumed(sim);
     assert.equal(sim.ledger().device_epoch, 1n);
-    assert.equal(sim.ledger().devices.member(retiredEntry), false);
+    assert.notDeepEqual(sim.ledger().devices.lookup(0n), retiredEntry);
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 0n)]);
     await rejectsUnchanged(sim, () => activate(sim, original, salt), /already activated/);
     await rejectsUnchanged(sim, () => rotate(sim, original, 1n), /unknown device entry/);

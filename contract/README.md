@@ -3,8 +3,18 @@
 The Account Custody Contract (ACC) combines native-asset custody, multi-key
 account authorisation, scoped grants, and recovery in one deployed account.
 This README describes the implementation, its validation, and known limitations.
-The canonical MIPs define the standards; this repository supplies a reference
+The canonical MIPs define the standards. This repository supplies a reference
 implementation, tests, and dated evidence, including known deviations.
+
+**Schema 8 uses a draft grant policy.** The wallet implements
+the [local proposal for same-account key reuse](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
+[Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
+require an authoriser to refuse a grantee key it knows is a device key on
+the same account. This wallet permits that reuse, including the issuer's
+key. It therefore **does not conform to accepted GR-2**. The exported
+`GRANT_PROFILE`, `account.grantProfile`, authentication capabilities and
+consent warnings identify the draft. Applications requiring accepted GR-2
+must refuse known device keys before requesting grant issuance.
 
 **Reconciled 2026/11/02 against Passport
 [`eb7c51f6aabdf40376085d477f15eb3575eee6ef`](https://github.com/midnightntwrk/passport/tree/eb7c51f6aabdf40376085d477f15eb3575eee6ef).**
@@ -18,7 +28,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Accounts on schemas 4, 5, and 6 can commit to
+**Signed first-passkey bootstrap.** Schema 8 accounts can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -38,8 +48,19 @@ Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 6`**. The deployment roster has **67 on-chain circuits**.
-Five are shared, and each owner arm has its own authorisation path. Schema 6 adds three
+The constructor sets **`spec_version = 8`**. The deployment roster has **73 on-chain circuits**.
+Schema 8 assigns an independent signing nonce to every enrolment on all
+three owner arms. See [device IDs](#device-ids).
+**The reference wallet supports schema 8 only.** Connection checks the live
+layout and version before accessing private state. Deployment and resume use
+the schema 8 roster. For an earlier pre-release account or checkpoint, deploy
+a fresh account and set up its recovery, devices and grants again. The wallet
+provides no migration of balances, grants or addresses.
+
+See [withdrawing from an earlier account](#withdrawing-from-an-earlier-account)
+before retiring a funded deployment.
+
+Five circuits are shared, and each owner arm has its own authorisation path. The roster includes three
 `issue_auth_grant_with_<arm>` entry points and the Jubjub and k256 `authenticate_with_grant_<arm>`
 entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
 [Deployment roster](src/wallet/wave-deploy.ts) · [Grant authentication, wallet integration, and conformance](GRANT-AUTHENTICATION.md)
@@ -49,16 +70,19 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 5 or 6 and the recognised verifier key on both sides. Before requesting approval, it
-checks that the two accounts are distinct and the payer's mirror covers the amount
-in the selected color. K256 contract payments require envelope 0 whether the
+schema 8 and the recognised payment verifier keys on both sides. It also
+reads the recipient ledger and rechecks its round before proving. A matching
+deposit verifier alone cannot establish a supported ledger layout. Before
+requesting approval, the wallet checks that the accounts are distinct
+and that the payer's balance covers the amount in the selected color. K256 contract payments require envelope 0 whether the
 signer is the owner's device or a grantee. An enrolled K256 device can issue
 the grant with envelope 0 or 1.
 The grant pins the immediate payee by
 default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
 Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
 Pass the grantee's public credential. The wallet checks the installed spend verifier and asks
-`confirm` to present the requested permission, recipient description, color, caps, and expiry.
+`confirm` to present the requested permission, recipient description, color,
+caps, expiry and `keyReuseWarning`.
 Return true only for an approved request. A wildcard must be explicitly selected with
 `recipientKind: 0n`. It lets the grantee send the permitted value to a contract it controls.
 For a scope that permits both user and contract withdrawals, specify `recipientKind`
@@ -121,37 +145,17 @@ settlement under concurrent payers still need separate evidence. Run
 `npm run ci:reference` for the existing user withdrawal and shielded payment
 regressions alongside the new offline cases.
 
-Deploy a fresh schema-6 account to issue authentication grants. Connect to an existing account with its original
-compiled contract. For unshielded contract payments, `CustodyAccount` uses the payer's connected executable.
-When called without an executable, `prepareContractPayment` reads the payer's `spec_version` and selects the
-matching reference runtime. Its proving provider still needs the payer's proving keys. Schema-5 and schema-6
-payees share the same deposit verifier, so either can receive from either payer version.
+Run `npm run test:unshielded-contract-keyed` after a keyed build to test payments
+between two schema 8 accounts. The proving provider needs the payer's proving keys.
 
-The [local schema-5 package](vendor/passport-reference-account-schema5.tgz) contains the compiler-generated
-runtime, declarations, source map, and seven payment verifier keys. Its `contract/index.js` has SHA-256
-`1870d55a7a8a8570718174ca83286e84f808b6b73ced28853a7c7afc093a9f81`.
-To reproduce it, run the keyed Compact 0.35.0 build at the [archived account revision](https://github.com/midnightntwrk/passport/tree/1c9d7e47c5ad6dd73ddb39f9dbbde0e1188da4f1/contract/contracts).
-From `contract/`, run `python3 scripts/package-schema5-payment-runtime.py /path/to/that/contracts/managed/account --check`.
-The packer verifies each file against the recorded [schema-5 compiler manifest hash](evidence/unshielded-contract-payments/keys.json)
-and compares the rebuilt archive with the committed bytes. Omit `--check` to write the archive.
-Run `npm run test:unshielded-contract-keyed` after a keyed build to exercise all four version combinations.
-Set `PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS` to the original managed account directory to exercise the same tests with its verifier files.
-
-The package exports the generated `ledger(state.data)` reader for the schema in
-the compiled account bundle. For clients that read multiple deployed schemas,
-use `readAccountLedger(state.data, options)`. For example,
-`viewingSnapshot(address, readAccountLedger(state.data))` reads recovery state
-from accounts that support it. Read individual fields supported by the deployed
-schema when using this adapter. Accessing an unavailable field throws.
-Balance and inbox reads use the deployed layout. Counter discovery
-requires rolling device entries, and public-key recovery requires an account that stores a recovery key.
-To decode grant records on schema 3 or 4, pass the deployed bundle's `ledger` export as
-`options.schema3Ledger` or `options.schema4Ledger`, respectively. A wallet can supply
-both readers on every connection. Only grant record lookup and iteration need the
-matching reader. If it is missing, they fail with `account_not_capable`. Schema 5
-decodes its own records. Schema 1 and 2 do not support this wallet's scoped-grant ABI.
-The client presents schema-3 and schema-4 grants with the contract-payment permission disabled.
-Authorising that permission requires a fresh issuance on schema 5 or 6. See the
+For public reads, use `readAccountLedger(state.data)` to check the layout and
+`spec_version` before reading fields. For example,
+`viewingSnapshot(address, readAccountLedger(state.data))` reads recovery state.
+The raw generated `ledger` export assumes the current compiled layout.
+Use the corresponding archived revision to reproduce older results. The
+[schema 5 archive](vendor/passport-reference-account-schema5.tgz) remains
+available for historical verification with the [reproduction script](scripts/package-schema5-payment-runtime.py).
+The wallet no longer installs or loads it. See the
 [merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
 [signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
 
@@ -181,22 +185,260 @@ scope, replay and post-revocation refusal checks passed, leaving 95 of the
 record the exact profile and build. This is a live grant-key result;
 hardware device-key operations remain a separate test.
 
-**State and authority.** Device arms share the rolling-entry set,
-`device_count`, `device_epoch`, and `auth_nonce`. Cross-arm enrolment accepts
-an already-derived entry. A removal must leave its authorising entry intact;
-this protects the surviving caller, but does not make an opaque entry a
-unique device identity. Recovery finalisation clears the complete device set
-before installing the successor; finalisation also advances the epoch.
-The client default without `opts.recovery` discards the generated birth
-secret. Installed recovery circuits therefore do not by themselves mean an
-account has a usable recovery setup; deployers must supply their recovery
-configuration or publish a usable session while a device remains available.
+### Withdrawing from an earlier account
+
+Keep the old account's matching wallet, contract bundle, recovery material
+and private coin store available. For
+example, the [schema 6 client](https://github.com/midnightntwrk/passport/blob/606d51c78ccfa41e46580da9b6b27255cb66d588/contract/src/wallet/account.ts)
+supports owner withdrawals. Check the bundle against the actual deployment.
+
+1. Use that client to connect to the old account on its original network.
+   Verify owner access or complete recovery with the original setup.
+2. Withdraw to a wallet you control using `withdrawUnshielded` for each
+   asset and `withdrawShielded` for each held coin. Reconcile any remaining
+   change. Verify receipt and the remaining balances before retiring access.
+3. Deploy and verify a fresh schema 8 account on the same network. Set up
+   recovery, then fund it from the receiving wallet with `depositUnshielded`
+   or `depositShielded`. Recreate only the devices and grants you still need.
+
+Direct account payments across these versions are unsupported. This procedure
+requires working authorisation and network support for the original deployment.
+Creating a new account cannot unlock an inaccessible one.
+
+### Device IDs
+
+A device ID names one enrolment within one account and recovery epoch. The public
+`devices` map associates a `Uint<16>` ID with a rolling commitment. Activation and
+successful recovery install ID 0. The contract assigns subsequent IDs in order,
+never recycling a removed ID within the same epoch. The wider `next_device_id`
+stops at 65,536. At that point additions fail and existing devices can still act,
+rotate or be removed. Recovery clears all enrolments, advances the epoch and
+starts allocation again. Store the account and epoch with any saved ID.
+
+Owner calls, single-ID counter discovery and the low-level device methods `sign`,
+`signedDigest` and `entryAt` require an `EnrolledDevice`. Select ID 0
+explicitly for a fixed initial credential or a recovery successor.
+Signed-passkey onboarding returns a bound device.
+Use the returned signer after each addition or rotation.
+
+```ts
+const owner = deviceAtId(initial, 0n)
+const phone = await account.addDevice(owner, phoneKey, { beforeSubmit: savePendingEnrolment })
+await account.withdrawUnshielded(phone.device, color, amount, recipient)
+const consent = { confirm: showRotationPrompt }
+const proposal = await account.proposeRotation(phone.device, replacementKey, consent)
+// Once the proposal is visible on the replacement client
+const rotated = await account.confirmRotation(deviceAtId(replacementKey, proposal.deviceId), consent)
+await account.withdrawUnshielded(rotated.device, color, amount, recipient)
+await account.removeDeviceById(owner, phone.deviceId)
+```
+
+`addDevice` and `confirmRotation` return `{ txId, deviceId, device }` and leave
+the supplied credential unchanged. The original can already represent another
+enrolment. An unbound credential fails before signing or searching ID 0.
+`addDeviceEntry` and `addDeviceWithAuth` take an inner commitment and return
+`{ txId, deviceId }`. Save the ID with its network, account and epoch. On reconnect, use
+`deviceAtId(credential, savedId)` with the current credential.
+
+**Addition** takes one approval from an existing owner. Neither `addDevice`
+nor `addDeviceEntry` proves possession of the new key. The existing owner
+stays enrolled. Test the added credential before relying on it for backup
+or removing another owner.
+
+**Save the ID before submitting.** An addition can settle even if its receipt
+never reaches the wallet. Pass `{ beforeSubmit: savePendingEnrolment }` to
+`addDevice` or `addDeviceEntry`. The wallet waits for this callback to save
+`{ networkContext, account, epoch, deviceId }` from the signing snapshot.
+All four fields are strings. If the callback rejects, submission stops.
+For `addDeviceWithAuth`, save the network, account, `device_epoch` and
+`next_device_id` from the external signer's snapshot before sending the
+approval. The returned ID comes from that call's execution result. A later
+ledger read may already include other additions.
+
+The saved ID is provisional. If the receipt is lost, check settlement and
+verify the credential at the saved ID and epoch before retrying. If the ID
+is missing, [search for every matching enrolment](#recovering-a-lost-device-id).
+
+**Rotation** takes two transactions and keeps the ID, grants and signing
+nonce sequence. Each step can use any of the three signature schemes. See the
+[circuit sizes](../experiments/acc-profile/README.md#schema-8-device-rotation-on-17-december-2026).
+
+**Stolen key?** Rotation preserves even the grants issued with that key.
+From a trusted owner, remove the compromised ID and re-add the device with a
+fresh key. To cut off grants immediately, call `revokeAllGrants(trusted)`
+(`revoke_all_grants`) first. This revokes spending and sign-in grants from
+**every issuer**. An enrolled key can issue new grants until removed or
+replaced. Revoke all grants immediately after removing the exposed IDs,
+even if you already did so before removal. If no trusted owner remains, use
+account recovery if configured. Handle viewing keys and existing sessions
+[separately](GRANT-AUTHENTICATION.md#removing-a-device).
+
+`proposeRotation`, `proposeRotationEntry` and `confirmRotation` pass
+`{ account, deviceId, warning }` to the UI callback before signing.
+In the example, `showRotationPrompt` displays those details and returns
+`true` only on approval. Without a callback the wallet logs the warning.
+When signing externally, display `DEVICE_ROTATION_WARNING` before approval.
+
+For a routine replacement, both clients use the same ID.
+
+1. The current credential signs `proposeRotation`. It remains the owner and
+   can still act, overwrite the proposal or call `cancelRotation`. Cancellation
+   signs a proposal of 32 zero bytes and requires a pending rotation.
+2. The replacement signs `confirmRotation` for the same ID. The contract
+   matches the credential and policy to `pending_rotations[id]` at the live
+   epoch and checks the signature and key. Confirmation uses private counter
+   zero, installs the replacement at counter one and clears the proposal.
+   A lost key or a mismatched entry leaves the old owner in control.
+
+For separate clients the replacement sends just the 32-byte inner entry
+to the current owner, who calls `proposeRotationEntry(device, inner)`.
+Compute it with `deviceEnrolmentEntry(replacementKey, addressBytes, epoch)`.
+The contract binds that value to the proposing ID. Both proposal methods
+return `{ txId, deviceId }`. Use that ID for confirmation. The replacement
+client checks the pending entry before prompting the user.
+
+**Removal** clears any pending rotation for the target. Completing recovery
+clears all proposals. To check the target credential before removal, pass its bound
+device to `removeDevice(owner, target)`. To remove a lost device, use
+`removeDeviceById(owner, id)` with a different live signer. Only the target ID
+is needed. The caller cannot remove itself.
+
+For a pre-signed removal, keep the target ID with the approval. Sign
+`pureCircuits.device_removal_intent(targetId)` through the caller's
+`removeDevice` challenge and submit with
+`removeDeviceByIdWithAuth(targetId, auth)`. The wallet no longer exposes
+`removeDeviceEntryWithAuth`. A rolling entry can change on any spend.
+If you start with a current entry, `removeDeviceEntry(owner, entry)`
+resolves its ID before signing.
+
+**Concurrent rotation.** A phone can sign `removeDeviceById(phone, laptopId)`
+once. Even if the laptop rotates its key twice and issues a grant before the
+removal executes, the original approval still works. Removal disables every
+grant issued by that laptop ID. A pending `revokeGrant(phone, grantId)`
+also survives the issuer's rotation and the grantee's use of the grant.
+It cannot revoke a later issuance under the same grant ID.
+
+Each enrolment has a public `device_nonces[id]` starting at zero. Each
+successful owner call advances only the caller's nonce. Proposal, cancellation
+and confirmation each advance it once. A second approval
+from the same ID at the same nonce becomes stale when the first executes.
+Recovery starts a new epoch and invalidates all earlier approvals. Grant use
+advances the grant's own nonce. The account still advances `round` to order
+state changes and assign each grant a unique `issued_at` at issuance.
+An owner signature never includes the current account round.
+
+**Cancelling an unused approval.** Owner approvals have no general expiry.
+A transaction can expire while the signature inside it remains usable.
+To invalidate a pending approval, complete another owner operation from
+the **same ID** at that nonce before the pending one lands. Signing alone
+does nothing. A different owner can remove the ID, and completed recovery
+retires all approvals in the previous epoch. There is no dedicated nonce
+bump. Activity on another enrolment leaves the signature usable while its
+operation-specific conditions still hold.
+
+A stale transaction may need rebuilding and proving again. Retain the
+approval only while the caller, epoch, nonce, target and operation-specific
+versions still match. A device remains an owner until removal executes.
+It can act first, including removing the phone. Signing a removal reserves
+neither ordering nor priority on the network.
+
+For manual signing, use `await account.callContext(device)` to read the nonce
+and signing inputs together. Signing requires a ledger snapshot. A raw
+account address alone cannot replace the schema 8 domain.
+Supply the selected ID as `device_id` for Rust
+`sign` requests and as `device.device_id` when `derive_grant` includes a
+device. Specify 0 for the initial device. Both requests take
+`network_context`, `device_epoch` and the selected ID's `auth_nonce`
+at the same level as `device_id`. Grant management also takes
+`grant_generation`, `prior_issued_at` (zero when the ID has no issuance in
+that epoch and generation, retained on revocation), and `view_revision`.
+Apply the k256 envelope directly to the returned challenge. Jubjub returns
+the signed approval. The grantee's `sign_grant` uses the grant's own nonce.
+
+See the [schema 8 signing inputs](../docs/mps-mip/mips/per-device-authorisation-amendment.md#schema-8-implementation-in-passport-300)
+for the operation-specific bindings and how the deployed format would differ
+from the proposed MIP signing bytes.
+
+The wallet supplies the inner entry derived for the account, current epoch and
+counter zero on enrolment and rotation proposals. The contract binds the assigned ID to
+the stored commitment and the caller ID to device approvals. Every owner
+challenge commits to the network, account and epoch, including ID 0. For
+nonzero IDs, `bind_device_entry` and `bind_device_challenge` also wrap the
+entry and challenge with the ID before grinding or envelope processing.
+IDs are public and link activity across counter and key changes. They do not
+prove key uniqueness or hide a known candidate key. Under the
+[revocation scope agreed in #192](https://github.com/midnightntwrk/passport/issues/192),
+separate enrolments can use the same key and removal leaves those other IDs intact.
+An enrolled key can also hold a grant. Only an owner enrolment can issue grants.
+Display the key reuse warning during consent and keep device secrets out of
+apps. For a grant issued directly by ID, the caller must explain the same risk.
+
+Both grant types record the issuing ID in `grant_issuers`. Removal immediately
+disables grants **issued by** that ID before or after rotation, including grants
+to other keys. Removal leaves the grant records in place without scanning
+either map. A raw record can still say `active`. Readers must check
+the issuer mapping and membership in `devices` alongside status, epoch,
+generation and expiry. Grants issued by other IDs remain usable, including
+those held by the removed key. Existing sessions and viewing keys have separate
+lifecycles. See [device removal](GRANT-AUTHENTICATION.md#removing-a-device).
+
+### Pending inbox entries
+
+An owner signs `append_inbox` against the current `view_revision`. If
+another device rotates the **account viewing key**, re-seal the change
+description and sign the new entry. Rotating another device's **signing
+credential** leaves the approval usable.
+
+When sealing a coin manually, pass the same public key to
+`sealInboxEntry(key, coin)` and `account.appendInbox(device, entry, key)`.
+The wallet requires the key and checks it against the signing snapshot.
+If the key has changed, seal the coin again before signing.
+
+Use `account.appendOpaqueInbox(device, entry)` for payloads encrypted to
+a separate reader, such as a viewing-key envelope. The caller checks
+the intended recipient. Both methods sign the current viewing revision.
+The contract stores opaque bytes and cannot check which key opens them.
+
+For journalled owner change, `reconcileChanges(device)` can re-seal an
+unsent or definitively rejected entry. It preserves an unresolved
+submission until its outcome is known and never repeats the original spend.
+
+### Signed and pending recovery
+
+Supply `opts.recovery` at deployment or publish a usable recovery session
+while a trusted device is available. The default deployment discards the
+generated birth secret.
+
+**Ordinary use does not cancel a signed recovery.** A co-signed
+`recover_submit` can still land after a withdrawal, grant operation, device
+addition, removal or credential rotation. An enrolled owner can still
+invalidate an approval or veto a pending recovery. The account checks
+the epoch, `recovery_revision` and `view_revision` independently of device
+nonces. The submission deadline is inclusive (`block_time <= now_upper`).
+
+- **Before submission**, publishing a new recovery session or rotating
+  the account encryption key invalidates the old approval. Check that the
+  backup can restore the current viewing key. Submission, cancellation
+  and finalisation each advance the recovery revision as well.
+  The circuit's `expected_nonce` and the submitter's `authNonce` both
+  carry `recovery_revision` for this operation.
+- **Once pending**, use `recoverCancel(trustedDevice)` to veto the attempt.
+  Neither ordinary activity nor rotating the encryption key clears it.
+  Monitor `pending_recovery` and confirm the veto on-chain before
+  `pending_not_before = now_upper + veto_window`. From that time anyone can
+  finalise, even if the owner is still using the account. A veto that lands
+  first prevents replay of that same bundle.
+
+See the [MIP-0022 amendment](../docs/mps-mip/mips/per-device-authorisation-amendment.md#5-recovery-viewing-keys-and-cancellation)
+and the [schema 8 localnet receipts](evidence/device-recovery/README.md).
+
+### Grant execution and client checks
 
 Ordinary grantees live in the `grants` map. Authentication grants live in `auth_grants`. Withdrawal checks bind the grantee,
 operation, object, scope openings, nonce, expiry, and quantitative bounds.
 Grant calls settle their own record without rolling the owner's entries or
-advancing `auth_nonce`; `revoke_all_grants` advances `grant_generation` and
-clears both maps. An optional immediate-contract-caller pin is checked through
+advancing any device nonce. `revoke_all_grants` advances `grant_generation` and
+clears both maps and the issuer index. An optional immediate-contract-caller pin is checked through
 `kernel.caller()`, not a caller-supplied address. It does not authenticate a
 browser origin or the calling circuit. See [GRANTS-CALLER.md](GRANTS-CALLER.md).
 
@@ -240,7 +482,7 @@ a delegation from the account. Keep credential changes on the same account
 record throughout its lifetime.
 
 For an action delegated by the account, read the owner ACC from authenticated
-application state. Under the schema-6 authentication API, a request may
+application state. An authentication request may
 present a grant ID and supported key arm. The ACC checks that the signing
 key derives that ID and has a live grant for the application's caller and
 operation. An application that requires one particular delegate must also
@@ -250,7 +492,7 @@ when the delegate rotates keys.
 
 | Event | What the dApp should do |
 |---|---|
-| The owner replaces an enrolled device | Keep the resource registered to the same ACC. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
+| The owner replaces an enrolled device | In schema 8, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
@@ -290,11 +532,9 @@ belong to upstream submission/numbering, not a locally invented number.
 
 The [draft register](../docs/mps-mip/README.md) tracks canonical links.
 Implementation and evidence are distinct from publication, independent review,
-and Path to Active acceptance. Grant issuance requires schema v3: the client
-rejects a missing or older version before requesting a device signature or
-submitting through its low-level issuance method. V3 adds `caller_commit`
-even to unrestricted scopes; a v2 account needs a fresh deployment, not just
-new verifier keys.
+and Path to Active acceptance. The wallet checks for schema 8 before
+collecting a grant signature or submitting a pre-signed issuance. Every
+grant scope includes `caller_commit`, even for unrestricted grants.
 
 ## Validation and provenance
 
@@ -359,15 +599,46 @@ for these input checks.
 fresh temporary directory by default and prints the path. Set `EVIDENCE_DIR`
 to choose a destination explicitly; historical receipts are not the default.
 
+### Recovering a lost device ID
+
+Use the original credential and signing profile. `findDeviceIds` needs no ID
+or signature. It checks every live ID below `next_device_id` in one ledger
+snapshot, skipping removed IDs and pending replacements.
+
+```ts
+const page = await account.findDeviceIds(phoneKey, { fromCounter: 0n, maxCounters: 256 })
+for (const { deviceId, highestCounter, hasIssuedGrants } of page.matches) {
+  showEnrolment(page.epoch, deviceId, highestCounter, hasIssuedGrants)
+}
+```
+
+Each result gives the highest matching private counter in this page.
+`hasIssuedGrants` means the ledger still links a spending or sign-in grant
+to this issuer. Individual revocation retains the link. Reissue may change
+it, and revoke-all and recovery erase it. A missing link cannot prove the
+device never issued a grant or tell you which grants its key holds.
+
+The wallet caches a checked counter hint for every match and never selects
+an ID. Show all matches to the user before calling `deviceAtId(phoneKey, chosenId)`.
+Use a different trusted owner to remove an unwanted copy by ID.
+
+The range `fromCounter` through `toCounter` is inclusive. Pages default to
+256 counters and accept 1 to 4096. Large rosters shorten the range to keep
+each page within 65,536 entry comparisons. Continue with `fromCounter` set
+to `page.nextCounter` until the desired range is covered. At the end of
+Uint64, `nextCounter` is `null`. Restart if the epoch changes. A bounded
+search can miss a copy at a higher counter, even if it finds another copy.
+
 ### Device reconnection and counter discovery
 
 The high-level client's counter hints are scoped to the account, device epoch,
-authorisation arm, public key, and signing profile. The k256 envelope and both
+enrolment ID, authorisation arm, public key, and signing profile. The k256 envelope and both
 P-256 policy fields are part of that profile. Every hint is checked against
 current ledger membership before use. Successful calls advance the matching
 hint; recovery observed locally or through the ledger invalidates old epochs.
 
-`resolveUseCounter(device)` retains its `Promise<bigint>` API. Each call performs
+`resolveUseCounter(device)` accepts a bound device and returns a
+`Promise<bigint>`. Each call performs
 at most 4096 membership probes. If no entry is found, it throws
 `DeviceCounterSearchExhaustedError`, whose `result.cursor` resumes the search.
 An exhausted page means that this search did not find the entry. It does not
@@ -396,7 +667,8 @@ if (page.status === 'found') {
 }
 ```
 
-Cursors and hints are JSON-safe, caller-owned data. Restore a position hint with
+Cursors and hints are JSON-safe, caller-owned data. Discard any older hint
+or cursor with no enrolment ID and start a fresh search. Restore a position hint with
 `resolveUseCounter(device, { hint })`; export the latest advanced position with
 `deviceCounterHint(device)` after a successful operation. A hint contains no
 private key, but it identifies a credential and its activity, so keep it in
@@ -414,12 +686,10 @@ snapshot per page. Peer operations can continue between pages. Membership can
 also move behind the cursor, for example after same-epoch re-enrolment; restart
 from zero in that case. No multi-page search proves permanent absence.
 
-`removeDevice(owner, target, { cursor })` supports the same bounded continuation
-for a lost device's target entry. On a fresh client, discover or restore the
-owner's counter first: owner authorisation can also exhaust a page, and that
-error carries an owner-scoped cursor which cannot be used as the target cursor.
-The method still removes one located entry; it does
-not establish complete retirement of every parallel entry for a credential.
+`removeDeviceById(owner, id)` only needs the owner's counter.
+`removeDevice(owner, target, { cursor })` also checks the target's current
+credential and supports continuation for that target. Bind each signer to
+its ID before single-ID discovery. A cursor belongs to one credential, ID and epoch.
 `registerDevice(device)` records the full profile where the epoch is known.
 The legacy `registerDevice(publicKey)` form remains supported by invalidating
 only matching public-key hints, allowing a fresh counter-zero lookup without
@@ -569,14 +839,10 @@ whole-wallet recovery.
 
 ## Known issues and remaining validation
 
-1. **Individual-device revocation is incomplete.** `remove_device` removes
-   one rolling entry. A device can enrol another entry for the same key and
-   survive removal; the JubJub probe demonstrates this on-node for both
-   enrolment shapes. The shared lifecycle design affects the account across
-   arms. A contract-maintained device identity is the proposed remedy and
-   changes the ledger schema. The defect remains unresolved in this
-   baseline. See erratum 8 and
-   [`probe-revocation.ts`](src/tests/probe-revocation.ts).
+1. **Revocation covers one enrolment.** Schema 8 removes the ID and
+   disables grants issued by that ID. The same key can remain enrolled
+   under another ID. See [device IDs](#device-ids) and the historical
+   schema-6 behaviour in erratum 8.
 2. **Key validity at enrolment differs from validity at use.** Opaque device
    entries/grant IDs can commit unusable keys. The constructor can store an
    invalid birth recovery key that is refused later. Weak signer-key guards,
@@ -738,6 +1004,12 @@ npm run test:p256-grant-refusals
 npm run test:recovery
 ```
 
+For `npm run test:device-recovery-localnet`, follow the
+[separate setup and verification steps](evidence/device-recovery/README.md#reproducing-the-run).
+The Compact 0.37.0 run used proof server 9.0.2. The pinned 9.0.0-rc.8
+failed to prove viewing-key rotation and recovery submission with those
+artifacts. The reference toolchain pins are unchanged.
+
 Wait for node/indexer readiness before testing. Run node suites sequentially:
 they share funding-wallet state and proving resources. If changing Compose
 project names, set the container overrides used by the suites, such as
@@ -763,12 +1035,13 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:custody-shielded`, `test:custody-discovery`, `test:custody-payments`, `test:leak-audit` | MIP-0012 Testing 1–5, 7–8; historical receipts in `evidence/cust-*.json`. |
 | `test:custody-unshielded` | MIP-0012 Testing 6; distinguish its NIGHT funding from non-native grant tests. |
 | `test:grants-offline`, `test:grants-conformance`, `test:grants-unshielded` | [E1](GRANTS-E1.md), [E2](GRANTS-E2.md), [E3](GRANTS-E3.md), and `evidence/grants-e4-*.json`; later additions are in [GRANTS-COMPLETION.md](GRANTS-COMPLETION.md). `GRANTS_E2_GROUPS` and `GRANTS_E4_GROUPS` truncate their own scenario sequences; they do not select recovery scenarios. |
-| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema-v3 client gating and immediate caller checks. Capability fixtures do not replace deploying a real legacy account. |
+| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 8 grant issuance, rejection of archived accounts and immediate caller checks. |
 | `test:p256-offline`, `test:p256`, `test:p256-browser`, `verify:p256-browser` | Fixed WebAuthn profile, proving samples, interactive real-browser experiment and recorded-assertion verification; [profile and evidence](WEBAUTHN.md). |
 | `test:ledger-flex-offline`, `test:ledger-flex-grant` | Captured Ledger signature checks and an interactive localnet grant spend/revocation experiment; [setup and evidence boundaries](WEBAUTHN.md#ledger-flex-grant-experiment). |
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
-| `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; revocation reports the known defect, not a passing security guarantee. |
+| `test:device-recovery-localnet` | Check all schema 8 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
+| `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
 
 FROST committee signing is outside these account suites. General browser
 connection, private-state service integration and independent cryptographic
@@ -796,7 +1069,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. Fresh deployments on schemas 4, 5, and 6 support mode 0.
+   envelope/policy fields where required. Schema 8 supports mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.
@@ -853,7 +1126,9 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    clean key-generation run. The explicit future-epoch, differing-counter,
    pending-device-enrolment and all-scheme retirement matrix remains broader
    than that run. Individual device removal remains separate (erratum 8).
-8. **MIP-0013 §6 removal removes an entry, not a device, so revocation does
+8. **Historical behaviour through schema 6.** See [schema 8](#device-ids) for the current enrolment and issuer rules.
+
+   **MIP-0013 §6 removal removes an entry, not a device, so revocation does
    not revoke.** The device set holds single-use entries and carries no
    per-device identity, so nothing constrains a device to exactly one live
    entry. An enrolled device can enrol a second entry for its *own* key: the

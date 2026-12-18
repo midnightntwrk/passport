@@ -16,18 +16,18 @@ signature approving that exact installation. Proving receives those approvals.
 
 ## Contract and compatibility
 
-The schema-4 constructor appends `initial_bootstrap_mode: Uint<8>` and
+The account constructor appends `initial_bootstrap_mode: Uint<8>` and
 `initial_bootstrap_network: Bytes<32>` to the existing five arguments. Both
 values are sealed. Mode 0 requires a zero network domain and retains the
 legacy per-arm commitment recipes. Mode 1 requires a nonzero commitment and
 network domain, and uses `activate_initial_passkey`. Unknown modes and
-cross-mode activation fail. Existing schema-3 deployments require their old
-ABI and artefacts; this change provides no in-place migration or mode reset.
+cross-mode activation fail. The reference wallet supports both modes on
+schema 8. It provides no in-place migration or mode reset.
 
 [`account-bootstrap.compact`](contracts/account-bootstrap.compact) fixes format
 1, P-256 scheme 2, and WebAuthn profile 1. Its exact-length MIP-0021 tags and typed
 hashes bind the network, account address, constructor commitment, temporary
-public key, final passkey, RP/origin policy, epoch, and authorisation nonce.
+public key, final passkey, RP/origin policy, epoch, and the fixed initial nonce of zero.
 The passkey challenge and Jubjub signature challenge have separate tags.
 The circuit recomputes the intent and final device entry; callers cannot
 substitute an opaque digest or entry.
@@ -37,7 +37,7 @@ Jubjub points and canonical response/challenge scalars before reducing casts,
 and verifies both signatures. WebAuthn enforces the existing bounded
 `wa-json134-or-chrome243` profile, including UP+UV. Success atomically installs
 one epoch-0/counter-0 entry, clears `boot`, sets `booted`, and increments `round`
-once. It leaves `auth_nonce`, viewing state, balances, inbox, grants, and recovery
+once. It sets `device_nonces[0]` to zero and leaves viewing state, balances, inbox, grants, and recovery
 state unchanged. `round` is deliberately absent from the intent, so deposits
 do not invalidate retained approvals.
 
@@ -76,10 +76,10 @@ maintenance signing key and private viewing state stay in the protected
 `privateStateProvider`, which must be durable for recovery across processes.
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
-Resume derives the schema and bootstrap mode from the exact saved deployment intent. Supply the
-original compiled bundle and trusted key provider for a schema-4 or schema-5 checkpoint. Resume
-completes that account’s original 53- or 62-circuit roster respectively. Fresh schema-6 deployments
-have 67 circuits and seal a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
+Resume verifies the saved deployment intent and derives the bootstrap mode
+from its initial state. It accepts only schema 8 and its 73-circuit roster.
+Start a new deployment for any earlier pre-release checkpoint.
+The account seals a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
 
 If wave 1 is still settling or the indexer is behind, resume waits for the
 address before retrying submission. A rejected submission is followed by
@@ -189,7 +189,7 @@ to keep this run separate from committed evidence. Relative evidence paths
 resolve from `contract/`, regardless of the working directory. Raw captures
 remain local or in CI; the repository retains a compact evidence set.
 `npm run measure:grant-authentication` checks every compiler-manifest artefact and
-runtime verifier-key hash in the current schema-6 keyed build. It defaults to
+runtime verifier-key hash in a keyed build. It defaults to
 `evidence/grant-authentication/circuit-sizes.json`. Set `EVIDENCE_DIR` to a
 scratch directory to keep a separate run. The [committed schema 5 inventory](evidence/signed-bootstrap/circuit-sizes.json)
 records the contract payment build. The

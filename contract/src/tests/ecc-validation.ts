@@ -15,8 +15,8 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import { Contract, ledger, pureCircuits as c, type JubjubPoint } from '../wallet/contract.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
-import {
-  JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs, k256Challenges,
+import { deviceAtId,
+  JubjubDevice, K256Device, K256Grantee, JUBJUB_R, bytesToBigIntLE, authArgs, k256Challenges,
   p256Challenges, p256GrantChallenges, k256GrantChallenges, originHash,
   jubjubChallenges, jubjubGrantChallenges, scopeArgs, scopeDigest, spendScope,
 } from '../wallet/signer.js';
@@ -84,10 +84,13 @@ class Sim {
     return result.result;
   }
   L() { return ledger(this.state); }
-  context() { return { contractAddress: this.address, authNonce: this.L().auth_nonce }; }
+  context(id = 0n) {
+    const snapshot = this.L();
+    return { contractAddress: this.address, authNonce: snapshot.device_nonces.lookup(id), snapshot };
+  }
   snapshot() {
     const l = this.L();
-    return { round: l.round, nonce: l.auth_nonce, count: l.device_count,
+    return { round: l.round, nonces: [...l.device_nonces], count: l.device_count,
       epoch: l.device_epoch, pending: l.pending_recovery, enc: [...l.enc_key],
       fullState: this.state.toString(false) };
   }
@@ -95,13 +98,13 @@ class Sim {
   async authorised(operation: string, args: unknown[], build: ReturnType<typeof jubjubChallenges.addDevice>) {
     const sig = schnorr(owner.sk, build);
     await this.call(`${operation}_with_jubjub`, ...args, owner.pk, this.counter,
-      sig.sig_r, sig.sig_s, sig.grind_nonce);
+      sig.sig_r, sig.sig_s, sig.grind_nonce, 0n);
     this.counter++;
   }
   async enrol(pk: JubjubPoint) {
     const entry = c.derive_device_entry_with_jubjub({ bytes: this.address }, pk, this.L().device_epoch, 0n);
     await this.authorised('add_device', [entry], jubjubChallenges.addDevice(this.context(), owner.pk, entry));
-    assert.ok(this.L().devices.member(entry));
+    assert.deepEqual(this.L().devices.lookup(1n), c.bind_device_entry(1n, entry));
   }
 }
 
@@ -189,24 +192,24 @@ async function main() {
     const s = await Sim.create(); await s.activate();
     await check('device/enrol commitment', v.name, () => s.enrol(v.pk), true, s);
     const sig = schnorr(v.name === 'identity (0,1)' ? 0n : owner.sk,
-      jubjubChallenges.rotateEncKey(s.context(), v.pk, salt));
+      (r, g) => c.bind_device_challenge(1n, jubjubChallenges.rotateEncKey(s.context(1n), v.pk, salt)(r, g)));
     await check('device/authorise jubjub', v.name,
       () => s.call('rotate_enc_key_with_jubjub', salt, v.pk, 0n,
-        sig.sig_r, sig.sig_s, sig.grind_nonce), v.expected, s);
+        sig.sig_r, sig.sig_s, sig.grind_nonce, 1n), v.expected, s);
   }
 
   for (const arm of ['k256', 'p256'] as const) {
     const device = arm === 'k256' ? new K256Device(1n) : softwarePasskey().device;
     for (const v of foreign(arm)) {
       const s = await Sim.create(); await s.activate();
-      const entry = device.entryAt(s.address, 0n, 0n);
+      const entry = deviceAtId(device, 0n).entryAt(s.address, 0n, 0n);
       await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
       const auth = v.expected
-        ? await device.sign((arm === 'k256' ? k256Challenges : p256Challenges)
-          .rotateEncKey(s.context(), device.pk, salt), 0n)
+        ? await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges)
+          .rotateEncKey(s.context(1n), device.pk, salt), 0n)
         : arm === 'k256'
-          ? { arm: 'k256' as const, pk: v.pk, use_counter: 0n, sig: { r: 1n, s: 1n }, envelope: 0n }
-          : { arm: 'p256' as const, pk: v.pk, use_counter: 0n, policy,
+          ? { arm: 'k256' as const, pk: v.pk, use_counter: 0n, device_id: 1n, sig: { r: 1n, s: 1n }, envelope: 0n }
+          : { arm: 'p256' as const, pk: v.pk, use_counter: 0n, device_id: 1n, policy,
             authenticator_data: zero(37), sig: { r: 1n, s: 1n }, chrome_grease: false };
       await check(`device/authorise ${arm}`, v.name,
         () => s.call(`rotate_enc_key_with_${arm}`, salt, ...authArgs(auth as any)), v.expected, s);
@@ -221,7 +224,7 @@ async function main() {
     const id = c.derive_grant_id_with_jubjub({ bytes: s.address }, v.pk, origin, 0n);
     await check('grant/issue committed jubjub key', v.name, async () => {
       await s.authorised('issue_grant', [id, ...scopeArgs(scope), salt],
-        jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope)));
+        jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope), scope.read));
       assert.ok(s.L().grants.member(id));
     }, true, s);
     await s.call('deposit_unshielded', zero(), 10n);
@@ -267,7 +270,7 @@ async function main() {
     const z = schnorr(owner.sk, jubjubChallenges.rotateEncKey(s.context(), owner.pk, salt), v.pk, v.nonce);
     await check('signature/announcement', v.name,
       () => s.call('rotate_enc_key_with_jubjub', salt, owner.pk, 0n,
-        z.sig_r, z.sig_s, z.grind_nonce), v.expected, s);
+        z.sig_r, z.sig_s, z.grind_nonce, 0n), v.expected, s);
   }
 
   // Successor keys are a different trust boundary from the stored recovery key.
@@ -310,7 +313,7 @@ async function main() {
 
 async function issue(s: Sim, id: Uint8Array, scope: ReturnType<typeof spendScope>) {
   await s.authorised('issue_grant', [id, ...scopeArgs(scope), salt],
-    jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope)));
+    jubjubChallenges.issueGrant(s.context(), owner.pk, id, scopeDigest(salt, scope), scope.read));
   await s.call('deposit_unshielded', zero(), 10n);
   const g = s.L().grants.lookup(id);
   return { contractAddress: s.address, grantId: id, issuedAt: g.issued_at, grantNonce: g.nonce };
@@ -362,7 +365,7 @@ async function extendedChecks() {
 
   // Foreign grant seams were not included in the original matrix.
   for (const arm of ['k256', 'p256'] as const) {
-    const f = softwarePasskey(), k = new K256Device(1n);
+    const f = softwarePasskey(), k = new K256Grantee(1n);
     for (const v of foreign(arm)) {
       const s = await Sim.create(); await s.activate();
       const origin = originHash('http://localhost:8973');
@@ -374,7 +377,7 @@ async function extendedChecks() {
       const g = await issue(s, id, scope);
       const challenge = (arm === 'k256' ? k256GrantChallenges : p256GrantChallenges)
         .withdrawUnshielded(g, arm === 'k256' ? k.pk : f.pk, zero(), 1n, salt);
-      const auth: any = arm === 'k256' ? k.sign(challenge, 0n) : await f.grantee.sign(challenge);
+      const auth: any = arm === 'k256' ? k.sign(challenge) : await f.grantee.sign(challenge);
       if (!v.expected) auth.pk = v.pk;
       const prefix = [zero(), 1n, { bytes: salt }];
       const opening = [origin, 0n, salt, 0n, zero(), scope.maxCoinValue, 0n];
@@ -391,9 +394,9 @@ async function extendedChecks() {
     const order = arm === 'k256' ? secp256k1.Point.Fn.ORDER : p256.Point.Fn.ORDER;
     for (const variant of ['low s', 'high s', 'zero r', 'zero s', 'r=n', 's=n']) {
       const s = await Sim.create(); await s.activate();
-      const entry = device.entryAt(s.address, 0n, 0n);
+      const entry = deviceAtId(device, 0n).entryAt(s.address, 0n, 0n);
       await s.authorised('add_device', [entry], jubjubChallenges.addDevice(s.context(), owner.pk, entry));
-      const a = await device.sign((arm === 'k256' ? k256Challenges : p256Challenges).rotateEncKey(s.context(), device.pk, salt), 0n);
+      const a = await deviceAtId(device, 1n).sign((arm === 'k256' ? k256Challenges : p256Challenges).rotateEncKey(s.context(1n), device.pk, salt), 0n);
       const low = a.sig.s < order - a.sig.s ? a.sig.s : order - a.sig.s;
       a.sig = { r: a.sig.r, s: variant === 'high s' ? order - low : low };
       if (variant === 'zero r') a.sig.r = 0n;

@@ -322,7 +322,7 @@ test('the raw call surface also records stale wrapping before a lost rotation ac
   const f = await generatedFixture(); await f.account.publishViewingRecoverySession(f.sim.device, f.options);
   const { jubjubChallenges, authArgs } = await import('../wallet/signer.js');
   const next = generateEncKeyPair();
-  const auth = f.sim.device.sign(jubjubChallenges.rotateEncKey(await f.account.callContext(), f.sim.device.pk, next.publicKey),
+  const auth = f.sim.device.sign(jubjubChallenges.rotateEncKey(await f.account.callContext(f.sim.device), f.sim.device.pk, next.publicKey),
     await f.account.resolveUseCounter(f.sim.device));
   f.loseAcknowledgement();
   await assert.rejects(f.account.callTx.rotate_enc_key_with_jubjub(next.publicKey, ...authArgs(auth)), /lost fixture acknowledgement/);
@@ -345,8 +345,8 @@ test('real pending recovery can rotate encryption and finalise authority without
   const store: ViewingKeyStore = { get: async () => copy(saved), set: async record => { saved = copy(record); } };
   const options = { networkId, store };
   assert.equal((await f.account.restoreViewingKey(f.options.recoverySecret, options)).wrap, 'verified-current');
-  const { JubjubDevice } = await import('../wallet/signer.js');
-  const successor = new JubjubDevice(79n), nextRecoveryPk = recoveryKey(83n).pk;
+  const { JubjubDevice, deviceAtId } = await import('../wallet/signer.js');
+  const successor = deviceAtId(new JubjubDevice(79n), 0n), nextRecoveryPk = recoveryKey(83n).pk;
   const epochBefore = f.sim.ledger().device_epoch;
   await f.account.recoverSubmit(f.options.recoverySecret, successor, nextRecoveryPk, BigInt(f.sim.now));
   assert.equal(f.sim.ledger().pending_recovery, true);
@@ -366,8 +366,8 @@ test('real pending recovery can rotate encryption and finalise authority without
   assert.equal(final.pending_recovery, false); assert.equal(final.recovery_phi_len, 0n);
   assert.deepEqual(final.recovery_pk, nextRecoveryPk);
   assert.equal(final.devices.size(), 1n);
-  assert.ok(final.devices.member(successor.entryAt(f.sim.address, final.device_epoch, 0n)));
-  assert.ok(oldEntries.every(entry => !final.devices.member(entry)));
+  assert.ok(Buffer.from(final.devices.lookup(0n)).equals(successor.entryAt(f.sim.address, final.device_epoch, 0n)));
+  assert.ok(oldEntries.every(([, entry]) => !Buffer.from(final.devices.lookup(0n)).equals(entry)));
   const result = await f.account.viewingRecoveryStatus();
   assert.equal(result.localKey, 'stale'); assert.equal(result.wrap, 'absent');
   assert.equal(result.pendingRecovery, false);

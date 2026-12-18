@@ -1,4 +1,4 @@
-// Offline recovery checks — no localnet, no simulator.
+// Offline recovery checks with a generated ledger snapshot for signing.
 //
 // Exercises the client-side halves of the recovery MIP: the BUSS split and
 // reconstruction over the field (§5, §6), the share derivation in its
@@ -11,8 +11,9 @@
 import { randomBytes } from 'node:crypto';
 
 import { runScenario, step } from './runner.js';
+import { AccountSim } from './sim.js';
 import { pureCircuits } from '../wallet/contract.js';
-import { JubjubDevice, jubjubChallenges, JUBJUB_R, type CallContext } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, jubjubChallenges, JUBJUB_R, type CallContext } from '../wallet/signer.js';
 import {
   recoveryKey,
   recoveryScalar,
@@ -234,8 +235,9 @@ await runScenario('recovery-offline', async () => {
   }
 
   step('challenge domain separation for the new operations (AUTH-3)');
-  const device = JubjubDevice.generate();
-  const ctx: CallContext = { contractAddress: addr, authNonce: 0n };
+  const device = deviceAtId(JubjubDevice.generate(), 0n);
+  const sim = await AccountSim.create({ initialRecoveryPk: commitment, initialWrap: wrap, vetoWindowSeconds: 1n });
+  const ctx: CallContext = { snapshot: sim.ledger(), contractAddress: addr, authNonce: 0n };
   const phiTuple = [phi[0], phi[1], phi[2], 0n] as const;
   const publishBuilder = jubjubChallenges.publishRecoverySession(
     ctx, device.pk, commitment, sid, phiTuple, 3n, wrap,

@@ -12,7 +12,7 @@ import { inspect } from 'node:util';
 import { build } from 'esbuild';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { JubjubDevice, originHash, spendScope, openingOf, RECIPIENT_USER_ADDRESS } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, originHash, spendScope, openingOf, RECIPIENT_USER_ADDRESS } from '../wallet/signer.js';
 import { P256Grantee, p256GrantChallenges, type P256GrantAuthorisation } from '../wallet/signer-p256.js';
 import { type WebAuthnAssertion, type P256PublicKey, validateP256Key, WEBAUTHN_PROFILE } from '../wallet/webauthn.js';
 import { pureCircuits } from '../wallet/contract.js';
@@ -152,7 +152,7 @@ async function scenario() {
     await installTimedProver(ctx.providers, sample => { evidence.samples.push({ label, ...sample }); save(); }, () => { proofCalls++; });
     const submit = ctx.providers.midnightProvider.submitTx.bind(ctx.providers.midnightProvider);
     ctx.providers.midnightProvider.submitTx = (...args: unknown[]) => { submissions++; return submit(...args); };
-    const owner = JubjubDevice.generate();
+    const owner = deviceAtId(JubjubDevice.generate(), 0n);
     const delegate = new P256Grantee(credential.pk, rpId, origin, requestAssertion);
     const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner, generateEncKeyPair());
     state.account = account.address; evidence.account = account.address; save();
@@ -223,7 +223,7 @@ async function scenario() {
     const after = await account.ledgerState();
     assert.equal(after.unshielded_balances.lookup(color), 95n); assert.equal(after.grants.lookup(id).nonce, 1n);
     assert.deepEqual(after.grants.lookup(id).spent_commit, pureCircuits.derive_grant_spent_commit(salt, 5n));
-    assert.equal(after.auth_nonce, before.auth_nonce); assert.ok(after.devices.member(ownerEntry));
+    assert.equal(after.device_nonces.lookup(0n), before.device_nonces.lookup(0n)); assert.deepEqual(after.devices.lookup(0n), ownerEntry);
     await rejects('replay with current spent opening', () => spend(first), /invalid grant signature/);
     state.result = { acceptedSpendTxId: result.txId, remainingAccountBalance: '95', grantNonce: '1' };
     const beforeRevocation = await sign(1n, 'Sign a revocation test: the grant will be revoked before this 1-unit request is attempted');

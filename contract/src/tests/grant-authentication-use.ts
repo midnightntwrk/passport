@@ -1,6 +1,7 @@
 // Exercise the compiled ACC with valid signatures and the amendment's point and
 // scalar refusal vectors. Successful simulations leave the grant available
 // for comparison against the same signature or the next real issuance.
+import { approvalDomain } from '../wallet/approval.js';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -14,6 +15,7 @@ import { AccountSim } from './sim.js';
 import { Contract, ledger, pureCircuits as c } from '../wallet/contract.js';
 import { hexToBytes, bytesToHex } from '../wallet/hex.js';
 import {
+  deviceAtId,
   JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges, jubjubGrantChallenges, k256GrantChallenges,
   grantAuthArgs, openingOf, readOnlyScope, scopeArgs, scopeDigest, spendScope,
 } from '../wallet/signer.js';
@@ -48,6 +50,8 @@ function withNonce(state: ChargedState, id: Uint8Array, value: bigint): ChargedS
     const record = map?.get(key);
     if (!record) return field;
     const encoded = record.asCell();
+    // The issuer index has the same grant ID but stores only the device ID.
+    if (encoded.value.length === 1) return field;
     assert.equal(encoded.value.length, 7);
     const updated = [...encoded.value];
     updated[3] = count.toValue(value)[0];
@@ -79,7 +83,7 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
     opening = { ...opening, salt: new Uint8Array(randomBytes(32)) };
     const scope = issueDigest(opening.salt);
     return sim.authorised('issue_auth_grant', (ctx, device) => (r, grind) =>
-      c.challenge_issue_auth_grant_with_jubjub(self, r, device.pk, id, scope, ctx.authNonce, grind),
+      c.challenge_issue_auth_grant_with_jubjub(approvalDomain(ctx, 'grant', id), r, device.pk, id, scope, ctx.authNonce, grind),
       [id, op, opening.count, opening.c0, opening.c1, expiry, opening.salt], owner);
   };
   const revoke = () => sim.authorised('revoke_grant', (ctx, device) => jubjubChallenges.revokeGrant(ctx, device.pk, id),
@@ -175,7 +179,7 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
     const opaqueSalt = new Uint8Array(randomBytes(32));
     const opaqueScope = issueDigest(opaqueSalt);
     await sim.authorised('issue_auth_grant', (ctx, device) => (r, grind) =>
-      c.challenge_issue_auth_grant_with_jubjub(self, r, device.pk, opaqueId, opaqueScope, ctx.authNonce, grind),
+      c.challenge_issue_auth_grant_with_jubjub(approvalDomain(ctx, 'grant', opaqueId), r, device.pk, opaqueId, opaqueScope, ctx.authNonce, grind),
       [opaqueId, op, opening.count, opening.c0, opening.c1, expiry, opaqueSalt], owner);
     const opaque = sim.ledger().auth_grants.lookup(opaqueId);
     const h = c.challenge_auth_grant_use_with_k256(self, envelope1.pk, opaqueId, opaque.issued_at, network,
@@ -219,12 +223,11 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   sim.state = before;
   await revoke();
   const ordinarySalt = new Uint8Array(randomBytes(32));
-  await sim.authorised('issue_grant', (ctx, device) => jubjubChallenges.issueGrant(ctx, device.pk, id, scopeDigest(ordinarySalt, spend)),
+  await sim.authorised('issue_grant', (ctx, device) => jubjubChallenges.issueGrant(ctx, device.pk, id, scopeDigest(ordinarySalt, spend), spend.read),
     [id, ...scopeArgs(spend), ordinarySalt], owner);
   assert.ok(sim.ledger().grants.lookup(id).active);
-  assert.equal(sim.ledger().auth_grants.lookup(id).active, false);
-  await assert.rejects(() => check(original), /authentication grant revoked/);
-  await assert.rejects(() => check(sign()), /authentication grant revoked/);
+  assert.equal(sim.ledger().auth_grants.member(id), false);
+  await assert.rejects(() => check(original), /unknown authentication grant/);
   await revoke();
   await issue();
   assert.ok(sim.ledger().auth_grants.lookup(id).issued_at > record.issued_at);
@@ -238,7 +241,7 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   for (const ordinary of [readOnlyScope({ expiresAt: 0n, readPkHash: new Uint8Array(32).fill(5) }),
     spendScope({ expiresAt: 0n, withdrawUnshielded: true, color: new Uint8Array(32), cap: 2n, perCallCap: 1n })]) {
     await sim.authorised('issue_grant', (ctx, device) =>
-      jubjubChallenges.issueGrant(ctx, device.pk, id, scopeDigest(opening.salt, ordinary)),
+      jubjubChallenges.issueGrant(ctx, device.pk, id, scopeDigest(opening.salt, ordinary), ordinary.read),
       [id, ...scopeArgs(ordinary), opening.salt], owner);
     assert.ok(sim.ledger().grants.lookup(id).active);
     await assert.rejects(() => check(original), /unknown authentication grant/);
@@ -253,8 +256,8 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
   sim.advanceTime(65);
   await sim.call('recover_finalise');
   await assert.rejects(() => check(beforeRecovery), /stale authentication grant|unknown authentication grant/);
-  sim.adoptRecoveredDevice(successor);
-  owner = successor;
+  owner = deviceAtId(successor, 0n);
+  sim.adoptRecoveredDevice(owner);
   await issue();
   assert.equal(sim.ledger().auth_grants.lookup(id).nonce, 0n);
   await assert.rejects(() => check({ ...beforeRecovery, opening }), /signature|challenge scalar/);

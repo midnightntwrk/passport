@@ -83,7 +83,7 @@ await runScenario('custody-shielded', async () => {
   const ledgerAfterProbe = await s.account.ledgerState();
   if (
     ledgerAfterProbe.round !== ledgerBeforeProbe.round ||
-    ledgerAfterProbe.auth_nonce !== ledgerBeforeProbe.auth_nonce
+    ledgerAfterProbe.device_nonces.lookup(0n) !== ledgerBeforeProbe.device_nonces.lookup(0n)
   ) {
     throw new Error('wrong-index probe produced a transaction');
   }

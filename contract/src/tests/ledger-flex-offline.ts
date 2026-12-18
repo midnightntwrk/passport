@@ -13,7 +13,7 @@ import { pureCircuits as accountCircuits } from '../wallet/contract.js';
 import { assertionMaterial, parseES256Signature, webauthnPolicy,
   type WebAuthnAssertion } from '../wallet/webauthn.js';
 import { P256Device, P256Grantee, p256Challenges, p256GrantChallenges } from '../wallet/signer-p256.js';
-import { JubjubDevice, jubjubChallenges, authArgs, grantAuthArgs, originHash,
+import { deviceAtId, JubjubDevice, jubjubChallenges, authArgs, grantAuthArgs, originHash,
   scopeArgs, scopeDigest, spendScope, openingOf } from '../wallet/signer.js';
 import { AccountSim } from './sim.js';
 import { softwarePasskey, sha256, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
@@ -115,13 +115,13 @@ let grease = false;
 const provider = (fresh: Uint8Array) => software.assertion(fresh, { clientDataJSON: browserJSON(fresh, grease) });
 const device = new P256Device(software.pk, TEST_RP, TEST_ORIGIN, provider);
 const delegate = new P256Grantee(software.pk, TEST_RP, TEST_ORIGIN, provider);
-const deviceEntry = device.entryAt(sim.address, 0n, 0n);
+const deviceEntry = deviceAtId(device, 0n).entryAt(sim.address, 0n, 0n);
 await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, deviceEntry), [deviceEntry]);
 let deviceCounter = 0n;
 for (const shape of [false, true]) {
   grease = shape;
   const newKey = rnd();
-  const auth = await device.sign(p256Challenges.rotateEncKey(sim.callContext(), device.pk, newKey), deviceCounter);
+  const auth = await deviceAtId(device, 1n).sign(p256Challenges.rotateEncKey(sim.callContext(1n), device.pk, newKey), deviceCounter);
   assert.equal(auth.chrome_grease, shape);
   const before = sim.state.toString(false);
   await assert.rejects(() => sim.call('rotate_enc_key_with_p256', newKey,
@@ -139,7 +139,7 @@ await sim.call('deposit_unshielded', color, 100n);
 const id = delegate.grantId(sim.address, origin, 0n);
 const scope = spendScope({ expiresAt: 0n, withdrawUnshielded: true, color,
   cap: 15n, perCallCap: 10n, rpIdHash: delegate.policy.rp_id_hash });
-await sim.authorised('issue_grant', (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope)),
+await sim.authorised('issue_grant', (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope), scope.read),
   [id, ...scopeArgs(scope), salt]);
 let opening = openingOf(scope, salt, origin, 0n);
 const grantContext = () => {
@@ -150,7 +150,7 @@ const freshGrantAuth = async (amount = 5n) => delegate.sign(
   p256GrantChallenges.withdrawUnshielded(grantContext(), delegate.pk, color, amount, recipient));
 const spend = (auth: Awaited<ReturnType<typeof freshGrantAuth>>, amount = 5n, disclosed = opening) => sim.call(
   'withdraw_unshielded_with_grant_p256', color, amount, { bytes: recipient }, ...grantAuthArgs(disclosed, auth));
-const ownerNonce = sim.ledger().auth_nonce;
+const ownerNonce = sim.ledger().device_nonces.lookup(0n);
 for (const shape of [false, true]) {
   grease = shape;
   const auth = await freshGrantAuth();
@@ -172,7 +172,7 @@ for (const shape of [false, true]) {
   assert.equal(sim.ledger().grants.lookup(id).nonce, opening.spentPrev / 5n);
   assert.deepEqual(sim.ledger().grants.lookup(id).spent_commit,
     accountCircuits.derive_grant_spent_commit(salt, opening.spentPrev));
-  assert.equal(sim.ledger().auth_nonce, ownerNonce, 'grant spends leave owner authorisation nonce untouched');
+  assert.equal(sim.ledger().device_nonces.lookup(0n), ownerNonce, 'grant spends leave owner authorisation nonce untouched');
   const after = sim.state.toString(false);
   await assert.rejects(() => spend(auth), /signature/);
   assert.deepEqual(sim.state.toString(false), after);

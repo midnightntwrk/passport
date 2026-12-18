@@ -92,7 +92,7 @@ import {
 } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
-import {
+import { deviceAtId,
   JubjubDevice,
   K256Device,
   JubjubGrantee,
@@ -499,7 +499,7 @@ function mirrorOf(l: Ledger, color: Uint8Array): string {
 function snapshotOf(l: Ledger, color: Uint8Array): LedgerSnapshot {
   return {
     round: l.round.toString(),
-    authNonce: l.auth_nonce.toString(),
+    authNonce: l.device_nonces.lookup(0n).toString(),
     inboxCount: l.inbox_count.toString(),
     deviceCount: l.device_count.toString(),
     grantGeneration: l.grant_generation.toString(),
@@ -560,7 +560,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
   funding: {
     testId: 'grants-e4-funding',
     description:
-      'GRANTS-E4: the unshielded arm funded on node. A spec_version = 2 account deployed in waves, both device arms live, '
+      'GRANTS-E4: the unshielded arm funded on node. A schema 8 account deployed in waves, both device arms live, '
       + 'a non-native color faucet-minted to the funding wallet and deposited into the account through deposit_unshielded, '
       + 'and the NIGHT arm skipped with its price',
     note:
@@ -579,8 +579,8 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
       + 'device arms and both grantee arms, with per-call and cumulative caps and a recipient pin',
     note:
       'Every grant this suite spends under carries op_withdraw_unshielded over the color the mirror holds, and each is issued '
-      + 'by a device seam that advances auth_nonce by exactly one and round by one. The records carry epoch = device_epoch, '
-      + 'gen = grant_generation, issued_at equal to auth_nonce after the seam advanced it, nonce 0, and active. Two grants pin '
+      + 'by a device seam that advances device nonce by exactly one and round by one. The records carry epoch = device_epoch, '
+      + 'gen = grant_generation, issued_at equal to the issuance round, nonce 0, and active. Two grants pin '
       + 'a recipient at kind 1 (UserAddress): one to the funding wallet\'s own address, which the twin then pays, and one to '
       + 'another address, which is the negative control of the pin.',
   },
@@ -592,7 +592,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
     note:
       'Both unshielded grant twins build, prove, submit, and are included on node, on both grantee arms. Each call debits the '
       + 'mirror by exactly the amount released, advances the record nonce by one, re-commits spent_commit to the cumulative '
-      + 'value released (checked against derive_grant_spent_commit off-chain), advances round by one, and leaves auth_nonce, '
+      + 'value released (checked against derive_grant_spent_commit off-chain), advances round by one, and leaves device nonce, '
       + 'device_count, inbox_count, and the grant register size untouched. The k256 twin pays the address its scope pins at '
       + 'recipient kind 1. Contract-recipient payments are exercised separately by the schema-5 payment suite.',
   },
@@ -871,7 +871,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
     verifierBytes: w.verifierBytes, retiresAuthority: w.retiresAuthority,
   }));
 
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   const encKeys = generateEncKeyPair();
   const account: CustodyAccount = await call(
     `deploy:account (${plan.length} waves + activate)`, 'account (wave deploy)',
@@ -889,9 +889,9 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
 
   const l0 = await account.ledgerState();
   fundDetails.specVersion = l0.spec_version.toString();
-  if (l0.spec_version !== 6n) {
+  if (l0.spec_version !== 8n) {
     setVerdict('funding', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 6`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 8`);
   }
   fundDetails.initialLedger = snapshotOf(l0, color);
 
@@ -901,13 +901,13 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
   }));
 
   step('S0: the k256 owner device enrols a jubjub device (cross-arm)');
-  const jDevice = JubjubDevice.generate();
   const addTx = await call('add_device_with_k256 (enrol the jubjub device)', 'add_device_with_k256',
-    () => account.addDevice(device, jDevice));
+    () => account.addDevice(device, JubjubDevice.generate()));
+  const jDevice = addTx.device;
   const l1 = await waitForLedger(
     () => account.ledgerState(),
-    'auth_nonce advanced by the enrolment; two devices live',
-    (l) => l.auth_nonce === l0.auth_nonce + 1n && l.device_count === 2n,
+    'device nonce advanced by the enrolment; two devices live',
+    (l) => l.device_nonces.lookup(0n) === l0.device_nonces.lookup(0n) + 1n && l.device_count === 2n,
   );
   fundDetails.crossArmEnrolmentTx = addTx.txId;
   fundDetails.afterEnrolment = snapshotOf(l1, color);
@@ -995,7 +995,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
     const after = await waitForLedger(
       () => account.ledgerState(),
       `grant ${name} recorded`,
-      (l) => l.grants.member(id) && l.auth_nonce === before.auth_nonce + 1n,
+      (l) => l.grants.member(id) && l.device_nonces.lookup(signer.deviceId) === before.device_nonces.lookup(signer.deviceId) + 1n,
     );
     const rec = recordOf(after, id)!;
     const row = {
@@ -1008,11 +1008,11 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
       grantId: bytesToHex(id),
       txId: tx.txId,
       record: rec,
-      authNonceBefore: before.auth_nonce.toString(),
-      authNonceAfter: after.auth_nonce.toString(),
+      authNonceBefore: before.device_nonces.lookup(signer.deviceId).toString(),
+      authNonceAfter: after.device_nonces.lookup(signer.deviceId).toString(),
       roundBefore: before.round.toString(),
       roundAfter: after.round.toString(),
-      issuedAtEqualsPostSeamAuthNonce: rec.issued_at === after.auth_nonce.toString(),
+      issuedAtEqualsRound: rec.issued_at === after.round.toString(),
       nonceIsZero: rec.nonce === '0',
       active: rec.active,
       opWithdrawUnshielded: rec.op_withdraw_unshielded,
@@ -1037,7 +1037,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: object_commit does not open to the scope the device signed over`);
     }
-    if (!row.issuedAtEqualsPostSeamAuthNonce || !row.nonceIsZero || !row.active) {
+    if (!row.issuedAtEqualsRound || !row.nonceIsZero || !row.active) {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: record fields wrong — ${JSON.stringify(row)}`);
     }
@@ -1198,7 +1198,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
     if (rec.spent_commit !== expectedCommit) {
       problems.push(`spent_commit ${rec.spent_commit} != commit(salt, ${spentPrevAtCall + amount}) ${expectedCommit}`);
     }
-    if (after.auth_nonce !== before.auth_nonce) problems.push('auth_nonce moved under a grant call (GR-5)');
+    if (after.device_nonces.lookup(0n) !== before.device_nonces.lookup(0n)) problems.push('device nonce moved under a grant call (GR-5)');
     if (after.device_count !== before.device_count) problems.push('device_count moved under a grant call');
     if (after.inbox_count !== before.inbox_count) {
       problems.push(`inbox_count ${before.inbox_count} → ${after.inbox_count}: an unshielded twin appends no entry`);
@@ -1238,7 +1238,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
     }
     console.log(
       `  ✓ ${o.label}: mirror ${mirrorBefore} → ${mirrorAfter}, record nonce ${rec.nonce}, ` +
-      `cumulative ${spentPrevAtCall + amount}, round +1, auth_nonce and devices untouched`,
+      `cumulative ${spentPrevAtCall + amount}, round +1, device nonce and devices untouched`,
     );
     return row;
   }

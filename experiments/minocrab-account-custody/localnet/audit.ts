@@ -6,11 +6,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { NativeKeys, ledgerApi, nativeModule } from './adapter.js';
-import { allCircuits } from '../../../contract/src/wallet/wave-deploy.js';
-import { CONFIG } from '../../../contract/src/node/wallet.js';
-const require = createRequire(new URL('../../../contract/package.json', import.meta.url));
+import { allCircuits } from '../artifacts/contract/src/wallet/wave-deploy.js';
+import { CONFIG } from '../artifacts/contract/src/node/wallet.js';
+const require = createRequire(new URL('../artifacts/contract/package.json', import.meta.url));
 const { indexerPublicDataProvider } = await import(require.resolve('@midnight-ntwrk/midnight-js-indexer-public-data-provider'));
-const file = process.argv[2] ?? fileURLToPath(new URL('../evidence/localnet.json', import.meta.url));
+const file = process.argv[2] ?? fileURLToPath(new URL('../artifacts/localnet/run.json', import.meta.url));
 const evidence = JSON.parse(readFileSync(file, 'utf8'));
 assert.equal(evidence.status, 'passed', 'audit requires a completed run');
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -89,13 +89,13 @@ function snapshot(path: string) {
             sourceHashes[child] = hash(readFileSync(root + child));
     }
 }
-for (const path of ['localnet', 'bin/measure/src', 'crates/account-custody/src', '../../contract/src'])
+for (const path of ['localnet', 'bin/measure/src', 'crates/account-custody/src', 'artifacts/contract/src'])
     snapshot(path);
 for (const path of [
     'Cargo.toml', 'Cargo.lock', 'bin/measure/Cargo.toml', 'crates/account-custody/Cargo.toml',
-    'package.json', 'package-lock.json', '../../contract/package.json', '../../contract/package-lock.json',
-    '../../contract/infra/docker-compose.yml', '../../contract/infra/docker-compose.macos.yml',
-    'reference/provenance.json', '../../contract/contracts/managed/account/contract/index.js',
+    'package.json', 'package-lock.json', 'artifacts/contract/package.json', 'artifacts/contract/package-lock.json',
+    'artifacts/contract/infra/docker-compose.yml', 'artifacts/contract/infra/docker-compose.macos.yml',
+    'reference/provenance.json', 'artifacts/contract/contracts/managed/account/contract/index.js',
 ])
     sourceHashes[path] = hash(readFileSync(root + path));
 const sdkHashes = Object.fromEntries([

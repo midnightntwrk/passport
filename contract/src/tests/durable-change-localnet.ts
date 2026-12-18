@@ -10,7 +10,7 @@ import { CONFIG } from '../node/wallet.js';
 import { createFileChangeJournalStore } from '../node/change-journal-store.js';
 import { CustodyAccount, type DurableChangesOptions } from '../wallet/account.js';
 import { createSdkChangeAdapter } from '../wallet/sdk-change-adapter.js';
-import { JubjubDevice, JubjubGrantee, openingOf, originHash, spendScope } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, JubjubGrantee, openingOf, originHash, spendScope } from '../wallet/signer.js';
 import {
   CompactTypeField, CompactTypeVector, convertBytesToUint,
   degradeToTransient, transientHash, upgradeFromTransient,
@@ -26,7 +26,7 @@ const directory = resolve(process.argv[3] ?? '.durable-change-localnet');
 const fixturePath = resolve(directory, 'private-fixture.json');
 const receiptPath = resolve(directory, 'receipt.json');
 const publicSeed = '0'.repeat(63) + '1';
-const device = new JubjubDevice(7n); // Public test credential, restricted to localnet below.
+const device = deviceAtId(new JubjubDevice(7n), 0n); // Public test credential, restricted to localnet below.
 const json = (value: unknown) => JSON.stringify(value, (_key, v) => typeof v === 'bigint' ? v.toString() : v, 2);
 let receipt: any = { scenario: 'durable-change-localnet', steps: [], transactions: [] };
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../wallet/inbox.js';
 import { hexToBytes } from '../wallet/hex.js';
-import { K256Device, K256Grantee } from '../wallet/signer.js';
+import { deviceAtId, K256Device, K256Grantee } from '../wallet/signer.js';
 import { pureCircuits } from '../wallet/contract.js';
 
 type Row = { boundary: string; input: string; accepted: boolean; expectedAccepted: boolean; detail: string };
@@ -70,7 +70,7 @@ for (const Signer of [K256Device, K256Grantee]) {
   rejects('secp256k1 secret import', `${Signer.name}: zero`,
     () => new Signer(0n), /signing secret must be greater than zero and less than the curve order/);
   const entry = (signer: K256Device | K256Grantee) => signer instanceof K256Device
-    ? signer.entryAt(address, 0n, 0n) : signer.grantId(address, new Uint8Array(32), 0n);
+    ? deviceAtId(signer, 0n).entryAt(address, 0n, 0n) : signer.grantId(address, new Uint8Array(32), 0n);
   // Raw malformed points keep the pure-circuit check independent of the
   // client constructor's validation of secret imports.
   const identity = { x: 0n, y: 0n, identity: true };

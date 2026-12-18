@@ -11,6 +11,7 @@ import { setupWallet, compiledAccountContract, deployFaucet } from '../../node/s
 import { CONFIG } from '../../node/wallet.js';
 import { allCircuits, VERIFIER_BYTE_BUDGET } from '../../wallet/wave-deploy.js';
 import { CustodyAccount } from '../../wallet/account.js';
+import { deviceAtId } from '../../wallet/signer.js';
 import { P256Device } from '../../wallet/signer-p256.js';
 import { assertionMaterial } from '../../wallet/webauthn.js';
 import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../../wallet/inbox.js';
@@ -69,9 +70,9 @@ await runScenario('inbox-view-envelope localnet', async () => {
     };
     let aAvailable = true;
     const a = softwarePasskey(), b = softwarePasskey();
-    const aDevice = new P256Device(a.pk, TEST_RP, TEST_ORIGIN, challenge => {
+    const aDevice = deviceAtId(new P256Device(a.pk, TEST_RP, TEST_ORIGIN, challenge => {
       assert.ok(aAvailable, 'A must be unavailable during fresh B restore'); return a.assertion(challenge);
-    });
+    }), 0n);
     const aPrf = random(), bPrf = random();
     const initialView = generateEncKeyPair();
     const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), aDevice, initialView);
@@ -95,11 +96,11 @@ await runScenario('inbox-view-envelope localnet', async () => {
       assert.equal(inbox.type(), 'map'); assert.equal(BigInt(inbox.asMap().keys().length), ledger.inbox_count);
       const inboxFrame = new ContractState(); inboxFrame.data = new ChargedState(StateValue.decode(inbox.encode()));
       return { contractStateBytes: state.serialize().length, inboxFrameBytes: inboxFrame.serialize().length,
-        inboxCount: String(ledger.inbox_count), authNonce: String(ledger.auth_nonce) };
+        inboxCount: String(ledger.inbox_count), authNonce: String(ledger.device_nonces.lookup(0n)) };
     }
     async function appendEnvelope(name: string, entry: Uint8Array) {
       label = name; const before = await stateSize(), started = performance.now();
-      const tx = await account.appendInbox(aDevice, entry); await record(name, tx.txId);
+      const tx = await account.appendOpaqueInbox(aDevice, entry); await record(name, tx.txId);
       const after = await stateSize();
       evidence.measurements.push({ name, payloadBytes: entry.length, before, after,
         serializedStateDelta: after.contractStateBytes - before.contractStateBytes,
@@ -108,7 +109,9 @@ await runScenario('inbox-view-envelope localnet', async () => {
     }
     step('same account: provision A and enrol independent ES256 credential B');
     await appendEnvelope('envelope A / generation 0', await sealViewEnvelope(context, roster.a.readPk, initialView.secretKey, roster.a.signingPk));
-    label = 'enrol B'; await record(label, (await account.addDevice(aDevice, b.device)).txId);
+    label = 'enrol B';
+    const enrolledB = await account.addDevice(aDevice, b.device);
+    await record(label, enrolledB.txId);
     await appendEnvelope('envelope B / generation 0', await sealViewEnvelope(context, roster.b.readPk, initialView.secretKey, roster.b.signingPk));
     label = 'faucet deployment';
     const faucet = await deployFaucet(ctx.walletCtx);
@@ -143,7 +146,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       reader.secretKey.fill(0);
       const finalChallenge = random();
       assertionMaterial(finalChallenge, b.policy, recovered.signingKey, await b.assertion(finalChallenge));
-      const restoredDevice = new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion);
+      const restoredDevice = deviceAtId(new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion), enrolledB.deviceId);
       await freshProviders.privateStateProvider.set(fresh.privateStateId, emptyCoinStore(recovered.viewSecret));
       const coins = inboxWalk(ledger, recovered.viewSecret); assert.equal(coins.length, 1);
       const history = await enumerateContractActions(account.address);
@@ -192,7 +195,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
     await appendEnvelope('envelope B / staged generation 1', envelopeB1);
     label = 'activate generation 1'; await record(label, (await account.rotateEncKey(aDevice, next.publicKey)).txId);
     label = 'backfill live coin under generation 1';
-    await record(label, (await account.appendInbox(aDevice, sealInboxEntry(next.publicKey, coin1))).txId);
+    await record(label, (await account.appendInbox(aDevice, sealInboxEntry(next.publicKey, coin1), next.publicKey)).txId);
     step('new empty B installation restores the rotated key and spends the pre-rotation live coin');
     await freshRestoreAndSpend('B fresh restore / post-rotation shielded spend');
 

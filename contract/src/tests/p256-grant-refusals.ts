@@ -15,7 +15,7 @@ import { createUnprovenDeployTx, submitTx, submitCallTx } from '@midnight-ntwrk/
 import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { setupWallet, compiledAccountContract } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
-import { JubjubDevice, originHash, spendScope, openingOf, jubjubChallenges,
+import { deviceAtId, JubjubDevice, originHash, spendScope, openingOf, jubjubChallenges,
   scopeDigest, scopeArgs, authArgs, grantAuthArgs } from '../wallet/signer.js';
 import { ledger } from '../wallet/contract.js';
 import { p256GrantChallenges, type P256GrantAuthorisation } from '../wallet/signer-p256.js';
@@ -56,7 +56,7 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   };
 
   step('deploy original constructor and three original operations');
-  const owner = JubjubDevice.generate(), salt = rnd(), enc = generateEncKeyPair();
+  const owner = deviceAtId(JubjubDevice.generate(), 0n), salt = rnd(), enc = generateEncKeyPair();
   const privateState = emptyCoinStore(enc.secretKey);
   const privateStateId = `p256-refusals-${hex(rnd())}`;
   const prepared = await createUnprovenDeployTx(ctx.providers, {
@@ -90,15 +90,16 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   const addressBytes = new Uint8Array(Buffer.from(address, 'hex'));
   const activated = await call('activate_initial_device_with_jubjub', [owner.pk, salt]);
   await record('activate jubjub owner', activated.public.txId);
-  assert.equal((await readLedger()).spec_version, 6n);
+  assert.equal((await readLedger()).spec_version, 8n);
 
   step('issue a real P-256 grant and prepare genuine signed assertions');
   const delegate = softwarePasskey(), origin = originHash(TEST_ORIGIN), scopeSalt = rnd();
   const color = rnd(), recipient = userAddressBytes(ctx.walletCtx);
   const id = delegate.grantee.grantId(addressBytes, origin, 0n);
   const scope = spendScope({ expiresAt: 0n, withdrawUnshielded: true, color, cap: 10n, rpIdHash: delegate.policy.rp_id_hash });
-  const ownerContext = { contractAddress: addressBytes, authNonce: (await readLedger()).auth_nonce };
-  const ownerAuth = owner.sign(jubjubChallenges.issueGrant(ownerContext, owner.pk, id, scopeDigest(scopeSalt, scope)), 0n);
+  const snapshot = await readLedger();
+  const ownerContext = { contractAddress: addressBytes, authNonce: snapshot.device_nonces.lookup(0n), snapshot };
+  const ownerAuth = owner.sign(jubjubChallenges.issueGrant(ownerContext, owner.pk, id, scopeDigest(scopeSalt, scope), scope.read), 0n);
   const issued = await call('issue_grant_with_jubjub', [id, ...scopeArgs(scope), scopeSalt, ...authArgs(ownerAuth)]);
   await record('issue real P-256 grant', issued.public.txId);
   const opening = openingOf(scope, scopeSalt, origin, 0n);

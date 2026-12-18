@@ -33,10 +33,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
-    bytes32_from_hex, circuit_dst, el_bytes, el_point, el_uint, envelope_digest, hash_below_r,
-    is_unshielded_withdrawal, jubjub_point_json, jubjub_scalar_to_hex, jubjub_secret_from_hex,
-    k256_point_json, k256_signing_key_from_hex, persistent_hash, pk_coords_le,
-    random_nonzero_jubjub_scalar, Arm, Element, CONTRACT_PAYMENT,
+    bind_device_challenge, bytes32_from_hex, circuit_dst, el_bytes, el_point, el_uint,
+    envelope_digest, hash_below_r, is_unshielded_withdrawal, jubjub_point_json,
+    jubjub_scalar_to_hex, jubjub_secret_from_hex, k256_point_json, k256_signing_key_from_hex,
+    persistent_hash, pk_coords_le, random_nonzero_jubjub_scalar, Arm, Element, CONTRACT_PAYMENT,
 };
 use midnight_base_crypto::fab::{AlignmentAtom, AlignmentSegment, ValueAtom};
 
@@ -387,7 +387,7 @@ pub struct GrantCallHead {
     pub pk_x_le: [u8; 32],
     pub pk_y_le: [u8; 32],
     pub grant_id: [u8; 32],
-    /// `auth_nonce` as advanced by the issuing call, read from the record.
+    /// The post-issuance account round, read from the record.
     pub issued_at: u64,
     /// The record's `nonce`, read from the record, hashed last.
     pub record_nonce: u64,
@@ -568,7 +568,7 @@ pub struct GrantCallHeadJubjub {
     /// The grantee key `pk = sk·G`.
     pub pk: EmbeddedGroupAffine,
     pub grant_id: [u8; 32],
-    /// `auth_nonce` as advanced by the issuing call, read from the record.
+    /// The post-issuance account round, read from the record.
     pub issued_at: u64,
     /// The record's `nonce`, read from the record, hashed before the
     /// grinding nonce.
@@ -1111,7 +1111,7 @@ pub struct DeriveGrantRequest {
     #[serde(default)]
     pub spent: Option<String>,
     /// Optional: the device key that will sign the lifecycle calls, with
-    /// the `auth_nonce` the device seam will read. When given, the three
+    /// the selected enrolment's nonce and domain inputs. When given, the three
     /// lifecycle challenges of section 6.1 (`issue_grant` over
     /// `[grant_id, scope_digest]`, `revoke_grant` over `[grant_id]`,
     /// `revoke_all_grants`) are emitted at that nonce, which is what the
@@ -1130,8 +1130,48 @@ pub struct DeviceJson {
     /// scalar for `k256`, a JubJub scalar for `jubjub`, big-endian hex in
     /// both cases.
     pub sk: String,
-    /// The account's `auth_nonce` as the device seam will read it.
+    /// The selected enrolment's next signing nonce.
     pub auth_nonce: String,
+    pub network_context: String,
+    pub device_epoch: u32,
+    pub grant_generation: u32,
+    /// Most recent issuance in this epoch and generation, even if revoked.
+    pub prior_issued_at: String,
+    pub view_revision: String,
+    /// The issuing or revoking enrolment.
+    pub device_id: u16,
+}
+
+struct GrantDomains {
+    issue: [u8; 32],
+    revoke: [u8; 32],
+    revoke_all: [u8; 32],
+}
+
+impl DeviceJson {
+    fn domains(&self, account: &[u8; 32], read: bool) -> Result<GrantDomains> {
+        let network = bytes32_from_hex(&self.network_context)?;
+        let prior = self
+            .prior_issued_at
+            .parse()
+            .context("bad prior_issued_at")?;
+        let view = self.view_revision.parse().context("bad view_revision")?;
+        let domain = |revision, viewing| {
+            crate::device_approval_domain(
+                &network,
+                account,
+                self.device_epoch,
+                self.grant_generation,
+                revision,
+                viewing,
+            )
+        };
+        Ok(GrantDomains {
+            issue: domain(prior, if read { view } else { 0 })?,
+            revoke: domain(prior, 0)?,
+            revoke_all: domain(0, 0)?,
+        })
+    }
 }
 
 /// The plaintext scope of section 4.2 on the wire. Feature strings map to
@@ -1316,32 +1356,33 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
     // The lifecycle challenges the device signs, on the device arm that
     // matches the grantee arm of the request.
     if let Some(device) = &req.device {
+        let domains = device.domains(&self_addr, scope.read)?;
         let auth_nonce: u64 = device.auth_nonce.parse().context("bad auth_nonce")?;
         let sd = scope_digest(&scope_salt, &scope)?;
         if arm == "k256" {
             let device_sk = k256_signing_key_from_hex(&device.sk)?;
             let device_vk = device_sk.verifying_key();
             let (dx, dy) = pk_coords_le(device_vk)?;
+            // The caller applies the device envelope to the bound challenge.
+            let bind = |inner| bind_device_challenge(device.device_id, inner);
             out["device_pk"] = k256_point_json(device_vk)?;
             out["lifecycle_challenges"] = json!({
                 "auth_nonce": auth_nonce,
                 (issue): hex::encode(challenge_issue_grant_k256(issue,
-                    &self_addr, &dx, &dy, &grant_id, &sd, auth_nonce,
-                )?),
+                    &domains.issue, &dx, &dy, &grant_id, &sd, auth_nonce,
+                ).and_then(bind)?),
                 "revoke_grant": hex::encode(challenge_revoke_grant_k256(
-                    &self_addr, &dx, &dy, &grant_id, auth_nonce,
-                )?),
+                    &domains.revoke, &dx, &dy, &grant_id, auth_nonce,
+                ).and_then(bind)?),
                 "revoke_all_grants": hex::encode(challenge_revoke_all_grants_k256(
-                    &self_addr, &dx, &dy, auth_nonce,
-                )?),
+                    &domains.revoke_all, &dx, &dy, auth_nonce,
+                ).and_then(bind)?),
             });
         } else {
-            let device_sk = jubjub_secret_from_hex(&device.sk)?;
-            let device_pk = EmbeddedGroupAffine(JubjubSubgroup::generator() * device_sk);
+            let (device_pk, signatures) =
+                sign_lifecycle_jubjub(issue, &domains, device, &grant_id, &sd, auth_nonce)?;
             out["device_pk"] = jubjub_point_json(&device_pk)?;
-            out["lifecycle_signatures"] = sign_lifecycle_jubjub(
-                issue, &self_addr, &device_sk, &device_pk, &grant_id, &sd, auth_nonce,
-            )?;
+            out["lifecycle_signatures"] = signatures;
         }
     }
     Ok(out)
@@ -1353,54 +1394,69 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
 /// the way the k256 arm does: it hands over the whole signature.
 fn sign_lifecycle_jubjub(
     issue: &str,
-    self_addr: &[u8; 32],
-    device_sk: &JubjubScalar,
-    device_pk: &EmbeddedGroupAffine,
+    domains: &GrantDomains,
+    device: &DeviceJson,
     grant_id: &[u8; 32],
     scope_digest: &[u8; 32],
     auth_nonce: u64,
-) -> Result<serde_json::Value> {
+) -> Result<(EmbeddedGroupAffine, serde_json::Value)> {
+    let device_sk = jubjub_secret_from_hex(&device.sk)?;
+    let device_pk = EmbeddedGroupAffine(JubjubSubgroup::generator() * device_sk);
     let mut out = serde_json::Map::new();
     out.insert("auth_nonce".into(), json!(auth_nonce));
+    // The verifier range-checks the bound hash. Bind every grinding candidate.
+    let bind = |inner| bind_device_challenge(device.device_id, inner);
 
     let (r, sig_r) = fresh_nonce();
-    let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
+    let ground = grind_and_sign(&device_sk, &r, |grind_nonce| {
         challenge_issue_grant_jubjub(
             issue,
-            self_addr,
+            &domains.issue,
             &sig_r,
-            device_pk,
+            &device_pk,
             grant_id,
             scope_digest,
             auth_nonce,
             grind_nonce,
         )
+        .and_then(bind)
     })?;
     out.insert(issue.into(), ground_signature_json(&sig_r, &ground)?);
 
     let (r, sig_r) = fresh_nonce();
-    let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
+    let ground = grind_and_sign(&device_sk, &r, |grind_nonce| {
         challenge_revoke_grant_jubjub(
-            self_addr,
+            &domains.revoke,
             &sig_r,
-            device_pk,
+            &device_pk,
             grant_id,
             auth_nonce,
             grind_nonce,
         )
+        .and_then(bind)
     })?;
-    out.insert("revoke_grant".into(), ground_signature_json(&sig_r, &ground)?);
+    out.insert(
+        "revoke_grant".into(),
+        ground_signature_json(&sig_r, &ground)?,
+    );
 
     let (r, sig_r) = fresh_nonce();
-    let ground = grind_and_sign(device_sk, &r, |grind_nonce| {
-        challenge_revoke_all_grants_jubjub(self_addr, &sig_r, device_pk, auth_nonce, grind_nonce)
+    let ground = grind_and_sign(&device_sk, &r, |grind_nonce| {
+        challenge_revoke_all_grants_jubjub(
+            &domains.revoke_all,
+            &sig_r,
+            &device_pk,
+            auth_nonce,
+            grind_nonce,
+        )
+        .and_then(bind)
     })?;
     out.insert(
         "revoke_all_grants".into(),
         ground_signature_json(&sig_r, &ground)?,
     );
 
-    Ok(serde_json::Value::Object(out))
+    Ok((device_pk, serde_json::Value::Object(out)))
 }
 
 // ── A minimal SHA-256 writer for the one off-chain, unpadded derivation ────
@@ -2394,8 +2450,29 @@ mod tests {
             device: Some(DeviceJson {
                 sk: "0x02".into(),
                 auth_nonce: "7".into(),
+                network_context: hex::encode([1; 32]),
+                device_epoch: 0,
+                grant_generation: 0,
+                prior_issued_at: "0".into(),
+                view_revision: "0".into(),
+                device_id: 0,
             }),
         }
+    }
+
+    #[test]
+    fn lifecycle_device_id_is_required_and_bounded() {
+        let mut device = json!({"sk": "0x02", "auth_nonce": "7", "network_context": hex::encode([1;32]),
+            "device_epoch": 0, "grant_generation": 0, "prior_issued_at": "0", "view_revision": "0"});
+        let parse = |v| serde_json::from_value::<DeviceJson>(v).map(|d| d.device_id);
+        let missing = parse(device.clone()).unwrap_err();
+        assert!(missing.to_string().contains("device_id"));
+        device["device_id"] = json!(0);
+        assert_eq!(parse(device.clone()).unwrap(), 0);
+        device["device_id"] = json!(65535);
+        assert_eq!(parse(device.clone()).unwrap(), u16::MAX);
+        device["device_id"] = json!(65536);
+        assert!(parse(device).is_err());
     }
 
     #[test]
@@ -2482,21 +2559,22 @@ mod tests {
         );
         let device_vk = *k256_signing_key_from_hex("0x02").unwrap().verifying_key();
         let (dx, dy) = pk_coords_le(&device_vk).unwrap();
+        let domain = crate::device_approval_domain(&[1; 32], &SELF, 0, 0, 0, 0).unwrap();
         let lc = &out["lifecycle_challenges"];
         assert_eq!(lc["auth_nonce"].as_u64().unwrap(), 7);
         assert_eq!(
             lc["issue_grant"].as_str().unwrap(),
             hex::encode(
-                challenge_issue_grant_k256("issue_grant", &SELF, &dx, &dy, &gid, &sd, 7).unwrap()
+                challenge_issue_grant_k256("issue_grant", &domain, &dx, &dy, &gid, &sd, 7).unwrap()
             )
         );
         assert_eq!(
             lc["revoke_grant"].as_str().unwrap(),
-            hex::encode(challenge_revoke_grant_k256(&SELF, &dx, &dy, &gid, 7).unwrap())
+            hex::encode(challenge_revoke_grant_k256(&domain, &dx, &dy, &gid, 7).unwrap())
         );
         assert_eq!(
             lc["revoke_all_grants"].as_str().unwrap(),
-            hex::encode(challenge_revoke_all_grants_k256(&SELF, &dx, &dy, 7).unwrap())
+            hex::encode(challenge_revoke_all_grants_k256(&domain, &dx, &dy, 7).unwrap())
         );
 
         // The jubjub grantee arm: [5]G, pinned identity, both paths agree
@@ -3240,6 +3318,12 @@ mod tests {
             device: Some(DeviceJson {
                 sk: "0x07".into(),
                 auth_nonce: "7".into(),
+                network_context: hex::encode([1; 32]),
+                device_epoch: 0,
+                grant_generation: 0,
+                prior_issued_at: "0".into(),
+                view_revision: "0".into(),
+                device_id: 0,
             }),
         };
         let out = derive_grant(&req).unwrap();
@@ -3252,6 +3336,7 @@ mod tests {
 
         let grant_id = grant_id_jubjub(&SELF, &jubjub_point(5), &origin(), 0).unwrap();
         let sd = scope_digest(&SALT, &spend_scope()).unwrap();
+        let domain = crate::device_approval_domain(&[1; 32], &SELF, 0, 0, 0, 0).unwrap();
         let signed = &out["lifecycle_signatures"];
         assert_eq!(signed["auth_nonce"].as_u64().unwrap(), 7);
 
@@ -3263,7 +3348,7 @@ mod tests {
             let expected = match circuit {
                 "issue_grant" => challenge_issue_grant_jubjub(
                     "issue_grant",
-                    &SELF,
+                    &domain,
                     &sig_r,
                     &device_pk,
                     &grant_id,
@@ -3272,9 +3357,9 @@ mod tests {
                     grind,
                 ),
                 "revoke_grant" => {
-                    challenge_revoke_grant_jubjub(&SELF, &sig_r, &device_pk, &grant_id, 7, grind)
+                    challenge_revoke_grant_jubjub(&domain, &sig_r, &device_pk, &grant_id, 7, grind)
                 }
-                _ => challenge_revoke_all_grants_jubjub(&SELF, &sig_r, &device_pk, 7, grind),
+                _ => challenge_revoke_all_grants_jubjub(&domain, &sig_r, &device_pk, 7, grind),
             }
             .unwrap();
             assert_eq!(
@@ -3323,6 +3408,12 @@ mod tests {
         k1.device = Some(DeviceJson {
             sk: "0x02".into(),
             auth_nonce: "7".into(),
+            network_context: hex::encode([1; 32]),
+            device_epoch: 0,
+            grant_generation: 0,
+            prior_issued_at: "0".into(),
+            view_revision: "0".into(),
+            device_id: 0,
         });
         let out = derive_grant(&k1).unwrap();
         assert!(out.get("lifecycle_signatures").is_none());
@@ -3775,8 +3866,10 @@ mod tests {
             scope_digest(&hex32(&scope["scope_salt"]), &plain).unwrap(),
             hex32(&scope["digest"])
         );
+        // Published inner-hash vectors predate the schema 8 owner domain.
+        let payer = hex32(&common["payer"]);
         let payment = crate::CallParams {
-            contract_address: hex32(&common["payer"]),
+            approval_domain: payer,
             color: plain.color,
             recipient: plain.recipient,
             amount: common["amount"].as_u64().unwrap().into(),
@@ -3811,7 +3904,7 @@ mod tests {
                     assert_eq!(hex::encode(point_le(&sig_r)), row["R_xy_le"]);
                     if route == "grant" {
                         assert_eq!(
-                            grant_id_jubjub(&payment.contract_address, &pk, &origin, slot).unwrap(),
+                            grant_id_jubjub(&payer, &pk, &origin, slot).unwrap(),
                             grant_id.unwrap()
                         );
                     }
@@ -3826,7 +3919,7 @@ mod tests {
                         "grant" => challenge_withdraw_unshielded_with_grant_jubjub(
                             CONTRACT_PAYMENT,
                             &GrantCallHeadJubjub {
-                                self_addr: payment.contract_address,
+                                self_addr: payer,
                                 sig_r,
                                 pk,
                                 issued_at,
@@ -3840,7 +3933,7 @@ mod tests {
                         ),
                         "issue_grant_v3" => challenge_issue_grant_jubjub(
                             route,
-                            &payment.contract_address,
+                            &payer,
                             &sig_r,
                             &pk,
                             &grant_id.unwrap(),
@@ -3879,8 +3972,14 @@ mod tests {
                                     assert_eq!(signed["grant_id"], row["grant_id"]);
                                     signed
                                 } else {
+                                    // Reproduce the historical inner challenge without
+                                    // routing a schema 8 request through the old profile.
+                                    let mut request = request;
+                                    request["network_context"] = json!(hex::encode([1; 32]));
+                                    request["device_epoch"] = json!(0);
+                                    request["device_id"] = json!(0);
                                     let req = serde_json::from_value(request).unwrap();
-                                    let result = crate::sign_k256(&req);
+                                    let result = crate::sign_k256_payment(&req, &payment);
                                     if envelope != 0 {
                                         assert_eq!(
                                             result.unwrap_err().to_string(),
@@ -3907,7 +4006,7 @@ mod tests {
                             "issue_grant_v3" => {
                                 let h = challenge_issue_grant_k256(
                                     route,
-                                    &payment.contract_address,
+                                    &payer,
                                     &x,
                                     &y,
                                     &grant_id.unwrap(),

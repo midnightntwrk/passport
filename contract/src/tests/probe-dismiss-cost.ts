@@ -87,7 +87,7 @@ import {
 } from '../node/setup.js';
 import { CONFIG, userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount } from '../wallet/account.js';
-import {
+import { deviceAtId,
   JubjubDevice,
   JubjubGrantee,
   K256Device,
@@ -573,7 +573,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
   details.faucetAddress = faucet.address;
   console.log(`  non-native color = ${bytesToHex(color)}`);
 
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   const encKeys = generateEncKeyPair();
   const account: CustodyAccount = await deployAccount(ctx, device, encKeys);
   console.log(`  account @ ${account.address}`);
@@ -584,13 +584,13 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
   const providersAll = [ctx.providers, faucet.providers];
 
   step('prerequisite: the k256 owner enrols a jubjub device (cross-arm, coinless)');
-  const jDevice = JubjubDevice.generate();
   const l0 = await account.ledgerState();
-  const enrol = await account.addDevice(device, jDevice);
+  const enrol = await account.addDevice(device, JubjubDevice.generate());
+  const jDevice = enrol.device;
   await waitForLedger(
     () => account.ledgerState(),
     'jubjub device enrolled',
-    (l) => l.device_count === 2n && l.auth_nonce === l0.auth_nonce + 1n,
+    (l) => l.device_count === 2n && l.device_nonces.lookup(0n) === l0.device_nonces.lookup(0n) + 1n,
   );
   console.log(`  ✓ enrolled: ${enrol.txId}`);
   prerequisites.push({ what: 'add_device_with_k256 (enrol jubjub device)', txId: enrol.txId, outcome: 'accepted' });
@@ -643,7 +643,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
       color,
       value: 1n,
     });
-    const out = await dryRun(providersAll, () => account.appendInbox(device, entry));
+    const out = await dryRun(providersAll, () => account.appendInbox(device, entry, encKeys.publicKey));
     record({
       id: '(a)',
       label: 'coinless control: append_inbox_with_k256',

@@ -92,7 +92,7 @@ import {
 } from '../node/setup.js';
 import { CONFIG } from '../node/wallet.js';
 import { CustodyAccount, type SpendOutcome } from '../wallet/account.js';
-import {
+import { deviceAtId,
   JubjubDevice,
   K256Device,
   JubjubGrantee,
@@ -374,7 +374,7 @@ async function snapshot(account: CustodyAccount): Promise<LedgerSnapshot> {
   const l = await account.ledgerState();
   return {
     round: l.round.toString(),
-    authNonce: l.auth_nonce.toString(),
+    authNonce: l.device_nonces.lookup(0n).toString(),
     inboxCount: l.inbox_count.toString(),
     deviceCount: l.device_count.toString(),
     grantGeneration: l.grant_generation.toString(),
@@ -624,7 +624,7 @@ async function readStates(providers: any, address: string): Promise<ChainStates>
  * The contract state a second call in the SAME transaction must be built
  * against: the chain's state with its data replaced by the state value the
  * first call produced. Without it both calls record the same pre-state reads
- * (the same `auth_nonce`, the same grant `nonce`) and the node refuses the
+ * (the same `device nonce`, the same grant `nonce`) and the node refuses the
  * pair on a transcript read mismatch.
  */
 function successorState(contractState: any, nextStateValue: any): any {
@@ -835,30 +835,30 @@ function setVerdict(name: string, verdict: Verdict): void {
 const GROUP_META: Record<string, { testId: string; description: string; note: string }> = {
   deploy: {
     testId: 'grants-e2-deploy',
-    description: 'Scoped grants Testing 6: the spec_version = 2 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
+    description: 'Scoped grants Testing 6: the schema 8 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
     // `{waveCount}` is substituted by flushEvidence from the plan this run
     // actually followed, so the note can never disagree with the chain again.
-    note: 'The 30-circuit spec_version = 2 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
+    note: 'The schema 8 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
   },
   issue: {
     testId: 'grants-e2-issue',
-    description: 'Scoped grants Testing 1 (first half): issuance across both device arms and both grantee arms; record fields, auth_nonce and round advance',
-    note: 'Seven grants issued across both device arms (k256 and jubjub) and both grantee arms. Every record carries epoch = device_epoch, gen = grant_generation, issued_at equal to auth_nonce AFTER the device seam advanced it, nonce 0, and active; each issue advanced auth_nonce by exactly one and advanced round.',
+    description: 'Scoped grants Testing 1 (first half): issuance across both device arms and both grantee arms; record fields, device nonce and round advance',
+    note: 'Seven grants issued across both device arms (k256 and jubjub) and both grantee arms. Every record carries epoch = device_epoch, gen = grant_generation, issued_at equal to the issuance round, nonce 0, and active; each issue advanced the signing device nonce by exactly one and advanced round.',
   },
   spend: {
     testId: 'grants-e2-spend',
     description: 'Scoped grants: grant shielded spends with the change entry appended in the same transaction, consecutive nonces, both grantee arms (Testing 1 spend half, Testing 9 consecutive nonces, Testing 10 change append; each item is only part of its Testing item)',
-    note: 'Grant shielded spends execute on node on both grantee arms. Each advances the record nonce by one and re-commits spent_commit to the cumulative value released, advances round by one, leaves auth_nonce and device_count untouched, and appends the change entry in the SAME transaction (inbox_count + 1), where the entry decrypts to the change coin the circuit returned. The change coin description was predicted before proving from the standard library nonce evolution and matched the circuit result every time.',
+    note: 'Grant shielded spends execute on node on both grantee arms. Each advances the record nonce by one and re-commits spent_commit to the cumulative value released, advances round by one, leaves device nonce and device_count untouched, and appends the change entry in the SAME transaction (inbox_count + 1), where the entry decrypts to the change coin the circuit returned. The change coin description was predicted before proving from the standard library nonce evolution and matched the circuit result every time.',
   },
   rejections: {
     testId: 'grants-e2-rejections',
     description: 'Scoped grants Testing 2: the rejection matrix, each a build-time abort with no transaction and no state change',
-    note: 'The rejection matrix: every item aborted at build time with no transaction, and the ledger snapshot (round, auth_nonce, inbox_count, device_count, grant_generation, register size) was identical before and after each one.',
+    note: 'The rejection matrix: every item aborted at build time with no transaction, and the ledger snapshot (round, device nonce, inbox_count, device_count, grant_generation, register size) was identical before and after each one.',
   },
   liveness: {
     testId: 'grants-e2-liveness',
     description: 'Scoped grants Testing 3: a pending owner signature survives a grant call, and a permissionless deposit does not invalidate a pending grantee call',
-    note: 'An owner signature pending across a grant call still verifies and lands, because a grant call writes neither auth_nonce nor the device set. A permissionless deposit_shielded landing between the grantee signing and the grantee submitting does not invalidate the grantee call.',
+    note: 'An owner signature pending across a grant call still verifies and lands, because a grant call writes neither device nonce nor the device set. A permissionless deposit_shielded landing between the grantee signing and the grantee submitting does not invalidate the grantee call.',
   },
   direct: {
     testId: 'grants-e2-direct',
@@ -883,7 +883,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
   composition: {
     testId: 'grants-e2-composition',
     description: 'Scoped grants Testing 9, GR-5, GR-11, GR-13: revoke plus issue over one id, batch issuance, and two grant calls under one grant, each in ONE transaction',
-    note: 'Composition of two calls on the SAME contract in one transaction, built by chaining the contract state: the second call is built against the state value the first produced, so it records the successor reads (auth_nonce + 1, grant nonce + 1) rather than repeating the first call\'s. Revoke plus issue over one grant id, batch issuance of two grants, and two grant calls under one grant with consecutive nonces are each one transaction; the same two grant calls grafted in the opposite segment order are submitted as the negative control.',
+    note: 'Composition of two calls on the SAME contract in one transaction, built by chaining the contract state: the second call is built against the state value the first produced, so it records the successor reads (device nonce + 1, grant nonce + 1) rather than repeating the first call\'s. Revoke plus issue over one grant id, batch issuance of two grants, and two grant calls under one grant with consecutive nonces are each one transaction; the same two grant calls grafted in the opposite segment order are submitted as the negative control.',
   },
   concurrency: {
     testId: 'grants-e2-concurrency',
@@ -1044,7 +1044,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     circuits: w.circuits,
   }));
 
-  const device = K256Device.generate();
+  const device = deviceAtId(K256Device.generate(), 0n);
   let encKeys: EncKeyPair = generateEncKeyPair();
   const deployLines: string[] = [];
   const account = await withConsoleCapture(deployLines, () =>
@@ -1080,27 +1080,27 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   const l0 = await account.ledgerState();
   deployDetails.specVersion = l0.spec_version.toString();
   deployDetails.initialLedger = await snapshot(account);
-  if (l0.spec_version !== 6n) {
+  if (l0.spec_version !== 8n) {
     setVerdict('deploy', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 6`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 8`);
   }
   deployDetails.specVersion1Control =
     'NOT RUN. Testing item 6 also asks that a spec_version = 1 account be shown unable to gain grants. ' +
     'That control needs a compiled v1 (pre-grants) build of the contract, which this tree does not carry: ' +
-    'contracts/account.compact is the spec_version = 6 source with caller-bound grants. ' +
+    'contracts/account.compact targets schema 8. ' +
     'The control is therefore outstanding, and the deploy leg of item 6 is reported without it.';
   setVerdict('deploy', 'PARTIAL');
 
   // ══ S1 cross-arm enrolment ════════════════════════════════════════════════
 
   step('S1: the k256 owner device enrols a jubjub device (cross-arm)');
-  const jDevice = JubjubDevice.generate();
   const addTx = await timed('add_device_with_k256 (enrol jubjub device)', () =>
-    account.addDevice(device, jDevice));
+    account.addDevice(device, JubjubDevice.generate()));
+  const jDevice = addTx.device;
   const l1 = await waitForLedger(
     () => account.ledgerState(),
-    'auth_nonce advanced by the enrolment',
-    (l) => l.auth_nonce === l0.auth_nonce + 1n && l.device_count === 2n,
+    'device nonce advanced by the enrolment',
+    (l) => l.device_nonces.lookup(0n) === l0.device_nonces.lookup(0n) + 1n && l.device_count === 2n,
   );
   deployDetails.crossArmEnrolmentTx = addTx.txId;
   deployDetails.afterEnrolment = await snapshot(account);
@@ -1148,7 +1148,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     const after = await waitForLedger(
       () => account.ledgerState(),
       `grant ${name} recorded`,
-      (l) => l.grants.member(id) && l.auth_nonce === before.auth_nonce + 1n,
+      (l) => l.grants.member(id) && l.device_nonces.lookup(signer.deviceId) === before.device_nonces.lookup(signer.deviceId) + 1n,
     );
     const rec = recordOf(after, id)!;
     const row = {
@@ -1160,31 +1160,31 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       grantId: bytesToHex(id),
       txId: tx.txId,
       record: rec,
-      authNonceBefore: before.auth_nonce.toString(),
-      authNonceAfter: after.auth_nonce.toString(),
+      authNonceBefore: before.device_nonces.lookup(signer.deviceId).toString(),
+      authNonceAfter: after.device_nonces.lookup(signer.deviceId).toString(),
       roundBefore: before.round.toString(),
       roundAfter: after.round.toString(),
-      issuedAtEqualsPostSeamAuthNonce: rec.issued_at === after.auth_nonce.toString(),
+      issuedAtEqualsRound: rec.issued_at === after.round.toString(),
       nonceIsZero: rec.nonce === '0',
       active: rec.active,
       epochMatchesDeviceEpoch: rec.epoch === after.device_epoch.toString(),
       genMatchesGeneration: rec.gen === after.grant_generation.toString(),
     };
     issued.push(row);
-    if (!row.issuedAtEqualsPostSeamAuthNonce || !row.nonceIsZero || !row.active) {
+    if (!row.issuedAtEqualsRound || !row.nonceIsZero || !row.active) {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: record fields wrong — ${JSON.stringify(row)}`);
     }
-    if (after.auth_nonce !== before.auth_nonce + 1n) {
+    if (after.device_nonces.lookup(signer.deviceId) !== before.device_nonces.lookup(signer.deviceId) + 1n) {
       setVerdict('issue', 'FAIL');
-      throw new Error(`grant ${name}: auth_nonce did not advance by one`);
+      throw new Error(`grant ${name}: device nonce did not advance by one`);
     }
     if (after.round <= before.round) {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: round did not advance`);
     }
     console.log(`  ✓ grant ${name} issued (${issuer} device → ${grantee.arm} grantee): ${tx.txId}`);
-    console.log(`    issued_at ${rec.issued_at} (auth_nonce after the seam), nonce 0, active`);
+    console.log(`    issued_at ${rec.issued_at} (issuance round), nonce 0, active`);
     return { name, grantee, slot, id, salt, opening: openingOf(scope, salt, oh, slot), scope };
   }
 
@@ -1407,8 +1407,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     txId: a1.txId,
     attempts: a1.attempts,
     record: recA1,
-    authNonceBefore: beforeA1.auth_nonce.toString(),
-    authNonceAfter: afterA1.auth_nonce.toString(),
+    authNonceBefore: beforeA1.device_nonces.lookup(0n).toString(),
+    authNonceAfter: afterA1.device_nonces.lookup(0n).toString(),
     roundBefore: beforeA1.round.toString(),
     roundAfter: afterA1.round.toString(),
     deviceCountBefore: beforeA1.device_count.toString(),
@@ -1418,7 +1418,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   };
   const problems: string[] = [];
   if (recA1.nonce !== '1') problems.push(`grant nonce ${recA1.nonce}, expected 1`);
-  if (afterA1.auth_nonce !== beforeA1.auth_nonce) problems.push('auth_nonce moved under a grant call (GR-5)');
+  if (afterA1.device_nonces.lookup(0n) !== beforeA1.device_nonces.lookup(0n)) problems.push('device nonce moved under a grant call (GR-5)');
   if (afterA1.device_count !== beforeA1.device_count) problems.push('device_count moved under a grant call');
   if (afterA1.round !== beforeA1.round + 1n) problems.push(`round ${beforeA1.round} → ${afterA1.round}, expected +1`);
   if (afterA1.inbox_count !== beforeA1.inbox_count + 1n) problems.push(`inbox_count ${beforeA1.inbox_count} → ${afterA1.inbox_count}, expected +1 in the same transaction`);
@@ -1445,7 +1445,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     setVerdict('spend', 'FAIL');
     throw new Error(`S4 post-conditions failed: ${problems.join('; ')}`);
   }
-  console.log('  ✓ nonce 1, spent_commit re-committed, round +1, auth_nonce and device_count untouched, inbox +1 in the same tx');
+  console.log('  ✓ nonce 1, spent_commit re-committed, round +1, device nonce and device_count untouched, inbox +1 in the same tx');
 
   // ══ S5 consecutive nonces and the other grantee arm ═══════════════════════
 
@@ -1611,8 +1611,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
 
   // (9) a grantee key against a device-gated circuit
   {
-    const fakeDevice = new JubjubDevice((jGrantee as any).sk);
-    const callCtx = await account.callContext();
+    const fakeDevice = deviceAtId(new JubjubDevice((jGrantee as any).sk), 0n);
+    const callCtx = await account.callContext(device);
     const probeKey = rnd32();
     const auth: JubjubAuthorisation = fakeDevice.sign(
       jubjubChallenges.rotateEncKey(callCtx, fakeDevice.pk, probeKey), 0n,
@@ -1714,7 +1714,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
 
   // (a) an owner signature pending across a grant call
   const pendingEntry = sealInboxEntry(encKeys.publicKey, { nonce: rnd32(), color: colorMain, value: 0n });
-  const ownerCtx = await account.callContext();
+  const ownerCtx = await account.callContext(device);
   const ownerCounter = await account.resolveUseCounter(device);
   const pendingAuth = device.sign(k256Challenges.appendInbox(ownerCtx, device.pk, pendingEntry), ownerCounter);
   livenessDetails.pendingOwnerSignatureAt = {
@@ -1736,8 +1736,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   livenessDetails.pendingOwnerCallTx = pendingSubmitted.txId;
   await waitForLedger(
     () => account.ledgerState(),
-    'the pending owner call advanced auth_nonce',
-    (l) => l.auth_nonce > ownerCtx.authNonce,
+    'the pending owner call advanced device nonce',
+    (l) => l.device_nonces.lookup(0n) > ownerCtx.authNonce,
   );
   livenessDetails.ledgerAfterPendingOwnerCall = await snapshot(account);
   console.log(`  ✓ the owner's pre-signed call still verifies after a grant call: ${pendingSubmitted.txId}`);
@@ -2351,7 +2351,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       await waitForLedger(
         () => account.ledgerState(),
         `${label}: record present`,
-        (l) => l.grants.member(id) && l.auth_nonce === before.auth_nonce + 1n,
+        (l) => l.grants.member(id) && l.device_nonces.lookup(jDevice.deviceId) === before.device_nonces.lookup(jDevice.deviceId) + 1n,
       );
       return { id, salt, opening: openingOf(scope, salt, oh, slot), txId: tx.txId };
     }
@@ -2924,7 +2924,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   //
   // Two calls on the SAME contract in ONE transaction. The obstacle the first
   // run stopped at is that both calls, built independently, read the same
-  // pre-state and record the same `auth_nonce` (or the same grant `nonce`) in
+  // pre-state and record the same `device nonce` (or the same grant `nonce`) in
   // their transcripts, and the node refuses the pair. The fix is to build the
   // second call against the state value the first produced:
   // `createUnprovenCallTxFromInitialStates` takes an explicit contract state,
@@ -2965,14 +2965,15 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         rawSubmit(ctx.providers, async () => {
           const states = await readStates(ctx.providers, account.address);
           const counter = await account.resolveUseCounter(jDevice);
-          const nonce0 = (await account.ledgerState()).auth_nonce;
+          const now = await account.ledgerState();
+          const nonce0 = now.device_nonces.lookup(jDevice.deviceId);
           const revokeAuth = jDevice.sign(
-            jubjubChallenges.revokeGrant({ contractAddress: account.addressBytes, authNonce: nonce0 }, jDevice.pk, rId),
+            jubjubChallenges.revokeGrant({ contractAddress: account.addressBytes, snapshot: now, authNonce: nonce0 }, jDevice.pk, rId),
             counter);
           const issueAuth = jDevice.sign(
             jubjubChallenges.issueGrant(
-              { contractAddress: account.addressBytes, authNonce: nonce0 + 1n }, jDevice.pk, rId,
-              scopeDigest(reSalt, reScope)),
+              { contractAddress: account.addressBytes, snapshot: now, authNonce: nonce0 + 1n }, jDevice.pk, rId,
+              scopeDigest(reSalt, reScope), reScope.read),
             counter + 1n);
           const callRevoke = await buildOn(states, {
             circuitId: 'revoke_grant_with_jubjub',
@@ -2999,8 +3000,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         error: attempt.message ?? null,
         rpcLog: attempt.rpcLog ?? [],
         nodeLog: attempt.nodeLog ?? [],
-        authNonceBefore: beforeReissue.auth_nonce.toString(),
-        authNonceAfter: afterReissue.auth_nonce.toString(),
+        authNonceBefore: beforeReissue.device_nonces.lookup(jDevice.deviceId).toString(),
+        authNonceAfter: afterReissue.device_nonces.lookup(jDevice.deviceId).toString(),
         roundBefore: beforeReissue.round.toString(),
         roundAfter: afterReissue.round.toString(),
         firstIncarnation,
@@ -3014,8 +3015,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         console.log(`  ⚠ revoke + issue in one transaction refused at ${attempt.stage}: ${String(attempt.message).slice(0, 200)}`);
         setVerdict('composition', 'PARTIAL');
       } else {
-        console.log(`  ✓ revoke + issue over one id in ONE transaction: ${attempt.txId}, auth_nonce ` +
-          `${beforeReissue.auth_nonce} → ${afterReissue.auth_nonce}`);
+        console.log(`  ✓ revoke + issue over one id in ONE transaction: ${attempt.txId}, device nonce ` +
+          `${beforeReissue.device_nonces.lookup(jDevice.deviceId)} → ${afterReissue.device_nonces.lookup(jDevice.deviceId)}`);
       }
     }
 
@@ -3036,10 +3037,10 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           const now = await account.ledgerState();
           const counter = await account.resolveUseCounter(jDevice);
           const authP = jDevice.sign(
-            jubjubChallenges.issueGrant({ contractAddress: account.addressBytes, authNonce: now.auth_nonce }, jDevice.pk, idP, scopeDigest(saltP, scopeP)),
+            jubjubChallenges.issueGrant({ contractAddress: account.addressBytes, snapshot: now, authNonce: now.device_nonces.lookup(jDevice.deviceId) }, jDevice.pk, idP, scopeDigest(saltP, scopeP), scopeP.read),
             counter);
           const authQ = jDevice.sign(
-            jubjubChallenges.issueGrant({ contractAddress: account.addressBytes, authNonce: now.auth_nonce + 1n }, jDevice.pk, idQ, scopeDigest(saltQ, scopeQ)),
+            jubjubChallenges.issueGrant({ contractAddress: account.addressBytes, snapshot: now, authNonce: now.device_nonces.lookup(jDevice.deviceId) + 1n }, jDevice.pk, idQ, scopeDigest(saltQ, scopeQ), scopeQ.read),
             counter + 1n);
           const callP = await buildOn(states, { circuitId: 'issue_grant_with_jubjub', args: [idP, ...scopeArgs(scopeP), saltP, ...authArgs(authP)] });
           const callQ = await buildOn(
@@ -3059,8 +3060,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         error: attempt.message ?? null,
         rpcLog: attempt.rpcLog ?? [],
         nodeLog: attempt.nodeLog ?? [],
-        authNonceBefore: l.auth_nonce.toString(),
-        authNonceAfter: after.auth_nonce.toString(),
+        authNonceBefore: l.device_nonces.lookup(jDevice.deviceId).toString(),
+        authNonceAfter: after.device_nonces.lookup(jDevice.deviceId).toString(),
         roundBefore: l.round.toString(),
         roundAfter: after.round.toString(),
         bothRecorded: after.grants.member(idP) && after.grants.member(idQ),
@@ -3304,8 +3305,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           roundAfter: afterGood.round.toString(),
           inboxBefore: beforeGood.inbox_count.toString(),
           inboxAfter: afterGood.inbox_count.toString(),
-          authNonceBefore: beforeGood.auth_nonce.toString(),
-          authNonceAfter: afterGood.auth_nonce.toString(),
+          authNonceBefore: beforeGood.device_nonces.lookup(0n).toString(),
+          authNonceAfter: afterGood.device_nonces.lookup(0n).toString(),
           recordAfter: recY,
           callsApplied: goodDelta.toString(),
           nonceAdvancedByTwo: goodDelta === 2n,
@@ -3388,7 +3389,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       const qualified = await account.heldCoin(raceCoin.color, coinId(raceCoin));
       const ownerAuth = device.sign(
         k256Challenges.withdrawShielded(
-          { contractAddress: account.addressBytes, authNonce: l.auth_nonce },
+          { contractAddress: account.addressBytes, snapshot: l, authNonce: l.device_nonces.lookup(0n) },
           device.pk, userCpk, raceCoin.color, 10n, qualified),
         ownerCounter);
       const ownerCall = await buildOn(states, {
@@ -3425,7 +3426,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           const q = await account.heldCoin(raceCoin.color, coinId(raceCoin));
           const a = device.sign(
             k256Challenges.withdrawShielded(
-              { contractAddress: account.addressBytes, authNonce: now.auth_nonce },
+              { contractAddress: account.addressBytes, snapshot: now, authNonce: now.device_nonces.lookup(0n) },
               device.pk, userCpk, raceCoin.color, 10n, q),
             c);
           const built = await buildOn(st, {
@@ -3455,8 +3456,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           stage: ownerAttempt.stage,
           txId: ownerAttempt.txId ?? null,
           error: ownerAttempt.message ?? null,
-          authNonceBefore: l.auth_nonce.toString(),
-          authNonceAfter: afterOwner.auth_nonce.toString(),
+          authNonceBefore: l.device_nonces.lookup(0n).toString(),
+          authNonceAfter: afterOwner.device_nonces.lookup(0n).toString(),
           roundBefore: l.round.toString(),
           roundAfter: afterOwner.round.toString(),
         },

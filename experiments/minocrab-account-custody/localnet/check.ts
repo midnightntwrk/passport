@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { allCircuits } from '../../../contract/src/wallet/wave-deploy.js';
+import { allCircuits } from '../artifacts/contract/src/wallet/wave-deploy.js';
 import { ledgerApi, NativeKeys } from './adapter.js';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const keys = new NativeKeys();

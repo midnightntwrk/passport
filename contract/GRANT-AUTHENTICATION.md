@@ -1,12 +1,20 @@
 # Authenticate an application action with a Passport grant
 
-A schema-6 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
+A schema-8 Passport account (ACC) can authorise a grantee key to perform one operation through one or two named contracts. For example, a name registry can accept a signed resolver change under the name owner's Passport account. The grantee signs the registry address, operation, and exact arguments for that change. Successful execution advances the grant nonce and the ACC round once. The registry's resolver update and the ACC call settle together. [Local MIP-0033 amendment](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md)
+
+**Draft grant profile.** Check `account.grantProfile` or the `grantProfile`
+returned by `authenticationGrantCapabilities`. This schema 8 wallet permits
+a grantee key already enrolled on the account, including the issuer's key.
+That departs from [accepted MIP-0033 GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293),
+which requires refusal when the authoriser knows of the enrolment. The
+[amendment](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal)
+remains a local proposal. A consent warning does not satisfy accepted GR-2.
 
 ## Store ownership across key rotation
 
 Store **the network and owner ACC address** when the application verifies ownership of a resource. For each later action, read that owner from the resource and accept the grant ID and supported signing arm from the submitter. The account derives the ID from the proof's grantee key, origin, and slot, and checks its authority for this caller and operation.
 
-- **Owner replaces a device.** Keep the resource registered to the same ACC. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise.
+- **Owner replaces a device.** Keep the resource registered to the same ACC. Schema 8 preserves grants across rotation and disables grants issued by an ID on removal. Schema 6 leaves spending and authentication grants in force, both those held by the removed device's key and those issued by that device to other keys. Neither grant record stores an `issued_by` field. Revoke individual grants by IDs identified in the owner's roster or other records. Account-wide revocation covers unknown IDs and is mandatory for suspected compromise.
 - **Grantee rotates its key.** The owner approves a new grant for the replacement key and retires the old grant. The next request presents the replacement ID. The name record keeps its owner address.
 - **Recovery finalises.** The ACC advances its device epoch, invalidating earlier grants. The owner issues a fresh grant and the grantee signs against the new issuance. An ID derived from the same inputs can recur. The account binds every use to the new `issued_at`.
 
@@ -14,9 +22,31 @@ An application that intentionally pins one individual delegate also needs an own
 
 ### Removing a device
 
-On schema 6, `revoke_grant_with_<device_arm>` accepts the ID of either an ordinary grant or an authentication grant. For suspected compromise, the owner's client must call `revoke_all_grants_with_<device_arm>` in the same transaction or immediately after removal. This also invalidates grants to independent grantees. Recovery invalidates grants from earlier epochs. Schema-6 capability discovery identifies the grant-authentication verifiers shipped in #233. Those deployments lack the selective-removal guarantee. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
+In schema 8, `removeDeviceById(owner, id)` immediately invalidates ordinary
+and authentication grants issued by that enrolment. The owner can rotate
+its own credential in place without changing the ID or its grants. A grant
+issued by a different ID survives, even when the removed key holds it.
+A separate enrolment of the same key also survives. When checking a record
+(including for ordinary sign-in), require `grant_issuers.member(grant_id)`
+and `devices.member(grant_issuers.lookup(grant_id))` alongside the original
+liveness checks. The raw active flag alone cannot represent issuer removal.
+Existing sign-in sessions remain subject to relying-party policy. Removing an
+ID does not rotate viewing material. For suspected compromise, follow the
+account-wide revocation guidance below.
 
-The proposed profile blocks on-chain spending and authentication with existing grants held by the removed device's key as soon as removal takes effect. Independent grantees retain their authorisation, including grants issued by the removed device. To end ordinary grant-backed sign-in, revoke the affected IDs or revoke all grants. Rotate the viewing key to end future viewing access. [Selective device removal](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
+A removal signed by another device still applies if the target rotates
+before execution. A signed grant revocation binds its issuance round and
+generation. It survives use and issuer rotation, and cannot affect a
+replacement under the same grant ID.
+
+An owner can revoke an individual ordinary or authentication grant with
+`revoke_grant_with_<device_arm>`. To invalidate every issuer's grants, including
+grants to independent grantees, use `revoke_all_grants_with_<device_arm>`.
+Recovery invalidates grants from earlier epochs. The reference wallet rejects
+earlier deployments, including the schema 6 implementation that lacked
+issuer-based invalidation. [MIP-0033 §7.3](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#73-recovery-and-device-removal) · [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233)
+
+The separate MIP-0033 proposal concerns the holder of a grant. It blocks on-chain spending and authentication with existing grants held by the removed device's key as soon as removal takes effect. Independent grantees retain their authorisation, including grants issued by the removed device. To end ordinary grant-backed sign-in, revoke the affected IDs or revoke all grants. Rotate the viewing key to end future viewing access. [Selective device removal](../docs/mps-mip/mips/mip-0033-grant-key-authentication-amendment.md#selective-device-removal)
 
 In the proposed profile, each ACC has its own hiding commitment, even for an empty removal history. An independent grantee or its prover needs an authenticated opening for its key before it can first spend or authenticate. After removal changes the commitment, the prover must obtain or derive a current opening and rebuild any proof made against the old one. Delivery of the first opening and subsequent updates to independent grantees remains open. [Witness delivery #236](https://github.com/midnightntwrk/passport/issues/236)
 
@@ -30,7 +60,7 @@ Discovery verifies the wallet's configured checkpoint. If the deployment used a 
 
 The eighth constructor parameter is `initial_network_context: Bytes<32>`. Mode 0 retains a zero seventh parameter (`initial_bootstrap_network`). Mode 1 supplies the same nonzero context for both parameters. The new ledger contains sealed `network_context` and `auth_grants: Map<Bytes<32>, AuthGrant>`. A grant record publishes epoch, generation, issuance counter, nonce, active status, expiry, and a policy commitment. Each of the six ordinary issuers and three authentication issuers checks both maps before occupying an ID. [Account ledger and lifecycle](contracts/account.compact) · [Issuer circuits](contracts/account-auth-grants.compact)
 
-Use a fresh schema-6 deployment. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Discovery also requires a retired maintenance authority (empty committee, threshold one). With `retireAuthority: false`, the committee can replace those verifiers or install another grant writer, so the wallet refuses authentication until retirement. Check the returned `issuers` and `profiles` for the selected arms. Use `granteeSchemes` to advertise the installed wire schemes. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
+Use a fresh schema-8 deployment with this source tree. The recorded schema-6 measurements below apply to the earlier roster. Adding a new verifier key to a schema-5 account cannot install the missing ledger fields or coordinate its existing issuer keys. The wave planner installs the compiled roster and retires maintenance authority by default. Before displaying consent or signing, `account.authenticationGrantCapabilities({ network, observeNetwork })` compares independently observed chain data with the sealed context and verifies the installed operations against the trusted local account bundle. Discovery also requires a retired maintenance authority (empty committee, threshold one). With `retireAuthority: false`, the committee can replace those verifiers or install another grant writer, so the wallet refuses authentication until retirement. Check the returned `issuers` and `profiles` for the selected arms. Use `granteeSchemes` to advertise the installed wire schemes. [Capability discovery](src/wallet/authentication-grant.ts) · [Deployment roster](src/wallet/wave-deploy.ts)
 
 | Operation | Supported signing keys | Effect |
 | --- | --- | --- |
@@ -53,7 +83,8 @@ const element: AuthenticationRequestElement = {
     expires_at: expiresAt,
   },
 };
-const receipt = await account.issueAuthenticationGrant(device, {
+const issuer = deviceAtId(credential, savedDeviceId);
+const receipt = await account.issueAuthenticationGrant(issuer, {
   clientId,
   grantee: granteeCredential,
   element,
@@ -63,7 +94,17 @@ const receipt = await account.issueAuthenticationGrant(device, {
 
 Here `configuration` supplies the pinned network and an `observeNetwork` function that independently reads the chain. For finite expiry, supply the trusted head-time reader and admission and proving budgets used by grant preflight. The consent callback displays the verified client, chain, ACC, grantee public key and arm, operation bytes, caller addresses, and expiry. It returns the owner's approved bounds or `false`. The owner can drop a caller or shorten the expiry. Each issuance draws a fresh scope salt. Save the returned `grant_id`, `scope_salt`, and approved `scope` as the receipt. [Timing options](README.md#grant-preflight-and-explicit-expiry)
 
-Generate a separate grantee key for each account and origin. Under GR-2 the wallet refuses the signing device and keys in its roster for the current epoch. Before consent and again before signing, it checks the ACC's rolling device commitments across both k256 device envelopes or the Jubjub arm. For a key absent from its roster, the wallet checks device counters from zero through the smaller of 4,095 and the account's `auth_nonce`. If no commitment matches, issuance can proceed at any account age. This check is best-effort. A fresh wallet can miss a device whose own counter has reached 4,096, or an externally enrolled device whose starting counter lies outside the searched range. [MIP-0033 §3.2](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md#32-grantee-forms) · [Device enrolment and revocation #192](https://github.com/midnightntwrk/passport/issues/192)
+Keep separate keys across accounts and origins. Within one account, the wallet
+accepts a grantee key already enrolled as a device, including the issuing
+device's key. This follows the [proposed change to GR-2](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal)
+and the [scope of #192](https://github.com/midnightntwrk/passport/issues/192).
+The owner still approves issuance. A grant cannot create another grant.
+
+Display `consent.keyReuseWarning` with the requested scope. The same secret
+can sign as an owner and as a grantee. Give apps only the grant-specific
+signing interface. Never send a device secret to an app. If A grants to B's
+key, removing B leaves that grant usable until it expires or is revoked.
+To end both authorities, remove B and revoke that grant by ID.
 
 For CAIP-25, call `authenticationGrantProperties(chain, elements)` to carry the request under
 `scopedProperties[chain]["midnight:account:grants"]`. The helper preserves ordinary sibling slots.

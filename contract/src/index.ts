@@ -1,13 +1,15 @@
 // Public surface of the account-custody reference implementation.
 
 export { Contract, ledger, pureCircuits } from './wallet/contract.js';
-export { readAccountLedger, type HistoricalLedgerReaders } from './wallet/account-ledger.js';
+export { readAccountLedger, hasLiveGrantIssuer } from './wallet/account-ledger.js';
 export type { Ledger, JubjubPoint, Secp256k1Point, ShieldedCoin, QualifiedCoin } from './wallet/contract.js';
 
 export {
   JubjubDevice,
   K256Device,
   P256Device,
+  deviceAtId,
+  deviceEnrolmentEntry,
   JubjubGrantee,
   K256Grantee,
   jubjubChallenges,
@@ -23,6 +25,7 @@ export {
 export type {
   Arm,
   AnyDevice,
+  EnrolledDevice,
   Authorisation,
   JubjubAuthorisation,
   K256Authorisation,
@@ -41,7 +44,7 @@ export {
 } from './wallet/inbox.js';
 export type { EncKeyPair, PlainCoin } from './wallet/inbox.js';
 
-export { CustodyAccount } from './wallet/account.js';
+export { CustodyAccount, DEVICE_ROTATION_WARNING, GRANT_PROFILE } from './wallet/account.js';
 export {
   AUTHENTICATE, authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt,
   decodeAuthenticationReceipt, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant,
@@ -53,7 +56,12 @@ export type {
 export { authenticationModuleProvider } from './wallet/authentication-module.js';
 export type { PreparedGrantAuthentication } from './wallet/authentication-module.js';
 export type { GrantAuthenticationWitness } from './wallet/witnesses.js';
-export type { TxResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions, DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions } from './wallet/account.js';
+export type {
+  TxResult, DeviceEnrolmentResult, EnrolledDeviceResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions,
+  DeviceEnrolmentOptions, PendingDeviceEnrolment, DeviceRotationOptions,
+  DeviceIdSearchOptions, DeviceIdMatch, DeviceIdSearchResult,
+  DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions,
+} from './wallet/account.js';
 
 export { scanHoldings } from './wallet/chain-recovery.js';
 export type {

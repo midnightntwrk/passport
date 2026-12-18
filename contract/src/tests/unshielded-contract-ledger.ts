@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ContractState as RuntimeState, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
@@ -17,25 +16,19 @@ import { AccountSim } from './sim.js';
 import { JubjubDevice, JubjubGrantee, authArgs, grantAuthArgs, jubjubChallenges, jubjubGrantChallenges,
   scopeArgs, scopeDigest, spendScope, openingOf, originHash, type GrantOpening } from '../wallet/signer.js';
 import { CustodyAccount } from '../wallet/account.js';
-import { Contract } from '../wallet/contract.js';
-import { Contract as Schema5Contract } from 'passport-reference-account-schema5';
-import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
+import { emptyCoinStore } from '../wallet/witnesses.js';
 import { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
 
 const receive = 'deposit_unshielded';
 const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url));
-const historical = process.env.PASSPORT_SCHEMA5_PAYMENT_ARTIFACTS ??
-  fileURLToPath(new URL('../', import.meta.resolve('passport-reference-account-schema5')));
 
-async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', payerVersion = 6, payeeVersion = 6) {
-  const payerAssets = payerVersion === 5 ? historical : managed;
-  const payeeAssets = payeeVersion === 5 ? historical : managed;
-  const getVerifierKey = (id: string) => readFile(join(payerAssets, 'keys', id + '.verifier'));
+async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') {
+  const getVerifierKey = (id: string) => readFile(join(managed, 'keys', id + '.verifier'));
   const send = route === 'device' ? 'withdraw_unshielded_to_contract_with_jubjub' : 'withdraw_unshielded_to_contract_with_grant_jubjub';
   setNetworkId('undeployed');
   const birth = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n };
-  const payer = await AccountSim.create({ ...birth, schema5Contract: payerVersion === 5 ? Schema5Contract : undefined });
-  const payee = await AccountSim.createDormant({ ...birth, schema5Contract: payeeVersion === 5 ? Schema5Contract : undefined });
+  const payer = await AccountSim.create(birth);
+  const payee = await AccountSim.createDormant(birth);
   // An asymmetric color and a value spanning 64 bits catch byte reversal and
   // narrowing even if the same mistake affects both roots.
   const amount = route === 'device' ? 20n : (1n << 65n) + 258n;
@@ -49,7 +42,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     const origin = originHash('https://grant.example'), salt = new Uint8Array(32).fill(9);
     const id = grantee.grantId(payer.address, origin, 0n);
     const scope = spendScope({ withdrawUnshieldedToContract: true, color, recipient: payee.address, cap: amount, expiresAt: 0n });
-    await payer.authorised('issue_grant_v3', (ctx, device) => jubjubChallenges.issueGrantV3(ctx, device.pk, id, scopeDigest(salt, scope)),
+    await payer.authorised('issue_grant_v3', (ctx, device) => jubjubChallenges.issueGrantV3(ctx, device.pk, id, scopeDigest(salt, scope), scope.read),
       [id, ...scopeArgs(scope), salt]);
     opening = openingOf(scope, salt, origin, 0n);
   }
@@ -60,7 +53,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     const state = ContractState.deserialize(data.serialize());
     if (sim === payer) state.balance = new Map([[{ tag: 'unshielded', raw }, funding]]);
     const operation = new ContractOperation();
-    operation.verifierKey = await readFile(join(sim === payer ? payerAssets : payeeAssets, 'keys', circuitId + '.verifier'));
+    operation.verifierKey = await readFile(join(managed, 'keys', circuitId + '.verifier'));
     state.setOperation(circuitId, operation);
     states.set(sim.addressHex, RuntimeState.deserialize(state.serialize()));
   }
@@ -71,7 +64,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     const context = createCircuitContext({ circuitId: receive, contractAddress: payee.addressHex,
       contractState: state, coinPublicKeyOrZswapState: { bytes: new Uint8Array(32) },
       privateState: emptyCoinStore(), time: Math.floor(Date.now() / 1000), parentBlockHash: blockHash });
-    const result = await new Contract(makeWitnesses()).impureCircuits.deposit_unshielded(context, paymentColor, paymentAmount);
+    const result = await payee.impure.deposit_unshielded(context, paymentColor, paymentAmount);
     const [frame] = result.context.callProofDataTrace;
     const query = new QueryContext(ContractState.deserialize(state.serialize()).data, payee.addressHex);
     query.block = frame.initialQueryContext.block;
@@ -144,7 +137,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
           }
         }
         const beforeAccounts = [payer, payee].map(account => account.state.state.encode());
-        const beforeAuthNonce = payer.ledger().auth_nonce;
+        const beforeAuthNonce = payer.ledger().device_nonces.lookup(0n);
         const grantId = route === 'grant' ? grantee.grantId(payer.address, opening!.originHash, opening!.slot) : undefined;
         const beforeGrantNonce = grantId ? payer.ledger().grants.lookup(grantId).nonce : undefined;
         const withoutReceipt = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', input.tx.serialize());
@@ -176,7 +169,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
           }
         }
         assert.deepEqual([payer, payee].map(account => account.state.state.encode()), beforeAccounts);
-        assert.equal(payer.ledger().auth_nonce, beforeAuthNonce);
+        assert.equal(payer.ledger().device_nonces.lookup(0n), beforeAuthNonce);
         if (grantId) assert.equal(payer.ledger().grants.lookup(grantId).nonce, beforeGrantNonce);
         return input;
       } },
@@ -194,7 +187,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
   const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
     ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
     : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
-  await t.test('the standalone payment helper selects the payer executable from the ledger', async () => {
+  await t.test('the standalone payment helper uses the schema 8 account executable', async () => {
     const prepared = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
     let args: unknown[];
     if (route === 'device') {
@@ -211,45 +204,14 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     assert.deepEqual(await prepared.submit(args), { txId: ack });
     assert.deepEqual(order, ['prove', 'balance', 'submit']);
   });
-  if (payerVersion === 5 && route === 'device') {
-    await t.test('the schema-5 default checks the original verifier even if the provider trusts the replacement', async t => {
-      const pinned = states.get(payer.addressHex)!;
-      const changed = ContractState.deserialize(pinned.serialize());
-      const replacement = await readFile(join(managed, 'keys', send + '.verifier'));
-      const operation = new ContractOperation();
-      operation.verifierKey = replacement;
-      changed.setOperation(send, operation);
-      states.set(payer.addressHex, RuntimeState.deserialize(changed.serialize()));
-      t.mock.method(providers.zkConfigProvider, 'getVerifierKey', (id: string) =>
-        id === send ? Promise.resolve(replacement) : getVerifierKey(id));
-      try {
-        await assert.rejects(() => prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send),
-          /payment verifier differs from the schema-5 reference bundle/);
-      } finally {
-        states.set(payer.addressHex, pinned);
-      }
-    });
-  }
   order.length = 0;
   stateReads.length = 0;
   indexedBlock = 0;
-  if (payerVersion === 5) {
-    Object.assign(account, { compiledContract: CompiledContract.make('account', Contract).pipe(
-      CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets(managed)) });
-    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
-    await assert.rejects(payFromWallet, /matching compiled payment bundle/);
-    assert.equal(signer.mock.callCount(), 0);
-    stateReads.length = 0;
-    indexedBlock = 0;
-    Object.assign(account, { compiledContract: CompiledContract.make('account', Schema5Contract).pipe(
-      CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets(payerAssets)) });
-  }
   assert.deepEqual(await payFromWallet(), { txId: ack });
   // Both routes sign the pinned snapshot and recheck their authority before proving.
   assert.deepEqual(stateReads, [1, 2].flatMap(block =>
     [payer, payee].map(sim => [sim.addressHex, block.toString().padStart(64, '0')])));
   assert.deepEqual(order, ['prove', 'balance', 'submit']);
-  if (payerVersion === 5 || payeeVersion === 5) return;  // Shared assembly checks above cover each historical combination.
 
   await t.test('self payments and unfunded amounts are refused before approval', async t => {
     const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
@@ -265,6 +227,25 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
   });
 
   const supportedPayee = states.get(payee.addressHex)!;
+  await t.test('a matching deposit verifier cannot override a retired recipient version', async t => {
+    // Keep the schema 8 layout and verifier identical, changing only the advertised version.
+    const retired = RuntimeState.deserialize(supportedPayee.serialize());
+    const original = payee.state;
+    payee.setCounter('spec_version', 6n);
+    retired.data = payee.state;
+    payee.state = original;
+    states.set(payee.addressHex, retired);
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    order.length = 0;
+    try {
+      await assert.rejects(payFromWallet, /unsupported_recipient: schema 8 required/);
+      assert.equal(signer.mock.callCount(), 0);
+      assert.deepEqual(order, []);
+    } finally {
+      states.set(payee.addressHex, supportedPayee);
+    }
+  });
+
   for (const capability of ['missing deposit operation', 'unrecognised deposit verifier'] as const) {
     await t.test(`${capability} is refused before approval or submission`, async t => {
       const payeeFixture = new RuntimeState();
@@ -431,8 +412,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
     assert.deepEqual(order, ['prove', 'balance', 'submit']);
   }
 
-  // A different device advances only its own rolling entry and the shared
-  // auth_nonce. The originally approved device is still enrolled at its counter.
+  // A different device advances only its own entry and signing position.
   const other = await payer.enrolDevice();
   const pinned = states.get(payer.addressHex)!;
   pinned.data = payer.state;
@@ -440,9 +420,16 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
   const newKey = new Uint8Array(32).fill(7);
   await payer.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, newKey), [newKey], other);
   const after = payer.ledger();
-  assert.equal(after.auth_nonce, before.auth_nonce + 1n);
+  assert.equal(after.device_nonces.lookup(other.deviceId), before.device_nonces.lookup(other.deviceId) + 1n);
+  assert.equal(after.device_nonces.lookup(0n), before.device_nonces.lookup(0n));
   const approvedEntry = payer.device.entryAt(payer.address, before.device_epoch, 1n);
-  assert.ok(before.devices.member(approvedEntry) && after.devices.member(approvedEntry));
+  assert.deepEqual(before.devices.lookup(0n), approvedEntry);
+  assert.deepEqual(after.devices.lookup(0n), approvedEntry);
+  // Only a subsequent approval by the payer should trip the device check.
+  pinned.data = payer.state;
+  const nextKey = new Uint8Array(32).fill(8);
+  await payer.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, nextKey), [nextKey]);
+  assert.equal(payer.ledger().device_nonces.lookup(0n), after.device_nonces.lookup(0n) + 1n);
   for (const stage of ['approval', 'DUST retry'] as const) {
     await t.test(`a changed device auth nonce during ${stage} stops the next proof`, async t => {
       const signer = t.mock.method(payer.device, 'sign');
@@ -480,9 +467,3 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant', 
 
 test('a device NIGHT payment builds matching roots in one fallible intent', t => exerciseWalletPayment(t, 'device'));
 test('a pinned grant pays the full non-native amount in one fallible intent', t => exerciseWalletPayment(t, 'grant'));
-
-for (const [payerVersion, payeeVersion] of [[5, 5], [5, 6], [6, 5]]) {
-  test(`a schema-${payerVersion} grant pays a schema-${payeeVersion} account with the original payer executable`,
-    t => exerciseWalletPayment(t, 'grant', payerVersion, payeeVersion));
-}
-test('a schema-5 device pays a schema-6 account', t => exerciseWalletPayment(t, 'device', 5, 6));

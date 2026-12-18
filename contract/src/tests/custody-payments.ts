@@ -30,7 +30,7 @@ import {
 import { deployAccount, compiledAccountContract } from '../node/setup.js';
 import { CustodyAccount } from '../wallet/account.js';
 import { coinId, withSelectedCoin } from '../wallet/witnesses.js';
-import { K256Device, k256Challenges } from '../wallet/signer.js';
+import { deviceAtId, K256Device, k256Challenges } from '../wallet/signer.js';
 import { generateEncKeyPair, sealInboxEntry } from '../wallet/inbox.js';
 import { inboxWalk } from '../wallet/discovery.js';
 import { candidateIndices } from '../wallet/capture.js';
@@ -48,7 +48,7 @@ await runScenario('custody-payments', async () => {
   const details: Record<string, unknown> = { accountA: s.account.address };
 
   step('deploy account B (own device and encryption key)');
-  const deviceB = K256Device.generate();
+  const deviceB = deviceAtId(K256Device.generate(), 0n);
   const encKeysB = generateEncKeyPair();
   const accountB = await deployAccount(s.ctx, deviceB, encKeysB);
   details.accountB = accountB.address;
@@ -120,7 +120,7 @@ await runScenario('custody-payments', async () => {
   for (const idx of hop1Change.candidates) {
     await s.account.putCoin({ ...hop1.change, mtIndex: idx });
 
-    const ctxA = await s.account.callContext();
+    const ctxA = await s.account.callContext(s.device);
     // AUTH-10: the challenge covers the exact qualified coin (this
     // candidate's mt_index included), so each retry is a fresh approval.
     const heldA = await s.account.heldCoin(coin.color, coinId(hop1.change));

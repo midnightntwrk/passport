@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { pureCircuits as c } from '../wallet/contract.js';
+import { Contract, pureCircuits as c } from '../wallet/contract.js';
+import { makeWitnesses } from '../wallet/witnesses.js';
+import { allCircuits, planWaves, VERIFIER_BYTE_BUDGET } from '../wallet/wave-deploy.js';
 import { JUBJUB_R } from '../wallet/signer.js';
 import {
   TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork, fixedAccountNetwork,
@@ -68,6 +70,15 @@ test('B05: client validates canonical network and independently observed genesis
   assert.equal(deriveBootstrapNetwork(genesisOnly).length, 32);
   // Equal complete configurations on an identical-state clone cannot be
   // distinguished by this hash; physical chain identity is a client assumption.
+});
+
+test('B11: the wave plan covers exactly the 73 schema 8 circuits', () => {
+  const roster = allCircuits();
+  assert.equal(roster.length, 73);
+  assert.deepEqual(roster.sort(), Object.keys(new Contract(makeWitnesses()).impureCircuits).sort());
+  const sizes = new Map(roster.map(id => [id, Math.floor(VERIFIER_BYTE_BUDGET / 9)]));
+  const waves = planWaves(sizes, 'p256', true, 1n);
+  assert.deepEqual(waves.flatMap(wave => wave.circuits).sort(), roster);
 });
 
 test('B11: resume each persisted stage and reuse the exact approval after temporary-key loss', async () => {

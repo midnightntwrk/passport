@@ -11,11 +11,6 @@ import { gitProvenance } from './git-provenance.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const managed = resolve(root, 'contracts/managed/account');
-const out = resolve(root, process.env.EVIDENCE_DIR ?? 'evidence/grant-authentication');
-const bootstrapArchive = resolve(root, 'evidence/signed-bootstrap');
-if (out === bootstrapArchive || (existsSync(out) && existsSync(bootstrapArchive) && realpathSync(out) === realpathSync(bootstrapArchive))) {
-  throw new Error('The signed-bootstrap inventories are historical. Choose a different EVIDENCE_DIR.');
-}
 const zkir = process.env.ZKIR_BIN ?? 'zkir-v3';
 const hashes = new Map();
 async function sha(file) {
@@ -43,6 +38,23 @@ async function verifyManifest(tree, prefix = '') {
 }
 await verifyManifest(manifest);
 const { expectedVk } = await import(pathToFileURL(resolve(managed, 'contract/index.js')).href);
+const arms = ['jubjub', 'k256', 'p256'];
+const rotationV7 = arms.map(arm => 'rotate_device_with_' + arm);
+const rotationV8 = arms.flatMap(arm => ['propose_rotation_with_' + arm, 'confirm_rotation_with_' + arm]);
+const hasAny = names => names.some(id => Object.hasOwn(expectedVk, id));
+const schema = hasAny(rotationV8) ? 8 : hasAny(rotationV7) ? 7 : 6;
+const rotations = schema === 8 ? rotationV8 : schema === 7 ? rotationV7 : [];
+const directory = schema === 6 ? 'grant-authentication' : `grant-authentication-schema${schema}`;
+const out = resolve(root, process.env.EVIDENCE_DIR ?? `evidence/${directory}`);
+const archives = ['signed-bootstrap'];
+if (schema >= 7) archives.push('grant-authentication');
+if (schema >= 8) archives.push('grant-authentication-schema7');
+for (const name of archives) {
+  const archive = resolve(root, 'evidence', name);
+  if (out === archive || (existsSync(out) && existsSync(archive) && realpathSync(out) === realpathSync(archive))) {
+    throw new Error(`The ${name} inventories are historical. Choose a different EVIDENCE_DIR.`);
+  }
+}
 const circuits = [];
 for (const name of readdirSync(resolve(managed, 'zkir')).filter(f => f.endsWith('.zkir')).map(f => f.slice(0, -5)).sort()) {
   const ir = resolve(managed, 'zkir', `${name}.zkir`);
@@ -60,16 +72,19 @@ for (const name of readdirSync(resolve(managed, 'zkir')).filter(f => f.endsWith(
   circuits.push({ name, k: Number(match[1]), rows: Number(match[2]), assets });
   console.log(`${name}: k=${match[1]}, rows=${match[2]}`);
 }
-if (circuits.length !== 67 || !['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
-  ...['jubjub', 'k256', 'p256'].map(arm => 'issue_auth_grant_with_' + arm)].every(name => circuits.some(c => c.name === name)))
-  throw new Error('Unexpected schema-6 operation roster');
+const names = new Set(circuits.map(c => c.name));
+if (names.size !== 67 + rotations.length || names.size !== Object.keys(expectedVk).length ||
+  (schema === 8 && hasAny(rotationV7)) ||
+  !['activate_initial_passkey', 'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
+    ...arms.map(arm => 'issue_auth_grant_with_' + arm), ...rotations].every(name => names.has(name)))
+  throw new Error(`Unexpected schema-${schema} operation roster`);
 const sources = {};
 for (const name of ['account.compact', 'account-p256.compact', 'account-bootstrap.compact', 'account-auth-grants.compact', 'account-auth-grant-use.compact', 'webauthn.compact'])
   sources[`contracts/${name}`] = await sha(resolve(root, 'contracts', name));
 const command = (...args) => execFileSync(args[0], args.slice(1), { cwd: root, encoding: 'utf8' }).trim();
 const report = {
-  recordedAt: new Date().toISOString(), ...gitProvenance(root),
-  compilerVersion: info['compiler-version'], runtimeVersion: manifest['runtime-version'],
+  schema, recordedAt: new Date().toISOString(), ...gitProvenance(root),
+  compilerVersion: info['compiler-version'], languageVersion: info['language-version'], runtimeVersion: manifest['runtime-version'],
   zkirVersion: command(zkir, '--version'), nodeVersion: process.version,
   hardware: { platform: platform(), arch: arch(), cpu: cpus()[0]?.model, logicalCpus: cpus().length, memoryBytes: totalmem() },
   manifest: { sha256: await sha(manifestFile), verifiedFiles: manifestFiles, expectedVkCount: Object.keys(expectedVk).length },
@@ -78,4 +93,4 @@ const report = {
 };
 mkdirSync(out, { recursive: true });
 writeFileSync(resolve(out, 'circuit-sizes.json'), JSON.stringify(report, null, 2) + '\n');
-console.log(`PASS keyed schema-6 inventory: ${circuits.length} circuits, ${manifestFiles} manifest entries`);
+console.log(`PASS keyed schema-${schema} inventory: ${circuits.length} circuits, ${manifestFiles} manifest entries`);

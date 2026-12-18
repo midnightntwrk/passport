@@ -43,7 +43,7 @@ test('B11: sessions share a registration reservation and recheck metadata after 
     verifyDeployment: async () => {}, persist: async () => {} };
   const account = { address: Buffer.from(address).toString('hex'), addressBytes: address,
     ledgerState: async () => ({ bootstrap_mode: 1n, bootstrap_network: network, boot, booted: false,
-      device_count: 0n, device_epoch: 0n, auth_nonce: 0n, devices: { size: () => 0n } }) } as unknown as CustodyAccount;
+      device_count: 0n, device_epoch: 0n, device_nonces: { isEmpty: () => true }, devices: { size: () => 0n } }) } as unknown as CustodyAccount;
   const first = CustodyAccount.prototype.signedBootstrapSession.call(account, record, options, key);
   const second = CustodyAccount.prototype.signedBootstrapSession.call(account, record, options, key);
   const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
@@ -87,7 +87,7 @@ function registrationFixture() {
     observeNetwork: async () => networkConfig, verifyDeployment: async () => {}, persist: async () => {} };
   const account = { address: Buffer.from(address).toString('hex'), addressBytes: address,
     ledgerState: async () => ({ bootstrap_mode: 1n, bootstrap_network: network, boot, booted: false,
-      device_count: 0n, device_epoch: 0n, auth_nonce: 0n, devices: { size: () => 0n } }) } as unknown as CustodyAccount;
+      device_count: 0n, device_epoch: 0n, device_nonces: { isEmpty: () => true }, devices: { size: () => 0n } }) } as unknown as CustodyAccount;
   const session = () => CustodyAccount.prototype.signedBootstrapSession.call(account, record, options, key);
   return { passkey, key, networkConfig, record, credential, options, session };
 }

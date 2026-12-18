@@ -6,7 +6,7 @@
 // simulator's current block time, and advanceTime moves that clock.
 //
 // The seam is driven exactly as a wallet drives it: a JubJub device signs
-// the per-circuit challenge over the observed auth_nonce, and the simulator
+// the per-circuit challenge over its enrolment nonce, and the simulator
 // tracks each device's use counter for the rolling entry (AUTH-9). The
 // simulator drives the JubJub arm only; the k256 twins of the recovery
 // operations share the same `do_*` chips and are exercised on node.
@@ -34,13 +34,11 @@ import {
   emptyCoinStore,
   type CoinStorePrivateState,
 } from '../wallet/witnesses.js';
-import { JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder } from '../wallet/signer.js';
+import { authArgs, deviceCallContext, deviceAtId, JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder, type EnrolledDevice } from '../wallet/signer.js';
 import { hexToBytes } from '../wallet/hex.js';
 import { readAccountLedger } from '../wallet/account-ledger.js';
 
 export interface SimOptions {
-  /** Original schema-5 bundle for historical payment compatibility tests. */
-  schema5Contract?: typeof import('passport-reference-account-schema5').Contract;
   vetoWindowSeconds: bigint;
   initialRecoveryPk: JubjubPoint;
   initialWrap: Uint8Array;
@@ -57,7 +55,7 @@ export class AccountSim {
   readonly addressHex: string = sampleContractAddress();
   readonly address: Uint8Array;
   readonly coinPk = { bytes: new Uint8Array(randomBytes(32)) };
-  readonly device: JubjubDevice;
+  readonly device: EnrolledDevice<JubjubDevice>;
   readonly initialDeviceSalt = new Uint8Array(randomBytes(32));
   state: any;
   privateState: CoinStorePrivateState;
@@ -66,10 +64,9 @@ export class AccountSim {
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
-    const witnesses = makeWitnesses();
-    this.contract = opts.schema5Contract ? new opts.schema5Contract(witnesses) : new Contract(witnesses);
+    this.contract = new Contract(makeWitnesses());
     this.impure = this.contract.impureCircuits;
-    this.device = JubjubDevice.generate();
+    this.device = deviceAtId(JubjubDevice.generate(), 0n);
     this.address = hexToBytes(this.addressHex.replace(/^0x/, ''));
     this.now = opts.time ?? 1_800_000_000;
     this.privateState = emptyCoinStore();
@@ -97,7 +94,7 @@ export class AccountSim {
       opts.vetoWindowSeconds,
       opts.bootstrapMode ?? 0n,
       opts.bootstrapNetwork ?? new Uint8Array(32),
-      ...(opts.schema5Contract ? [] : [opts.networkContext ?? (opts.bootstrapMode === 1n ? opts.bootstrapNetwork : new Uint8Array(32).fill(1))]),
+      opts.networkContext ?? (opts.bootstrapMode === 1n ? opts.bootstrapNetwork : new Uint8Array(32).fill(1)),
     );
     sim.state = init.currentContractState.data;
     return sim;
@@ -133,9 +130,11 @@ export class AccountSim {
     return readAccountLedger(this.state);
   }
 
-  /** Set a schema-6 counter directly for boundary tests, preserving the rest of the ledger. */
-  setSchema6Counter(field: 'auth_nonce' | 'device_epoch' | 'grant_generation', value: bigint): void {
-    const [index, width] = { auth_nonce: [9, 8], device_epoch: [7, 4], grant_generation: [15, 4] }[field];
+  /** Set an unsigned field directly for boundary tests, preserving the rest of the ledger. */
+  setCounter(field: 'spec_version' | 'device_nonce' | 'round' | 'device_epoch' | 'grant_generation' | 'next_device_id', value: bigint): void {
+    const [index, width] = {
+      spec_version: [5, 4], device_nonce: [9, 8], round: [0, 8], device_epoch: [7, 4], grant_generation: [15, 4], next_device_id: [29, 4],
+    }[field];
     const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
     const cell = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });
     const root = (this.state as ChargedState).state.asArray()!;
@@ -143,14 +142,21 @@ export class AccountSim {
     let offset = 0;
     this.state = new ChargedState(array(root.map(row => {
       const fields = row.asArray()!;
-      if (index >= offset && index < offset + fields.length) fields[index - offset] = cell;
+      if (index >= offset && index < offset + fields.length) {
+        const i = index - offset;
+        if (field === 'device_nonce') {
+          const id = new CompactTypeUnsignedInteger(65535n, 2);
+          fields[i] = StateValue.newMap(fields[i].asMap()!.insert({ alignment: id.alignment(), value: id.toValue(0n) }, cell));
+        } else fields[i] = cell;
+      }
       offset += fields.length;
       return array(fields);
     })));
   }
 
-  callContext(): CallContext {
-    return { contractAddress: this.address, authNonce: this.ledger().auth_nonce };
+  callContext(device: { readonly deviceId: bigint } | bigint = 0n): CallContext {
+    const id = typeof device === 'bigint' ? device : device.deviceId;
+    return deviceCallContext(this.address, this.ledger(), id);
   }
 
   /** Sign and place a seam-gated call as `device` (default: the initial
@@ -160,40 +166,38 @@ export class AccountSim {
     circuit: string,
     build: (ctx: CallContext, device: JubjubDevice) => ChallengeBuilder,
     args: unknown[],
-    device: JubjubDevice = this.device,
+    device: EnrolledDevice<JubjubDevice> = this.device,
   ): Promise<unknown> {
     const counter = this.counters.get(device) ?? 0n;
-    const auth = device.sign(build(this.callContext(), device), counter);
-    const result = await this.call(
-      `${circuit}_with_jubjub`,
-      ...args,
-      auth.pk,
-      auth.use_counter,
-      auth.sig_r,
-      auth.sig_s,
-      auth.grind_nonce,
-    );
-    this.counters.set(device, counter + 1n);
+    const auth = device.sign(build(this.callContext(device), device), counter);
+    return this.submitApproval(circuit, args, device, auth);
+  }
+
+  /** Apply a retained signature, advancing the credential hint only on success. */
+  async submitApproval(circuit: string, args: unknown[], device: JubjubDevice, auth: ReturnType<JubjubDevice['sign']>) {
+    const result = await this.call(`${circuit}_with_jubjub`, ...args, ...authArgs(auth));
+    this.counters.set(device, auth.use_counter + 1n);
     return result;
   }
 
   /** The entry a fresh device enrols under: the live epoch, counter 0. */
-  entryFor(device: JubjubDevice): Uint8Array {
+  entryFor(device: EnrolledDevice<JubjubDevice>): Uint8Array {
     return device.entryAt(this.address, this.ledger().device_epoch, 0n);
   }
 
-  /** Enrol a fresh device through the seam and start its counter. The new
-   *  device travels as its derived entry (MIP-0013 as landed on main). */
-  async enrolDevice(): Promise<JubjubDevice> {
+  /** Submit the inner entry, then bind the signer to its allocated ID. */
+  async enrolDevice(): Promise<EnrolledDevice<JubjubDevice>> {
     const fresh = JubjubDevice.generate();
-    const entry = this.entryFor(fresh);
+    const id = this.ledger().next_device_id;
+    const entry = this.entryFor(deviceAtId(fresh, 0n));
     await this.authorised(
       'add_device',
       (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry),
       [entry],
     );
-    this.counters.set(fresh, 0n);
-    return fresh;
+    const enrolled = deviceAtId(fresh, id);
+    this.counters.set(enrolled, 0n);
+    return enrolled;
   }
 
   /**
@@ -211,8 +215,8 @@ export class AccountSim {
   ): unknown[] {
     const l = this.ledger();
     const epoch = override?.epoch ?? l.device_epoch;
-    const nonce = override?.nonce ?? l.auth_nonce;
-    const ctx: CallContext = { contractAddress: this.address, authNonce: nonce };
+    const nonce = override?.nonce ?? l.recovery_revision;
+    const ctx: CallContext = { contractAddress: this.address, authNonce: nonce, snapshot: l };
     const auth = signRecoverSubmit(
       typeof recoverySecret === 'bigint' ? recoveryKey(recoverySecret) : recoverySecret,
       successor,
@@ -235,7 +239,7 @@ export class AccountSim {
   }
 
   /** Register a device that recover_finalise enrolled (counter starts at 0). */
-  adoptRecoveredDevice(device: JubjubDevice): void {
+  adoptRecoveredDevice(device: EnrolledDevice<JubjubDevice>): void {
     this.counters.set(device, 0n);
   }
 }

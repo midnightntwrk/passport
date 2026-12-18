@@ -19,7 +19,7 @@ const contractCaller = (bytes: Uint8Array): PublicAddress => ({ tag: 'contract',
 const goodCaller = contractCaller(pinned);
 const badCallers = [undefined, { tag: 'user', address: hex(pinned) } as PublicAddress, contractCaller(wrong)];
 const sim = await AccountSim.create({ initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: rnd(64), vetoWindowSeconds: 60n });
-assert.equal(sim.ledger().spec_version, 6n);
+assert.equal(sim.ledger().spec_version, 8n);
 
 async function invoke(caller: PublicAddress | undefined, circuit: string, args: unknown[]) {
   const ctx = createCircuitContext({ circuitId: circuit, contractAddress: sim.addressHex,
@@ -48,10 +48,10 @@ assert.throws(() => spendScope({ ...base, caller: rnd(31) }), /32-byte/);
 for (const grantee of [JubjubGrantee.generate(), K256Grantee.generate()]) {
   const id = grantee.grantId(sim.address, origin, 0n);
   const issue = (s = scope) => sim.authorised('issue_grant',
-    (c, d) => jubjubChallenges.issueGrant(c, d.pk, id, scopeDigest(salt, s)), [id, ...scopeArgs(s), salt]);
+    (c, d) => jubjubChallenges.issueGrant(c, d.pk, id, scopeDigest(salt, s), s.read), [id, ...scopeArgs(s), salt]);
   // An owner signature for unrestricted scope cannot approve a pin (or vice versa).
   const tampered = sim.device.sign(jubjubChallenges.issueGrant(sim.callContext(), sim.device.pk, id,
-    scopeDigest(salt, spendScope(base))), sim.ledger().auth_nonce);
+    scopeDigest(salt, spendScope(base)), false), sim.ledger().device_nonces.lookup(0n));
   await assert.rejects(() => sim.call('issue_grant_with_jubjub', id, ...scopeArgs(scope), salt, ...authArgs(tampered)));
   await assert.rejects(() => issue({ ...readOnlyScope({ expiresAt: 0n, readPkHash: rnd() }), caller: pinned }), /read-only/);
   await issue();

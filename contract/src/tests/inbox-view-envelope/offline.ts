@@ -3,7 +3,7 @@ import { createPrivateKey, createPublicKey, diffieHellman, hkdfSync, createHash,
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { AccountSim } from '../sim.js';
 import { softwarePasskey } from '../p256-fixtures.js';
-import { JubjubDevice, jubjubChallenges, authArgs } from '../../wallet/signer.js';
+import { deviceAtId, JubjubDevice, jubjubChallenges, authArgs } from '../../wallet/signer.js';
 import { p256Challenges } from '../../wallet/signer-p256.js';
 import { assertionMaterial } from '../../wallet/webauthn.js';
 import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../../wallet/inbox.js';
@@ -24,16 +24,16 @@ assert.notDeepEqual(readerFromPrf(prfB, { ...context, account: random() }).publi
 assert.throws(() => readerFromPrf(new Uint8Array(), context), /32 bytes/);
 const view = generateEncKeyPair();
 await sim.authorised('rotate_enc_key', (c, d) => jubjubChallenges.rotateEncKey(c, d.pk, view.publicKey), [view.publicKey]);
-const aEntry = a.device.entryAt(sim.address, 0n, 0n);
+const aEntry = deviceAtId(a.device, 0n).entryAt(sim.address, 0n, 0n);
 await sim.authorised('add_device', (c, d) => jubjubChallenges.addDevice(c, d.pk, aEntry), [aEntry]);
 let aCounter = 0n;
 async function append(entry: Uint8Array) {
-  const auth = await a.device.sign(p256Challenges.appendInbox(sim.callContext(), a.pk, entry), aCounter);
+  const auth = await deviceAtId(a.device, 1n).sign(p256Challenges.appendInbox(sim.callContext(1n), a.pk, entry), aCounter);
   await sim.call('append_inbox_with_p256', entry, ...authArgs(auth)); aCounter++;
 }
-const bEntry = b.device.entryAt(sim.address, 0n, 0n);
-await sim.call('add_device_with_p256', bEntry, ...authArgs(await a.device.sign(
-  p256Challenges.addDevice(sim.callContext(), a.pk, bEntry), aCounter++)));
+const bEntry = deviceAtId(b.device, 0n).entryAt(sim.address, 0n, 0n);
+await sim.call('add_device_with_p256', bEntry, ...authArgs(await deviceAtId(a.device, 1n).sign(
+  p256Challenges.addDevice(sim.callContext(1n), a.pk, bEntry), aCounter++)));
 const envelope = await sealViewEnvelope(context, readerB.publicKey, view.secretKey, b.pk);
 assert.equal(envelope.length, ENVELOPE_SIZE);
 assert.equal(openInboxEntry(view.secretKey, envelope), null, 'legacy reader skips experimental record');
@@ -84,8 +84,8 @@ const challenge = random();
 assertionMaterial(challenge, b.policy, restored.signingKey, await b.assertion(challenge));
 // The original signing credential still approves account calls after opening
 // its separately encrypted secret; the account and enrolled P-256 key persist.
-await sim.call('append_inbox_with_p256', coinRecord, ...authArgs(await b.device.sign(
-  p256Challenges.appendInbox(sim.callContext(), restored.signingKey, coinRecord), 0n)));
+await sim.call('append_inbox_with_p256', coinRecord, ...authArgs(await deviceAtId(b.device, 2n).sign(
+  p256Challenges.appendInbox(sim.callContext(2n), restored.signingKey, coinRecord), 0n)));
 const wrongMetadata = await sealViewEnvelope(context, readerB.publicKey, view.secretKey, a.pk);
 const untrusted = await openViewEnvelope(context, readerB.secretKey, wrongMetadata, view.publicKey);
 assert.ok(untrusted);
@@ -125,8 +125,8 @@ const next = generateEncKeyPair();
 const nextEnvelope = await sealViewEnvelope(context, readerB.publicKey, next.secretKey, b.pk);
 await append(nextEnvelope);
 assert.equal(await openViewEnvelope(context, readerB.secretKey, nextEnvelope, view.publicKey), null, 'staged is not current');
-await sim.call('rotate_enc_key_with_p256', next.publicKey, ...authArgs(await a.device.sign(
-  p256Challenges.rotateEncKey(sim.callContext(), a.pk, next.publicKey), aCounter++)));
+await sim.call('rotate_enc_key_with_p256', next.publicKey, ...authArgs(await deviceAtId(a.device, 1n).sign(
+  p256Challenges.rotateEncKey(sim.callContext(1n), a.pk, next.publicKey), aCounter++)));
 assert.equal(await openViewEnvelope(context, readerB.secretKey, envelope, next.publicKey), null, 'old key is stale');
 const afterRotation = await findCurrentEnvelope(context, readerFromPrf(prfB, context).secretKey,
   [envelope, nextEnvelope], sim.ledger().enc_key);

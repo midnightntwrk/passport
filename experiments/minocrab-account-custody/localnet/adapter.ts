@@ -7,10 +7,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { strict as assert } from 'node:assert';
-import * as Reference from '../../../contract/contracts/managed/account/contract/index.js';
-import { makeWitnesses } from '../../../contract/src/wallet/witnesses.js';
-import { createProviders, CONFIG, managedPath, zkConfigPath } from '../../../contract/src/node/wallet.js';
-const require = createRequire(new URL('../../../contract/package.json', import.meta.url));
+import * as Reference from '../artifacts/contract/contracts/managed/account/contract/index.js';
+import { makeWitnesses } from '../artifacts/contract/src/wallet/witnesses.js';
+import { createProviders, CONFIG, managedPath, zkConfigPath } from '../artifacts/contract/src/node/wallet.js';
+const require = createRequire(new URL('../artifacts/contract/package.json', import.meta.url));
 const resolve = (name: string) => require.resolve(name).replace('/dist/cjs/', '/dist/esm/');
 export const rt = await import(resolve('@midnight-ntwrk/compact-runtime'));
 export const sdk = await import(resolve('@midnight-ntwrk/compact-js'));
@@ -20,21 +20,18 @@ const { NodeZkConfigProvider } = await import(resolve('@midnight-ntwrk/midnight-
 const { httpClientProofProvider } = await import(resolve('@midnight-ntwrk/midnight-js-http-client-proof-provider'));
 export const ledgerApi = await import(resolve('@midnightntwrk/ledger-v9'));
 const root = fileURLToPath(new URL('../', import.meta.url));
-// Fail before transacting if the shared SDK oracle has drifted from the benchmark.
-// The sole post-benchmark exception is #177's optional browser-credential creation
-// settings. Signing/verification and the frozen reference remain unchanged.
-// See REBASE-2026-10-19.md for the compatibility check and evidence boundary.
-const compatibleWebAuthnSha256 = "b49c26fcb9a405885e18c44e40e94b20ca7c2c18c638344557b7a5b18602c108";
+// The localnet client comes from the same frozen commit as the benchmark.
 const provenance = JSON.parse(readFileSync(`${root}/reference/provenance.json`, 'utf8'));
+assert.equal(readFileSync(`${root}/artifacts/contract/.passport-revision`, 'utf8').trim(), provenance.commit);
+assert.deepEqual(Object.keys(new Reference.Contract(makeWitnesses()).provableCircuits).sort(),
+    Object.keys(provenance.zkir_sha256).map(file => file.replace(/\.zkir$/, '')).sort(), 'reference circuit roster');
 for (const [group, directory] of [
-    ['source_sha256', `${root}/../../contract`],
-    ['zkir_sha256', `${root}/../../contract/contracts/managed/account/zkir`],
+    ['source_sha256', `${root}/artifacts/contract`],
+    ['zkir_sha256', `${root}/artifacts/contract/contracts/managed/account/zkir`],
 ] as const) {
     for (const [name, expected] of Object.entries(provenance[group])) {
         const actual = createHash('sha256').update(readFileSync(`${directory}/${name}`)).digest('hex');
-        const compatible = group === 'source_sha256' && name === 'src/wallet/webauthn.ts'
-            && actual === compatibleWebAuthnSha256;
-        assert.ok(actual === expected || compatible, `reference drift: ${name}`);
+        assert.equal(actual, expected, `reference drift: ${name}`);
     }
 }
 export function clean(x: any): any {

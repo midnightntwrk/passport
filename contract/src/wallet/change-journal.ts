@@ -38,6 +38,8 @@ export interface ChangeJournalEntry {
     /** Exact ciphertext has been observed in the contract inbox. */
     recorded?: boolean;
     entryHex?: string;
+    /** Public viewing key used for a locally sealed owner change entry. */
+    sealedToHex?: string;
     backfill?: { stage: 'prepared' | 'submitting' | 'succeeded' | 'partial' | 'rejected'; transactionIds: string[] };
   };
 }
@@ -82,13 +84,14 @@ export interface ChangeCoordinatorHooks {
   qualify: DurableTransactionAdapter['qualify'];
   /** Idempotently merge into current private state; never apply a stale full snapshot. */
   adopt(input: QualifiedCoin, change: QualifiedCoin | null): Promise<void>;
-  seal(change: ShieldedCoin): Promise<Uint8Array>;
+  viewingKey(): Promise<Uint8Array>;
+  seal(change: ShieldedCoin, viewingKey: Uint8Array): Promise<Uint8Array>;
   findInboxEntry(entry: Uint8Array): Promise<boolean>;
   /** False includes an unavailable viewing secret. It never authorises a duplicate append. */
   verifyInboxEntry(entry: Uint8Array, change: ShieldedCoin): Promise<boolean>;
 }
 
-export type PrepareBackfill = (entry: Uint8Array) => Promise<PreparedChangeTransaction>;
+export type PrepareBackfill = (entry: Uint8Array, viewingKey: Uint8Array) => Promise<PreparedChangeTransaction>;
 
 export class DurableChangePendingError extends Error {
   constructor(readonly entry: ChangeJournalEntry) {
@@ -157,6 +160,8 @@ function validateJournal(value: ChangeJournal, scope: string): void {
     if (entry.stage === 'complete' && (!entry.adopted || (entry.recovery.status !== 'complete'
       && !(entry.recovery.mode === 'grant' && entry.recovery.status === 'unverified' && entry.recovery.recorded === true)))) throw new Error('invalid durable completion checkpoint');
     if (entry.recovery.entryHex !== undefined && !hex(entry.recovery.entryHex, 192)) throw new Error('invalid durable inbox entry');
+    if (entry.recovery.sealedToHex !== undefined && (entry.recovery.mode !== 'owner' ||
+        !hex(entry.recovery.sealedToHex, 32) || !entry.recovery.entryHex)) throw new Error('invalid owner inbox key');
     if (entry.recovery.mode === 'grant' && !entry.recovery.entryHex) throw new Error('missing durable grant entry');
     if (entry.recovery.backfill) {
       if (!['prepared', 'submitting', 'succeeded', 'partial', 'rejected'].includes(entry.recovery.backfill.stage)) throw new Error('invalid durable backfill stage');
@@ -310,40 +315,45 @@ export class DurableChangeCoordinator {
       await this.save(journal);
       return;
     }
-    if (!entry.recovery.entryHex) {
-      entry.recovery.entryHex = bytesToHex(await this.hooks.seal(restoreJournalCoin(entry.change)));
-      await this.save(journal);
-    }
-    const ciphertext = hexToBytes(entry.recovery.entryHex);
-    const verified = await this.hooks.verifyInboxEntry(ciphertext.slice(), restoreJournalCoin(entry.change));
-    if (await this.hooks.findInboxEntry(ciphertext.slice())) {
-      const current = await this.hooks.verifyInboxEntry(ciphertext.slice(), restoreJournalCoin(entry.change));
-      entry.recovery.recorded = true;
-      entry.recovery.status = current ? 'complete' : 'unverified';
-      if (current || entry.recovery.mode === 'grant') entry.stage = 'complete';
+    const change = restoreJournalCoin(entry.change);
+    const recovery = entry.recovery;
+    const viewingKey = recovery.mode === 'owner' ? await this.hooks.viewingKey() : undefined;
+    const rotated = viewingKey && recovery.sealedToHex && recovery.sealedToHex !== bytesToHex(viewingKey);
+    if (recovery.entryHex && await this.hooks.findInboxEntry(hexToBytes(recovery.entryHex))) {
+      const current = !rotated && await this.hooks.verifyInboxEntry(hexToBytes(recovery.entryHex), change);
+      recovery.recorded = true;
+      recovery.status = current ? 'complete' : 'unverified';
+      if (current || recovery.mode === 'grant') entry.stage = 'complete';
       await this.save(journal);
       return;
     }
-    if (entry.recovery.mode === 'grant') {
-      entry.recovery.status = verified ? 'pending' : 'unverified';
-      await this.save(journal);
-      return;
-    }
-    if (!verified) {
-      entry.recovery.status = 'unverified';
-      await this.save(journal);
-      return;
-    }
-    const prior = entry.recovery.backfill;
+    // A lagging inbox read cannot undo an earlier observation or verify it.
+    if (recovery.recorded) return;
+    // Resolve any previous submission before replacing its ciphertext or
+    // transaction IDs. Only a definitive rejection permits another append.
+    const prior = recovery.backfill;
     if (prior?.stage === 'submitting') {
       const status = await this.observation(prior.transactionIds);
       if (status === 'unknown') return;
       prior.stage = status;
       await this.save(journal);
-      if (status !== 'rejected') return;
-    } else if (prior?.stage === 'succeeded' || prior?.stage === 'partial') return;
+    }
+    if (prior?.stage === 'succeeded' || prior?.stage === 'partial') return;
+    if (viewingKey && (!recovery.entryHex || rotated)) {
+      recovery.entryHex = bytesToHex(await this.hooks.seal(change, viewingKey));
+      recovery.sealedToHex = bytesToHex(viewingKey);
+      delete recovery.backfill;
+      await this.save(journal);
+    }
+    const ciphertext = hexToBytes(recovery.entryHex!);
+    const verified = await this.hooks.verifyInboxEntry(ciphertext.slice(), change);
+    if (!verified || !viewingKey) {
+      recovery.status = verified ? 'pending' : 'unverified';
+      await this.save(journal);
+      return;
+    }
     if (!backfill) return;
-    const prepared = await backfill(ciphertext.slice());
+    const prepared = await backfill(ciphertext.slice(), viewingKey);
     identifiers(prepared.transactionIds);
     entry.recovery.backfill = { stage: 'prepared', transactionIds: [...prepared.transactionIds] };
     await this.save(journal);

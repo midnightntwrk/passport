@@ -40,12 +40,14 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 
 import { runScenario, step } from './runner.js';
+import { AccountSim } from './sim.js';
 import { pureCircuits } from '../wallet/contract.js';
 import {
-  JubjubDevice,
+  deviceAtId, type EnrolledDevice, JubjubDevice,
   K256Device,
   JubjubGrantee,
   K256Grantee,
+  randomSecp256k1Scalar,
   jubjubChallenges,
   k256Challenges,
   jubjubGrantChallenges,
@@ -160,7 +162,7 @@ interface GrantVector {
 }
 
 /** Rolling-entry properties, identical for every arm (§3, AUTH-9). */
-function entryChecks(arm: string, device: JubjubDevice | K256Device, other: JubjubDevice | K256Device): void {
+function entryChecks(arm: string, device: EnrolledDevice, other: EnrolledDevice): void {
   const accountAddr = new Uint8Array(randomBytes(32));
   const e0 = device.entryAt(accountAddr, 0n, 0n);
   assert(e0.length === 32, `[${arm}] device entry is 32 bytes`);
@@ -187,15 +189,17 @@ function entryChecks(arm: string, device: JubjubDevice | K256Device, other: Jubj
 }
 
 await runScenario('unit-offline', async () => {
-  const ctx: CallContext = { contractAddress: new Uint8Array(randomBytes(32)), authNonce: 0n };
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(5n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const ctx = sim.callContext();
   const color = new Uint8Array(32);
   const recipient = new Uint8Array(randomBytes(32));
 
   // ── Arm jubjub ─────────────────────────────────────────────────────────────
 
   step('[jubjub] device keys and rolling entries (MIP-0013 §1, §3, AUTH-9)');
-  const jDevice = JubjubDevice.generate();
-  const jOther = JubjubDevice.generate();
+  const jDevice = deviceAtId(JubjubDevice.generate(), 0n);
+  const jOther = deviceAtId(JubjubDevice.generate(), 0n);
   assert(jDevice.sk > 0n && jDevice.sk < JUBJUB_R, '[jubjub] sk in [1, r_J)');
   entryChecks('jubjub', jDevice, jOther);
 
@@ -274,8 +278,8 @@ await runScenario('unit-offline', async () => {
 
   step('[k256] device keys and rolling entries (§3, AUTH-9)');
   assert(SECP256K1_N === SECP256K1_SCALAR_MODULUS, '[k256] signer n matches the runtime curve order');
-  const kDevice = K256Device.generate();
-  const kOther = K256Device.generate();
+  const kDevice = deviceAtId(K256Device.generate(), 0n);
+  const kOther = deviceAtId(K256Device.generate(), 0n);
   assert(kDevice.sk > 0n && kDevice.sk < SECP256K1_N, '[k256] sk in [1, n)');
   assert(kDevice.pk.identity === false, '[k256] pk is a real point, never the identity');
   entryChecks('k256', kDevice, kOther);
@@ -317,7 +321,7 @@ await runScenario('unit-offline', async () => {
       Buffer.from(pureCircuits.derive_grant_id_with_k256({ bytes: addr }, kDevice.pk, K256_ENVELOPE_NONE, color, 10n))),
     '[k256] independent grant fixture matches a valid key');
     assert(Buffer.from(k256AddDeviceChallengeFixture(addr, kDevice.pk, color, 7n)).equals(
-      Buffer.from(k256Challenges.addDevice({ contractAddress: addr, authNonce: 7n }, kDevice.pk, color))),
+      Buffer.from(pureCircuits.challenge_add_device_with_k256({ bytes: addr }, kDevice.pk, color, 7n))),
     '[k256] independent add-device challenge fixture matches a valid key');
   }
 
@@ -384,7 +388,7 @@ await runScenario('unit-offline', async () => {
   // surface (the `ecdsa_secp256k1_sha256` scheme), which signs the
   // mandatory envelope digest SHA-256("midnight_signed_message:32:" || data)
   // and never the data itself.
-  const cDevice = K256Device.generateConnector();
+  const cDevice = deviceAtId(K256Device.generateConnector(), 0n);
   const cH = k256Challenges.withdrawUnshielded(ctx, cDevice.pk, color, 100n, recipient);
   const envelopePrefix = Buffer.from('midnight_signed_message:32:', 'utf8');
   const envelopeByHand = createHash('sha256')
@@ -408,7 +412,7 @@ await runScenario('unit-offline', async () => {
   // The envelope is part of the enrolled identity: the same key derives
   // disjoint entries and boot commitments under each envelope, so a device
   // can never be driven under an envelope it was not enrolled with.
-  const noneTwin = new K256Device(cDevice.sk, K256_ENVELOPE_NONE);
+  const noneTwin = deviceAtId(new K256Device(cDevice.sk, K256_ENVELOPE_NONE), 0n);
   const envAddr = new Uint8Array(randomBytes(32));
   assert(
     !Buffer.from(cDevice.entryAt(envAddr, 0n, 0n)).equals(
@@ -855,13 +859,14 @@ await runScenario('unit-offline', async () => {
     // origin, so a grantee key is never a pinned fixture in practice. The
     // pinned signature vectors below use sk = 1 so the Rust side can
     // reproduce them.
-    for (const grantee of [K256Device.generate(), K256Device.generateConnector()]) {
+    for (const envelope of [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR] as const) {
+      const grantee = new K256Grantee(randomSecp256k1Scalar(), envelope);
       const label = `envelope ${grantee.envelope}`;
       const h = pureCircuits.challenge_withdraw_unshielded_with_grant_k256(
         gSelf, grantee.pk, gid, issuedAt, gColor, gAmount, { bytes: gUserAddr }, 0n,
       );
       const digest = pureCircuits.envelope_digest(grantee.envelope, h);
-      const auth = grantee.sign(h, 0n);
+      const auth = grantee.sign(h);
       assert(
         Buffer.from(digest).equals(Buffer.from(grantee.signedDigest(h))),
         `[grant] ${label}: the grantee signs envelope_digest(envelope, challenge), never the challenge`,
@@ -917,19 +922,19 @@ await runScenario('unit-offline', async () => {
     step('[grant] pinned signature vectors under sk = 1 (deterministic, RFC 6979)');
     const gSignatures: Record<string, unknown>[] = [];
     for (const envelope of [K256_ENVELOPE_NONE, K256_ENVELOPE_CONNECTOR] as const) {
-      const device = new K256Device(1n, envelope);
+      const grantee = new K256Grantee(1n, envelope);
       assert(
-        device.pk.x === gPkK256.x && device.pk.y === gPkK256.y,
+        grantee.pk.x === gPkK256.x && grantee.pk.y === gPkK256.y,
         `[grant] envelope ${envelope}: the pinned grantee key is G`,
       );
       const digest = gEnvDigests[`envelope${envelope}`];
-      const auth = device.sign(hUnshielded, 0n);
+      const auth = grantee.sign(hUnshielded);
       assert(
-        nobleVerify(auth.sig, digest, device.pk),
+        nobleVerify(auth.sig, digest, grantee.pk),
         `[grant] envelope ${envelope}: the pinned signature verifies over the pinned envelope digest`,
       );
       assert(
-        nobleVerify({ r: auth.sig.r, s: SECP256K1_N - auth.sig.s }, digest, device.pk),
+        nobleVerify({ r: auth.sig.r, s: SECP256K1_N - auth.sig.s }, digest, grantee.pk),
         `[grant] envelope ${envelope}: the pinned high-S twin verifies too (SIG-4)`,
       );
       gSignatures.push({
@@ -1397,7 +1402,7 @@ await runScenario('unit-offline', async () => {
   step('[jubjub] grinding statistics sanity (§5.2)');
   let attempts = 0;
   for (let i = 0; i < 20; i++) {
-    const d = JubjubDevice.generate();
+    const d = deviceAtId(JubjubDevice.generate(), 0n);
     const b = jubjubChallenges.appendInbox(ctx, d.pk, entry);
     const a = d.sign(b, 0n);
     attempts += Number(a.grind_nonce) + 1;

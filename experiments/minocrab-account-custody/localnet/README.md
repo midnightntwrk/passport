@@ -41,32 +41,63 @@ with no change, minting, unshielded effects or nested calls. It asserts the
 matching nullifier/send/receive claims before proving; the node checks the whole
 transaction. Partial spends and self-transfers remain offline parity coverage.
 
-From the repository root, install and compile the unchanged reference tooling:
+## Prepare the pinned client
+
+Minocrab models the 25-field schema 3 ledger, its shared nonce and 52
+circuits. The harness uses the wallet and contract from the commit in
+[`reference/provenance.json`](../reference/provenance.json). It checks the
+source hashes, compiled roster and circuit hashes before submitting calls.
+The schema 8 wallet and its enrolment IDs are incompatible with this experiment.
+
+Run the following from `experiments/minocrab-account-custody` in a Passport
+checkout containing the pinned commit. For a shallow clone, fetch that commit
+first. Preparation extracts its `contract/` tree into the ignored
+`artifacts/contract/` directory and installs that revision's locked packages.
+The benchmark uses the historical Compact 0.35.0 compiler, runtime 0.20.0
+and bundled ZKIR 3.1.0-rc.1.
 
 ```sh
-cd contract
 npm ci
-npm run compile
+npm run prepare:localnet
+npm run compile:reference
+cargo build --locked --release -p project-custody-measure
 ```
 
-Start the reference compose files with a separate project name. Create
-`contract/infra/.env` as described in the reference README before starting:
+### Offline check
+
+For a fresh offline run, use the verified account from `compile:reference`.
+The copy below is only for a client without an existing managed account.
 
 ```sh
-cd contract/infra
-docker compose -p minocrab-account-custody -f docker-compose.yml -f docker-compose.macos.yml up -d
+mkdir -p artifacts/contract/contracts/managed
+test -d artifacts/contract/contracts/managed/account || cp -R reference/contracts/managed/account artifacts/contract/contracts/managed/
+target/release/project-custody-measure localnet-package
+npm run test:localnet-offline
 ```
 
-From `experiments/minocrab-account-custody`, follow the parent README's reference
-compilation and fixture steps, then run:
+This exercises the pinned wallet's signing context, device addition, removal
+and counter lookup for all three arms. It also finalises a simulated recovery,
+checks a call signed by the retired owner against the recovered state and
+exercises the successor.
+Only the contract's `unknown device entry` error satisfies that negative check.
+No node, prover or verifier keys are required.
+
+### Full localnet
+
+Use the pinned client's full build, including the faucet and proxy contracts.
+Create `artifacts/contract/infra/.env` as described in the extracted client's
+README. From the experiment directory, run
 
 ```sh
-cargo build --release -p project-custody-measure
+npm --prefix artifacts/contract run compile
+(cd artifacts/contract/infra && docker compose -p minocrab-account-custody -f docker-compose.yml -f docker-compose.macos.yml up -d)
+npm run fixtures
+target/release/project-custody-measure compare --mutations
 target/release/project-custody-measure localnet-keys
-node ../../contract/node_modules/tsx/dist/cli.mjs localnet/offline.ts
-node ../../contract/node_modules/tsx/dist/cli.mjs localnet/check.ts
-node ../../contract/node_modules/tsx/dist/cli.mjs localnet/run.ts
-node ../../contract/node_modules/tsx/dist/cli.mjs localnet/audit.ts
+npm run test:localnet-offline
+npm run test:localnet-prover
+npm run test:localnet
+npm run audit:localnet
 ```
 
 `localnet-keys` generates all 52 key pairs and packages tagged binary ZKIR for
@@ -83,8 +114,9 @@ spends; grant issuance, spends and revocation; receiving-contract composition
 and onward spending; caller-bound grants through one and two forwarding hops;
 and recovery publication, veto, finalisation and successor control.
 
-`evidence/localnet.json` is a journal: a `running` or `failed` file is partial
-progress, not a successful validation. It records submitted transaction sizes,
+Fresh runs write their journal and audit to `artifacts/localnet/run.json`.
+The October journal in `evidence/localnet.json` stays unchanged. A `running`
+or `failed` file indicates partial progress. It records submitted transaction sizes,
 identifiers, block heights, circuit coverage and checks. Those transaction bytes
 include funding and transaction structure and are distinct from the parent
 benchmark's isolated proof sizes. They are not a paired Compact/Minocrab size

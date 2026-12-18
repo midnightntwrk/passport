@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (67 circuits in schema 6):
+// deploys in budgeted waves (73 circuits in schema 8):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -52,6 +52,7 @@ import {
   createUnprovenDeployTx,
   submitTx,
 } from '@midnight-ntwrk/midnight-js-contracts';
+import { ContractExecutable, type CompiledContract, type Contract as CompactContract } from '@midnight-ntwrk/compact-js';
 import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
 
@@ -68,6 +69,8 @@ const GATED_BASES = [
   'rotate_enc_key',
   'add_device',
   'remove_device',
+  'propose_rotation',
+  'confirm_rotation',
 ] as const;
 
 /** The asset-releasing circuits that have a grantee twin (MIP 6.1). */
@@ -122,19 +125,30 @@ const AUTHENTICATION_CIRCUITS = [
   ...ARMS.map(arm => `issue_auth_grant_with_${arm}`),
   'authenticate_with_grant_jubjub', 'authenticate_with_grant_k256',
 ];
-const availableInSchema = (name: string, version: bigint) =>
-  version >= 5n || (!name.startsWith('withdraw_unshielded_to_contract_') && !name.startsWith('issue_grant_v3_'));
 
 /** Account operation roster for deployment and resumption with matching keys. */
-export const allCircuits = (version = 6n): string[] => [
+export const allCircuits = (): string[] => [
   ...SHARED_CIRCUITS,
   ...SIGNED_BOOTSTRAP_CIRCUITS,
   ...ARMS.flatMap(armCircuits),
   ...ARMS.flatMap(arm => [...grantTwins(arm), ...lifecycleCircuits(arm)]),
   ...RECOVERY_SHARED_CIRCUITS,
   ...ARMS.flatMap(recoveryCircuits),
-  ...(version === 6n ? AUTHENTICATION_CIRCUITS : []),
-].filter(id => availableInSchema(id, version));
+  ...AUTHENTICATION_CIRCUITS,
+];
+
+// Also check the deployed layout (or constructor state) with readAccountLedger.
+export function accountExecutable(
+  bundle: CompiledContract.CompiledContract<CompactContract.Any, any>,
+): ReturnType<typeof ContractExecutable.make<CompactContract.Any, any>> {
+  const executable = ContractExecutable.make<CompactContract.Any, any>(bundle);
+  const ids = new Set<string>(executable.getProvableCircuitIds());
+  const roster = allCircuits();
+  if (ids.size !== roster.length || roster.some(id => !ids.has(id))) {
+    throw new Error('account_not_capable: schema 8 account bundle required');
+  }
+  return executable;
+}
 
 /**
  * Verifier-byte budget for each deploy or maintenance wave.
@@ -221,7 +235,6 @@ export function planWaves(
   firstArm: Arm,
   retireAuthority = true,
   bootstrapMode: bigint = 0n,
-  version = 6n,
 ): Wave[] {
   if (bootstrapMode !== 0n && bootstrapMode !== 1n) throw new Error('unsupported bootstrap mode for wave planning');
   const sizeOf = (id: string): number => {
@@ -235,8 +248,7 @@ export function planWaves(
   }
 
   const others = ARMS.filter(arm => arm !== firstArm);
-  const usableArm = (arm: Arm) => (bootstrapMode === 1n ? armCircuits(arm).slice(1) : armCircuits(arm))
-    .filter(id => availableInSchema(id, version));
+  const usableArm = (arm: Arm) => bootstrapMode === 1n ? armCircuits(arm).slice(1) : armCircuits(arm);
   const deferredActivation = bootstrapMode === 1n
     ? ARMS.map(arm => armCircuits(arm)[0]) : SIGNED_BOOTSTRAP_CIRCUITS;
   const first = [...SHARED_CIRCUITS, ...(bootstrapMode === 1n ? SIGNED_BOOTSTRAP_CIRCUITS : []), ...usableArm(firstArm)];
@@ -260,7 +272,7 @@ export function planWaves(
     ...grantTwins(firstArm),
     ...lifecycleCircuits(firstArm),
     ...others.flatMap(arm => [...grantTwins(arm), ...lifecycleCircuits(arm)]),
-    ...(version === 6n ? AUTHENTICATION_CIRCUITS : []),
+    ...AUTHENTICATION_CIRCUITS,
     ...deferredActivation,
     // Recovery last: the gate and the first arm's session and cancel, then
     // the other arm's. An account is functional without them; they are the
@@ -268,7 +280,7 @@ export function planWaves(
     ...RECOVERY_SHARED_CIRCUITS,
     ...recoveryCircuits(firstArm),
     ...others.flatMap(recoveryCircuits),
-  ].filter(id => availableInSchema(id, version));
+  ];
 
   let current: string[] = [];
   let bytes = 0;
@@ -389,7 +401,7 @@ export interface WaveDeployOptions {
  * a remove-and-insert update REPLACES an operation's verifier key, and a
  * `ContractOperation` carries nothing but that key, so whoever holds the
  * signing key can substitute their own relation for `withdraw_shielded_with_*`
- * and release the account's assets with no device signature and no auth_nonce
+ * and release the account's assets with no device signature and no device nonce
  * advance. That is a path around the seam the contract header calls the gate
  * on every asset-releasing circuit, and a single key holding it contradicts
  * the 1-of-n device model MIP-0013 specifies.
@@ -411,6 +423,7 @@ export async function deployAccountInWaves(
   compiledContract: any,
   options: WaveDeployOptions,
 ): Promise<string> {
+  accountExecutable(compiledContract);
   // Run the constructor and collect the full operation roster through
   // the standard pipeline; its transaction is discarded (it cannot fit a
   // block), its state and authority are re-used.
@@ -431,17 +444,18 @@ export async function deployAccountInWaves(
   // verifier key length, not the measurement table.
   const verifierKeys = new Map<string, Uint8Array>();
   const sizes = new Map<string, number>();
-  for (const id of allCircuits()) {
+  const birth = readAccountLedger(RuntimeContractState.deserialize(full.serialize()).data);
+  const roster = allCircuits();
+  for (const id of roster) {
     const vk: Uint8Array = await providers.zkConfigProvider.getVerifierKey(id);
     if (!vk) throw new Error(`compiled contract has no verifier key for '${id}'`);
     verifierKeys.set(id, vk);
     sizes.set(id, vk.length);
   }
   const retire = options.retireAuthority !== false;
-  const waves = planWaves(sizes, options.firstArm, retire,
-    readAccountLedger(RuntimeContractState.deserialize(full.serialize()).data).bootstrap_mode);
+  const waves = planWaves(sizes, options.firstArm, retire, birth.bootstrap_mode);
   console.log(
-    `  wave plan: ${waves.length} waves for ${allCircuits().length} circuits ` +
+    `  wave plan: ${waves.length} waves for ${roster.length} circuits ` +
     `(budget ${VERIFIER_BYTE_BUDGET} verifier bytes per wave)`,
   );
   for (const wave of waves) {
@@ -583,10 +597,8 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
   if (!equalBytes(initial.serialize(), checkpoint.initialState)) throw new Error('deployment checkpoint initial state mismatch');
   if (String(deploy.address) !== checkpoint.address) throw new Error('deployment checkpoint address mismatch');
   const birthLedger = readAccountLedger(RuntimeContractState.deserialize(checkpoint.initialState).data);
-  const version = birthLedger.spec_version;
-  if (version !== 4n && version !== 5n && version !== 6n) throw new Error('unsupported deployment checkpoint schema');
   const keys = new Map<string, Uint8Array>(), sizes = new Map<string, number>();
-  for (const id of allCircuits(version)) {
+  for (const id of allCircuits()) {
     const vk = await providers.zkConfigProvider.getVerifierKey(id);
     if (!vk) throw new Error(`missing trusted verifier key ${id}`);
     keys.set(id, vk); sizes.set(id, vk.length);
@@ -621,7 +633,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
   // trusting mutable checkpoint metadata. Earlier checkpoints remain usable
   // even when their first wave had the old, mode-independent ordering.
   const waves = planWaves(sizes, checkpoint.firstArm, checkpoint.retireAuthority,
-    birthLedger.bootstrap_mode, version);
+    birthLedger.bootstrap_mode);
   const verify = (state: ContractState) => {
     for (const id of state.operations()) {
       if (typeof id !== 'string' || !keys.has(id) || !equalBytes(state.operation(id)!.verifierKey, keys.get(id)!)) {
@@ -690,7 +702,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
   state = await observe();
   if (!state) throw new Error('resumed deployment state unavailable');
   verify(state);
-  if (allCircuits(version).some(id => !state!.operation(id))) throw new Error('resumed verifier roster is incomplete');
+  if (allCircuits().some(id => !state!.operation(id))) throw new Error('resumed verifier roster is incomplete');
   if (checkpoint.retireAuthority && state.maintenanceAuthority.committee.length !== 0) throw new Error('maintenance authority retirement was not observed');
   return checkpoint.address;
 }

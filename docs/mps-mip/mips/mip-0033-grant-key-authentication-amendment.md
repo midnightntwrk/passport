@@ -155,6 +155,11 @@ a signed issuance. The Jubjub and P-256 fixtures publish the full preimage and c
 Both arms issue authentication grants in the [reference lifecycle test](../../../contract/src/tests/auth-grant-lifecycle.ts).
 [Signed k256 issuance](grant-authentication-issuance-vector.json) · [Jubjub and P-256 owner challenges](grant-authentication-hashcheck/owner-hash-vectors.json)
 
+These issuance vectors predate schema 8 and exercise the inner challenge
+using the raw account address. For a schema 8 owner signature apply the
+[owner domain and ID bindings](per-device-authorisation-amendment.md#schema-8-implementation-in-passport-300)
+before grinding or signing. Grant authentication itself keeps its own domain.
+
 Add `auth_grants: Map<Bytes<32>, AuthGrant>` to the ACC. Each entry holds the following fields.
 
 | Field | Type | Value at issue |
@@ -506,6 +511,11 @@ Apply these changes to the base MIP's combined conformance profile.
 | Disclosure and deployment | Inspect call transcripts and issued records for the stated public fields. Report enforcing layers for each case, installed verifier roster, circuit sizes, and reproducible test commands. Record which paths settle on a node and which run only in the simulator, prover, or in-memory ledger. |
 
 ## Selective device removal
+
+**Alternative proposal.** [Passport #300](https://github.com/midnightntwrk/passport/pull/300)
+uses the [issuing enrolment](per-device-authorisation-amendment.md#4-grants-reissue-and-removal)
+to decide which grants become unusable. The proposal below uses the holder's
+key. It describes a separate design from schemas 7 and 8.
 
 These requirements extend the schema-6 profile. Once removal commits, the ACC MUST refuse attempts
 by the removed device's key to authenticate actions or spend funds through any earlier grant.

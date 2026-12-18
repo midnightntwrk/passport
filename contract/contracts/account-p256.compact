@@ -12,6 +12,7 @@
 struct P256Auth {
   pk: Secp256r1Point;
   use_counter: Uint<64>;
+  device_id: Uint<16>;
   policy: WebAuthnPolicy;
   authenticator_data: Bytes<37>;
   sig: Secp256r1EcdsaSignature;
@@ -61,18 +62,16 @@ export circuit activate_initial_device_with_p256(
 }
 
 circuit require_authorised_with_p256(auth: P256Auth, challenge: Bytes<32>): [] {
-  const entry = disclose(derive_device_entry_with_p256(
-    kernel.self(), auth.pk, auth.policy, device_epoch, auth.use_counter
-  ));
-  assert(devices.member(entry), "unknown device entry");
-  assert(webauthn_verify_profiled(challenge, auth.policy, auth.authenticator_data, auth.sig, auth.pk, auth.chrome_grease),
-         "invalid WebAuthn signature");
-  devices.remove(entry);
-  devices.insert(disclose(derive_device_entry_with_p256(
-    kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>
-  )));
-  advance_auth_nonce();
+  roll_device(auth.device_id,
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, auth.use_counter),
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+  verify_device_p256(auth, challenge);
   bump_round();
+}
+
+circuit verify_device_p256(auth: P256Auth, challenge: Bytes<32>): [] {
+  assert(webauthn_verify_profiled(bind_device_challenge(auth.device_id, challenge), auth.policy,
+         auth.authenticator_data, auth.sig, auth.pk, auth.chrome_grease), "invalid WebAuthn signature");
 }
 
 // Field-aligned tuples flatten in declaration order. The generic argument
@@ -144,6 +143,20 @@ export pure circuit challenge_add_device_with_p256(
     pad(64, "midnight:account:auth:r1:v1:add_device"), self_addr, pk, entry, nonce_value);
 }
 
+export pure circuit challenge_propose_rotation_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<Bytes<32>>(
+    pad(64, "midnight:account:auth:r1:v1:propose_rotation"), self_addr, pk, entry, nonce_value);
+}
+
+export pure circuit challenge_confirm_rotation_with_p256(
+  self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
+): Bytes<32> {
+  return p256_device_challenge<Bytes<32>>(
+    pad(64, "midnight:account:auth:r1:v1:confirm_rotation"), self_addr, pk, entry, nonce_value);
+}
+
 export pure circuit challenge_remove_device_with_p256(
   self_addr: ContractAddress, pk: Secp256r1Point, entry: Bytes<32>, nonce_value: Uint<64>
 ): Bytes<32> {
@@ -200,7 +213,7 @@ export circuit withdraw_unshielded_with_p256(
   color: Bytes<32>, amount: Uint<128>, recipient: UserAddress, auth: P256Auth
 ): [] {
   require_authorised_with_p256(auth, challenge_withdraw_unshielded_with_p256(
-    kernel.self(), auth.pk, color, amount, recipient, auth_nonce));
+    approval_domain(0, 0, 0), auth.pk, color, amount, recipient, device_nonce(auth.device_id)));
   do_withdraw_unshielded(color, amount, recipient);
 }
 
@@ -208,7 +221,7 @@ export circuit withdraw_unshielded_to_contract_with_p256(
   color: Bytes<32>, amount: Uint<128>, recipient: ContractAddress, auth: P256Auth
 ): [] {
   require_authorised_with_p256(auth, challenge_withdraw_unshielded_to_contract_with_p256(
-    kernel.self(), auth.pk, color, amount, recipient, auth_nonce));
+    approval_domain(0, 0, 0), auth.pk, color, amount, recipient, device_nonce(auth.device_id)));
   do_withdraw_unshielded_to_contract(color, amount, recipient);
 }
 
@@ -217,7 +230,7 @@ export circuit withdraw_shielded_with_p256(
 ): Maybe<ShieldedCoinInfo> {
   const coin = held_coin(color);
   require_authorised_with_p256(auth, challenge_withdraw_shielded_with_p256(
-    kernel.self(), auth.pk, recipient, color, amount, coin, auth_nonce));
+    approval_domain(0, 0, 0), auth.pk, recipient, color, amount, coin, device_nonce(auth.device_id)));
   return do_withdraw_shielded(recipient, amount, coin);
 }
 
@@ -226,29 +239,47 @@ export circuit withdraw_shielded_to_contract_with_p256(
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
   const coin = held_coin(color);
   require_authorised_with_p256(auth, challenge_withdraw_shielded_to_contract_with_p256(
-    kernel.self(), auth.pk, recipient, color, amount, coin, auth_nonce));
+    approval_domain(0, 0, 0), auth.pk, recipient, color, amount, coin, device_nonce(auth.device_id)));
   return do_withdraw_shielded_to_contract(recipient, amount, coin);
 }
 
 export circuit append_inbox_with_p256(entry: Bytes<192>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_append_inbox_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
+  require_authorised_with_p256(auth, challenge_append_inbox_with_p256(approval_domain(0, 0, view_revision), auth.pk, entry, device_nonce(auth.device_id)));
   do_append_inbox(entry);
 }
 
 export circuit rotate_enc_key_with_p256(key: Bytes<32>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_rotate_enc_key_with_p256(kernel.self(), auth.pk, key, auth_nonce));
+  require_authorised_with_p256(auth, challenge_rotate_enc_key_with_p256(approval_domain(0, 0, view_revision), auth.pk, key, device_nonce(auth.device_id)));
   do_rotate_enc_key(key);
 }
 
 export circuit add_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_add_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
+  require_authorised_with_p256(auth, challenge_add_device_with_p256(approval_domain(next_device_id, 0, 0), auth.pk, entry, device_nonce(auth.device_id)));
   do_add_device(entry);
 }
 
-export circuit remove_device_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_remove_device_with_p256(kernel.self(), auth.pk, entry, auth_nonce));
-  do_remove_device(entry, derive_device_entry_with_p256(
-    kernel.self(), auth.pk, auth.policy, device_epoch, (auth.use_counter + 1) as Uint<64>));
+export circuit propose_rotation_with_p256(entry: Bytes<32>, auth: P256Auth): [] {
+  require_authorised_with_p256(auth, challenge_propose_rotation_with_p256(approval_domain(0, 0, 0), auth.pk, entry, device_nonce(auth.device_id)));
+  do_propose_rotation(auth.device_id, entry);
+}
+
+export circuit confirm_rotation_with_p256(auth: P256Auth): [] {
+  // The native verifier rejects the identity. Also reject zero coordinates
+  // explicitly for both representations of the point at infinity.
+  assert((secp256r1PointX(auth.pk) as Bytes<32>) != pad(32, "") ||
+         (secp256r1PointY(auth.pk) as Bytes<32>) != pad(32, ""), "device key is the point at infinity");
+  const pending = rotation_candidate(auth.device_id, auth.use_counter,
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, 0));
+  verify_device_p256(auth, challenge_confirm_rotation_with_p256(
+    approval_domain(0, 0, 0), auth.pk, pending, device_nonce(auth.device_id)));
+  finish_rotation(auth.device_id,
+    derive_device_entry_with_p256(kernel.self(), auth.pk, auth.policy, device_epoch, 1));
+}
+
+export circuit remove_device_with_p256(target_id: Uint<16>, auth: P256Auth): [] {
+  require_authorised_with_p256(auth, challenge_remove_device_with_p256(
+    approval_domain(0, 0, 0), auth.pk, device_removal_intent(target_id), device_nonce(auth.device_id)));
+  do_remove_device(target_id, auth.device_id);
 }
 
 export pure circuit challenge_issue_auth_grant_with_p256(
@@ -268,9 +299,9 @@ export circuit issue_auth_grant_with_p256(
   caller1: ContractAddress, expires_at: Uint<64>, salt: Bytes<32>, auth: P256Auth
 ): [] {
   const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
-  const challenge = challenge_issue_auth_grant_with_p256(kernel.self(), auth.pk, grant_id, digest, auth_nonce);
+  const challenge = challenge_issue_auth_grant_with_p256(approval_domain(grant_generation, grant_revision(grant_id), 0), auth.pk, grant_id, digest, device_nonce(auth.device_id));
   require_authorised_with_p256(auth, challenge);
-  do_issue_auth_grant(grant_id, expires_at, policy);
+  do_issue_auth_grant(auth.device_id, grant_id, expires_at, policy);
 }
 
 export circuit issue_grant_with_p256(
@@ -286,8 +317,8 @@ export circuit issue_grant_with_p256(
     read, color, recipient_kind, recipient, max_coin_value, per_call_cap, cap, expires_at,
     rp_id_hash, read_pk_hash, window_len, window_cap, caller);
   require_authorised_with_p256(auth, challenge_issue_grant_with_p256(
-    kernel.self(), auth.pk, grant_id, digest, auth_nonce));
-  do_issue_grant(grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+    approval_domain(grant_generation, grant_revision(grant_id), disclose(read) ? view_revision : 0), auth.pk, grant_id, digest, device_nonce(auth.device_id)));
+  do_issue_grant(auth.device_id, grant_id, op_withdraw_unshielded, op_withdraw_shielded,
     op_withdraw_shielded_to_contract, false, read, color, recipient_kind, recipient, max_coin_value,
     per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap, caller,
     scope_salt);
@@ -306,20 +337,20 @@ export circuit issue_grant_v3_with_p256(
     op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient, max_coin_value, per_call_cap, cap, expires_at,
     rp_id_hash, read_pk_hash, window_len, window_cap, caller);
   require_authorised_with_p256(auth, challenge_issue_grant_v3_with_p256(
-    kernel.self(), auth.pk, grant_id, digest, auth_nonce));
-  do_issue_grant(grant_id, op_withdraw_unshielded, op_withdraw_shielded,
+    approval_domain(grant_generation, grant_revision(grant_id), disclose(read) ? view_revision : 0), auth.pk, grant_id, digest, device_nonce(auth.device_id)));
+  do_issue_grant(auth.device_id, grant_id, op_withdraw_unshielded, op_withdraw_shielded,
     op_withdraw_shielded_to_contract, op_withdraw_unshielded_to_contract, read, color, recipient_kind, recipient, max_coin_value,
     per_call_cap, cap, expires_at, rp_id_hash, read_pk_hash, window_len, window_cap, caller,
     scope_salt);
 }
 
 export circuit revoke_grant_with_p256(grant_id: Bytes<32>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_revoke_grant_with_p256(kernel.self(), auth.pk, grant_id, auth_nonce));
+  require_authorised_with_p256(auth, challenge_revoke_grant_with_p256(approval_domain(grant_generation, grant_revision(grant_id), 0), auth.pk, grant_id, device_nonce(auth.device_id)));
   do_revoke_grant(grant_id);
 }
 
 export circuit revoke_all_grants_with_p256(auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_revoke_all_grants_with_p256(kernel.self(), auth.pk, auth_nonce));
+  require_authorised_with_p256(auth, challenge_revoke_all_grants_with_p256(approval_domain(grant_generation, 0, 0), auth.pk, device_nonce(auth.device_id)));
   do_revoke_all_grants();
 }
 
@@ -328,12 +359,12 @@ export circuit publish_recovery_session_with_p256(
   phi_3: Field, phi_4: Field, phi_len: Uint<8>, wrap: Bytes<64>, auth: P256Auth
 ): [] {
   require_authorised_with_p256(auth, challenge_publish_recovery_session_with_p256(
-    kernel.self(), auth.pk, new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap, auth_nonce));
+    approval_domain(0, recovery_revision, view_revision), auth.pk, new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap, device_nonce(auth.device_id)));
   do_publish_recovery_session(new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
 }
 
 export circuit recover_cancel_with_p256(auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_recover_cancel_with_p256(kernel.self(), auth.pk, auth_nonce));
+  require_authorised_with_p256(auth, challenge_recover_cancel_with_p256(approval_domain(0, recovery_revision, 0), auth.pk, device_nonce(auth.device_id)));
   do_recover_cancel();
 }
 
@@ -405,6 +436,7 @@ circuit authenticate_grant_with_p256(
   assert(g.active, "grant revoked");
   assert(g.epoch == device_epoch, "grant epoch stale");
   assert(g.gen == grant_generation, "grant generation stale");
+  assert(issuer_is_live(id), "grant issuer removed");
   assert(g.scope.expires_at == 0 || kernel.blockTimeLessThan(g.scope.expires_at), "grant expired");
   assert(derive_grant_rp_commit(scope_salt, auth.policy.rp_id_hash) == g.scope.rp_commit, "grant RP mismatch");
   return [id, g];

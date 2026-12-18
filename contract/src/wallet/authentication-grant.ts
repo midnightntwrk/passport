@@ -4,12 +4,13 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { ContractState } from '@midnightntwrk/ledger-v9';
 import { pureCircuits, type Ledger } from './contract.js';
-import { readAccountLedger } from './account-ledger.js';
+import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { equalBytes } from './webauthn.js';
-import { originHash, type AnyDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
+import { originHash, type EnrolledDevice, type JubjubGrantee, type K256Grantee } from './signer.js';
 import { assertBootstrapNetwork, deriveBootstrapNetwork, type BootstrapNetworkConfig } from './signed-bootstrap.js';
 import { checkGrantExpiry, type GrantPreflightOptions } from './grant-preflight.js';
+import { approvalDomain, type CallContext } from './approval.js';
 import { allCircuits } from './wave-deploy.js';
 import type { GrantAuthenticationWitness } from './witnesses.js';
 
@@ -31,6 +32,8 @@ export interface AuthenticationConsent {
   chain: string;
   account: string;
   grantee: AuthenticationCredential;
+  /** Show with the scope even when no matching device is known locally. */
+  keyReuseWarning: string;
   slot: number;
   scope: AuthenticationScope;
 }
@@ -225,7 +228,6 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   deploymentNetwork?: BootstrapNetworkConfig) {
   if (!state) throw new Error('account_not_capable: missing Passport account');
   const snapshot = readAccountLedger(state.data);
-  if (snapshot.spec_version !== 6n) throw new Error('account_not_capable: authentication requires schema 6');
   const expected = structuredClone(configuration.network);
   deploymentNetwork = structuredClone(deploymentNetwork);
   let network = assertBootstrapNetwork(expected, await configuration.observeNetwork(expected.anchorHeight));
@@ -248,7 +250,7 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   const installed = new Set(deployed.operations());
   const allowed = new Set(allCircuits());
   // An unexpected operation could write either grant map. Each installed key
-  // must match the locally trusted account bundle, including legacy issuers.
+  // must match the locally trusted account bundle, including all issuers.
   for (const id of installed) {
     if (typeof id !== 'string' || !allowed.has(id)) throw new Error('account_not_capable: unrecognised account operation');
     const vk = deployed.operation(id)?.verifierKey;
@@ -269,8 +271,9 @@ export async function authenticationCapabilities(state: RuntimeState | null,
   return { permission: AUTHENTICATE, snapshot, network, chain: expected.caip2Id, issuers, profiles, granteeSchemes };
 }
 
-export function signAuthenticationIssue(device: AnyDevice, account: Uint8Array, id: Uint8Array, digest: Uint8Array, nonce: bigint, counter: bigint) {
-  const a = { bytes: account };
+export function signAuthenticationIssue(device: EnrolledDevice, ctx: CallContext, id: Uint8Array, digest: Uint8Array, counter: bigint) {
+  const a = approvalDomain(ctx, 'grant', id);
+  const nonce = ctx.authNonce;
   switch (device.arm) {
     case 'jubjub': return device.sign((r, g) => pureCircuits.challenge_issue_auth_grant_with_jubjub(a, r, device.pk, id, digest, nonce, g), counter);
     case 'k256': return device.sign(pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, nonce), counter);
@@ -290,6 +293,7 @@ export async function confirmAuthenticationGrant(account: Uint8Array, snapshot: 
   if (!snapshot.auth_grants.member(id)) throw new Error('grant_mismatch: authentication grant unconfirmed');
   const record = snapshot.auth_grants.lookup(id);
   if (!record.active || record.epoch !== snapshot.device_epoch || record.gen !== snapshot.grant_generation ||
+      !hasLiveGrantIssuer(snapshot, id) ||
       !equalBytes(record.policy, policy) || record.expires_at !== BigInt(receipt.scope.expires_at)) {
     throw new Error('grant_mismatch: live authentication grant does not match approved scope');
   }

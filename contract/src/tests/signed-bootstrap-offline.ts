@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { p256 } from '@noble/curves/nist.js';
 import { pureCircuits as c, type JubjubPoint } from '../wallet/contract.js';
-import { JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 import { assertionMaterial, parseES256Signature, webauthnPolicy, type WebAuthnPolicy } from '../wallet/webauthn.js';
 import { AccountSim } from './sim.js';
@@ -70,7 +70,7 @@ async function dormant(options: { mode?: bigint; network?: Uint8Array; boot?: Ui
   // No target key or target assertion exists when the constructor executes.
   const sim = await AccountSim.createDormant({ initialRecoveryPk: recovery.pk, initialWrap: bytes(64),
     vetoWindowSeconds: 10n, bootstrapMode: options.mode ?? 1n, bootstrapNetwork: N }, boot);
-  return { sim, temporary, recovery, nextRecovery, successor, boot, network: N };
+  return { sim, temporary: deviceAtId(temporary, 0n), recovery, nextRecovery, successor: deviceAtId(successor, 0n), boot, network: N };
 }
 type Fixture = Awaited<ReturnType<typeof dormant>>;
 type Passkey = ReturnType<typeof softwarePasskey>;
@@ -86,7 +86,7 @@ async function approve(f: Fixture, passkey = softwarePasskey(), I?: Uint8Array, 
   const sig = f.temporary.sign((R, g) => signatureHash(R, f.temporary.pk, intent, g), 0n);
   const args: unknown[] = [f.temporary.pk, passkey.pk, passkey.policy, sig.sig_r, sig.sig_s, sig.grind_nonce,
     material.authenticator_data, material.sig, material.chrome_grease];
-  return { args, passkey, intent, challenge, sig, assertion };
+  return { args, passkey: { ...passkey, device: deviceAtId(passkey.device, 0n) }, intent, challenge, sig, assertion };
 }
 const activate = (f: Fixture, a: Approval, args = a.args) => f.sim.call('activate_initial_passkey', ...args);
 async function refuses(f: Fixture, args: unknown[], reason?: RegExp) {
@@ -140,7 +140,8 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
 
 test('B01/B07/B08: deploy first, deposit before activation, install exactly one target and preserve unrelated state', async () => {
   const f = await dormant();
-  assert.equal(f.sim.ledger().spec_version, 6n);
+  assert.equal(f.sim.ledger().spec_version, 8n);
+  assert.equal(f.sim.ledger().next_device_id, 0n);
   assert.equal(f.sim.ledger().booted, false);
   assert.equal(f.sim.ledger().devices.size(), 0n);
   const a = await approve(f), competing = await approve(f);
@@ -152,15 +153,25 @@ test('B01/B07/B08: deploy first, deposit before activation, install exactly one 
   const l = f.sim.ledger();
   assert.equal(l.booted, true); assert.deepEqual(l.boot, zero);
   assert.equal(l.round, round + 1n); assert.equal(l.device_count, 1n);
-  assert.equal(l.device_epoch, 0n); assert.equal(l.auth_nonce, 0n);
-  assert.deepEqual([...l.devices], [a.passkey.device.entryAt(f.sim.address, 0n, 0n)]);
+  assert.equal(l.device_epoch, 0n); assert.equal(l.device_nonces.lookup(0n), 0n);
+  assert.deepEqual([...l.devices], [[0n, a.passkey.device.entryAt(f.sim.address, 0n, 0n)]]);
+  assert.equal(l.next_device_id, 1n);
   assert.deepEqual(snapshotPreserved(f.sim), before);
   await refuses(f, a.args, /activated/);
   await refuses(f, competing.args, /activated/);
   const key = bytes(), auth = await a.passkey.device.sign(p256Challenges.rotateEncKey(f.sim.callContext(), a.passkey.pk, key), 0n);
   await f.sim.call('rotate_enc_key_with_p256', key, ...authArgs(auth));
   assert.deepEqual(f.sim.ledger().enc_key, key, 'installed entry is usable by the approved passkey');
-  assert.equal(f.sim.ledger().auth_nonce, 1n);
+  assert.equal(f.sim.ledger().device_nonces.lookup(0n), 1n);
+});
+
+test('signed bootstrap refuses a stray nonce even when the device set is empty', async () => {
+  const f = await dormant(), a = await approve(f);
+  // Model an inconsistent pre-activation ledger. Ordinary calls cannot create it.
+  f.sim.setCounter('device_nonce', 1n);
+  assert.ok(f.sim.ledger().devices.isEmpty());
+  assert.ok(f.sim.ledger().device_nonces.member(0n));
+  await refuses(f, a.args, /bootstrap requires an empty nonce map/);
 });
 
 test('B02/B03: modified public keys, policies, nonce points and signatures fail without state changes', async () => {
@@ -283,7 +294,7 @@ test('B09: recovery finalised first consumes cached approvals permanently', asyn
   await f.sim.recoverSubmit(f.recovery, f.successor, f.nextRecovery.pk, BigInt(f.sim.now));
   f.sim.advanceTime(10); await f.sim.call('recover_finalise');
   await refuses(f, a.args, /activated/);
-  assert.deepEqual([...f.sim.ledger().devices], [f.successor.entryAt(f.sim.address, 1n, 0n)]);
+  assert.deepEqual([...f.sim.ledger().devices], [[0n, f.successor.entryAt(f.sim.address, 1n, 0n)]]);
   assert.deepEqual(f.sim.ledger().boot, zero);
 });
 
@@ -300,7 +311,7 @@ for (const veto of [false, true]) test(`B09: activation preserves pending recove
     f.sim.advanceTime(10); await assert.rejects(() => f.sim.call('recover_finalise'), /pending/);
   } else {
     f.sim.advanceTime(10); await f.sim.call('recover_finalise');
-    assert.deepEqual([...f.sim.ledger().devices], [f.successor.entryAt(f.sim.address, 1n, 0n)]);
+    assert.deepEqual([...f.sim.ledger().devices], [[0n, f.successor.entryAt(f.sim.address, 1n, 0n)]]);
     const key = bytes(), auth = await a.passkey.device.sign(p256Challenges.rotateEncKey(f.sim.callContext(), a.passkey.pk, key), 0n);
     await assert.rejects(() => f.sim.call('rotate_enc_key_with_p256', key, ...authArgs(auth)), /unknown device/);
   }

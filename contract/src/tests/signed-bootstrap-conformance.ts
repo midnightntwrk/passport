@@ -13,7 +13,7 @@ import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/acc
 import { TemporaryBootstrapKey, deserializeSignedBootstrapRecord, serializeSignedBootstrapRecord,
   signedBootstrapActivationArgs, type BootstrapNetworkConfig } from '../wallet/signed-bootstrap.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { JubjubDevice } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
@@ -173,11 +173,11 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     assert.ok(saved.transactionId); await recordTx(label, { txId: saved.transactionId! });
     const activated = await account.ledgerState();
     assert.equal(activated.booted, true); assert.equal(activated.device_count, 1n);
-    assert.equal(activated.auth_nonce, 0n); assert.equal(activated.device_epoch, 0n);
+    assert.equal(activated.device_nonces.lookup(0n), 0n); assert.equal(activated.device_epoch, 0n);
     assert.equal(activated.round, pending.round + 1n); assert.deepEqual(activated.boot, new Uint8Array(32));
     assert.equal(activated.pending_not_before, pending.pending_not_before);
     assert.deepEqual(activated.pending_entry, pending.pending_entry);
-    assert.deepEqual([...activated.devices], [passkey.device.entryAt(account.addressBytes, 0n, 0n)]);
+    assert.deepEqual([...activated.devices], [[0n, deviceAtId(passkey.device, 0n).entryAt(account.addressBytes, 0n, 0n)]]);
     assert.equal(saved.retired, true);
     assert.equal(await resumed.inspect(), true, 'ambiguous prior submission resolves from exact intended state');
     const proved = samples.length; await resumed.activate(); assert.equal(samples.length, proved, 'retry does not generate a second activation proof');
@@ -193,13 +193,15 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     step('the activated passkey controls custody and cross-arm device lifecycle');
     label = 'withdraw_unshielded_with_p256';
     await recordTx(label, await account.withdrawUnshielded(installedDevice, color, 100n, recipient));
-    const secondDevice = JubjubDevice.generate();
+    const secondKey = JubjubDevice.generate();
     label = 'add_device_with_p256';
-    await recordTx(label, await account.addDevice(installedDevice, secondDevice));
+    const enrolled = await account.addDevice(installedDevice, secondKey);
+    await recordTx(label, enrolled);
+    const secondDevice = enrolled.device;
     label = 'withdraw_unshielded_with_jubjub';
     await recordTx(label, await account.withdrawUnshielded(secondDevice, color, 100n, recipient));
     label = 'remove_device_with_p256';
-    await recordTx(label, await account.removeDevice(installedDevice, secondDevice));
+    await recordTx(label, await account.removeDeviceById(installedDevice, enrolled.deviceId));
     const afterLifecycle = await account.ledgerState();
     assert.equal(afterLifecycle.device_count, 1n);
     assert.equal(afterLifecycle.unshielded_balances.lookup(color), 800n);

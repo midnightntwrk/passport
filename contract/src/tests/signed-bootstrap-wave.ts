@@ -24,26 +24,36 @@ const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
 const shortObservation = { observationTimeoutMs: 20, pollIntervalMs: 1 };
 // Allow delayed-visibility fixtures to tolerate timer scheduling under CI load.
 const observationGrace = { observationTimeoutMs: 1_000, pollIntervalMs: 1 };
-const verifier = new Uint8Array(readFileSync(new URL('../../contracts/managed/control/keys/deposit_public.verifier', import.meta.url)));
-const otherVerifier = new Uint8Array(readFileSync(new URL('../../contracts/managed/control/keys/spend_public.verifier', import.meta.url)));
+// These tests compare two distinct serialised verifier keys without proving.
+// Use the same committed fixture directory as the grant-authentication tests.
+const fixtures = new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/', import.meta.url);
+const verifier = new Uint8Array(readFileSync(new URL('deposit.verifier', fixtures)));
+const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', fixtures)));
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 6n) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 8n) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
     new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
-  if (schema === 4n || schema === 5n) {
-    // Both original layouts stored the same empty birth maps and two rows
-    // split at 12. Restore those rows and their schema cell for the checkpoint.
-    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, -2);
+  if (schema < 8n) {
+    // Restore the historical row layout, omitting the fields added later.
+    // Both the old device set and the new device map are empty at birth.
+    const split = schema === 7n ? 1 : schema === 6n ? 14 : 12;
+    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!).slice(0, schema === 7n ? 31 : split + 15);
     const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+    const uint8 = new CompactTypeUnsignedInteger(0xffn, 1);
     cells[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(schema) });
+    if (schema < 7n) cells[8] = StateValue.newCell({ alignment: uint8.alignment(), value: uint8.toValue(0n) });
+    const uint64 = new CompactTypeUnsignedInteger(0xffff_ffff_ffff_ffffn, 8);
+    cells[9] = StateValue.newCell({ alignment: uint64.alignment(), value: uint64.toValue(0n) });
     const row = (values: StateValue[]) => values.reduce((a, v) => a.arrayPush(v), StateValue.newArray());
-    birth.currentContractState.data = new ChargedState(row([row(cells.slice(0, 12)), row(cells.slice(12))]));
+    const rows = [row(cells.slice(0, split)), row(cells.slice(split, split + 15))];
+    if (schema === 7n) rows.push(row(cells.slice(split + 15)));
+    birth.currentContractState.data = new ChargedState(row(rows));
   }
   const initial = new ContractState();
   initial.data = ContractState.deserialize(birth.currentContractState.serialize()).data;
@@ -72,23 +82,10 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
     setKey: (value: typeof key | undefined) => { storedKey = value; } };
 }
 
-for (const schema of [4n, 5n]) test(`B11: schema ${schema} resumes with its original roster and matching keys`, async () => {
+for (const schema of [4n, 5n, 6n, 7n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
   const f = await fixture(1n, true, schema);
-  const original = allCircuits(schema);
-  assert.equal(original.length, schema === 4n ? 53 : 62);
-  assert.ok(!original.some(name => /auth_grant|authenticate_with_grant/.test(name)));
-  assert.equal(original.includes('issue_grant_v3_with_p256'), schema === 5n);
-  for (const name of original) f.live().setOperation(name, operation());
-  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
-  const requested: string[] = [];
-  const providers = { ...f.providers, zkConfigProvider: { getVerifierKey: async (name: string) => {
-    requested.push(name); return verifier;
-  } } };
-  assert.equal(await resumeAccountInWaves(providers, f.checkpoint, immediate), f.checkpoint.address);
-  assert.deepEqual(new Set(requested), new Set(original));
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 8/);
   assert.equal(f.submitted.length, 0);
-  f.live().setOperation('authenticate_with_grant_jubjub', operation());
-  await assert.rejects(() => resumeAccountInWaves(providers, f.checkpoint, immediate), /unexpected deployed verifier/);
 });
 
 test('B11: a complete retired deployment resumes without its erased maintenance key', async () => {

@@ -5,7 +5,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ecMul } from '@midnight-ntwrk/compact-runtime';
 import { pureCircuits as c } from '../wallet/contract.js';
-import { JubjubDevice, JubjubGrantee, K256Device, JUBJUB_R, bytesToBigIntLE,
+import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, JUBJUB_R, bytesToBigIntLE,
   jubjubChallenges, jubjubGrantChallenges } from '../wallet/signer.js';
 import { signRecoverSubmit, recoverSubmitChallenge } from '../wallet/recovery-gate.js';
 import { AccountSim } from './sim.js';
@@ -20,9 +20,10 @@ async function test(name: string, action: () => unknown | Promise<unknown>, resu
 const bytes = (n = 32, v = 0) => new Uint8Array(n).fill(v);
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const addr = bytes(32, 31), otherAddr = bytes(32, 32);
-const owner = new JubjubDevice(5n), grantee = new JubjubGrantee(5n), successor = new JubjubDevice(11n);
+const owner = deviceAtId(new JubjubDevice(5n), 0n), grantee = new JubjubGrantee(5n), successor = deviceAtId(new JubjubDevice(11n), 0n);
 const nextRecovery = new JubjubDevice(13n).pk;
-const ctx = { contractAddress: addr, authNonce: 0n };
+const initial = await AccountSim.create({ initialRecoveryPk: nextRecovery, initialWrap: bytes(64), vetoWindowSeconds: 1n });
+const ctx = { snapshot: initial.ledger(), contractAddress: addr, authNonce: 0n };
 const pk = owner.pk, R = c.compute_public_point_with_jubjub(7n);
 const mod = (n: bigint) => (n % JUBJUB_R + JUBJUB_R) % JUBJUB_R;
 function inverse(n: bigint) {
@@ -58,7 +59,7 @@ if (stage === 'nonces') {
     jubjubChallenges.rotateEncKey(ctx, pk, bytes()),
     jubjubChallenges.addDevice(ctx, pk, bytes()),
     jubjubChallenges.removeDevice(ctx, pk, bytes()),
-    jubjubChallenges.issueGrant(ctx, pk, bytes(), bytes()),
+    jubjubChallenges.issueGrant(ctx, pk, bytes(), bytes(), false),
     jubjubChallenges.revokeGrant(ctx, pk, bytes()),
     jubjubChallenges.revokeAllGrants(ctx, pk),
     jubjubChallenges.recoverCancel(ctx, pk),
@@ -144,7 +145,7 @@ if (stage === 'encodings') {
       assert.notEqual(hex(id), hex(base));
   });
   await test('ECDSA envelope IDs remain distinct for one public key', () => {
-    const k0 = new K256Device(5n, 0n), k1 = new K256Device(5n, 1n);
+    const k0 = deviceAtId(new K256Device(5n, 0n), 0n), k1 = deviceAtId(new K256Device(5n, 1n), 0n);
     assert.deepEqual(k0.pk, k1.pk);
     assert.notEqual(hex(k0.entryAt(addr, 0n, 0n)), hex(k1.entryAt(addr, 0n, 0n)));
     assert.notEqual(hex(k0.bootCommitment(bytes())), hex(k1.bootCommitment(bytes())));
@@ -169,12 +170,10 @@ if (stage === 'recovery') {
     const sim = await make();
     const dead = c.derive_device_entry_with_jubjub({ bytes: sim.address }, { x: 0n, y: 1n }, 0n, 0n);
     await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, dead), [dead]);
-    // Enrolment rolled counter 0 -> 1; removal would roll 1 -> 2 first.
-    const callerAfterRoll = sim.device.entryAt(sim.address, 0n, 2n);
     await assert.rejects(() => sim.authorised('remove_device',
-      (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, callerAfterRoll), [callerAfterRoll]), /authorising device/);
+      (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(0n)), [0n]), /authorising device/);
     assert.equal(sim.ledger().device_count, 2n);
-    await sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, dead), [dead]);
+    await sim.authorised('remove_device', (ctx, d) => jubjubChallenges.removeDevice(ctx, d.pk, c.device_removal_intent(1n)), [1n]);
     assert.equal(sim.ledger().device_count, 1n);
   });
   await test('pending recovery permits encryption rotation and device veto', async () => {

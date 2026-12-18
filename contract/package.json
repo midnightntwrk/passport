@@ -17,7 +17,7 @@
     "test:signed-bootstrap-runner": "python3 -B -O scripts/test-signed-bootstrap-constraints-runner.py",
     "measure:grant-authentication": "node scripts/measure-grant-authentication.mjs",
     "test:input-validation": "tsx --test src/tests/input-validation.ts src/tests/signer-input-validation.ts",
-    "test:device-reconnection": "node --import tsx --test src/tests/device-reconnection.ts",
+    "test:device-reconnection": "node --import tsx --test src/tests/device-reconnection.ts src/tests/device-ids.ts",
     "test:grant-preflight": "node --import tsx --test src/tests/grant-preflight.ts",
     "test:ecc": "node --import tsx src/tests/ecc-validation.ts",
     "test:ecc-wallet": "node --import tsx src/tests/ecc-wallet.ts",
@@ -51,6 +51,7 @@
     "test:chain-recovery": "node --import tsx --test src/tests/chain-recovery.ts src/tests/chain-recovery-account.ts src/tests/chain-recovery-ledger.ts src/tests/chain-recovery-sdk.ts",
     "test:recovery-bootstrap": "node --import tsx --test src/tests/recovery-bootstrap.ts",
     "test:recovery": "tsx src/tests/recovery-conformance.ts",
+    "test:device-recovery-localnet": "node --import tsx src/tests/device-recovery-localnet.ts",
     "test:unshielded-contract-localnet": "node --import tsx src/tests/unshielded-contract-localnet.ts",
     "test:unshielded-contract-keyed": "node --import tsx --test src/tests/unshielded-contract-ledger.ts",
     "test:unshielded-contract-offline": "node --import tsx --test src/tests/unshielded-contract-payments.ts",
@@ -118,7 +119,6 @@
     "@noble/curves": "2.2.0",
     "@noble/hashes": "2.2.0",
     "effect": "3.22.2",
-    "passport-reference-account-schema5": "file:vendor/passport-reference-account-schema5.tgz",
     "rxjs": "^7.8.2",
     "ws": "^8.19.0"
   }

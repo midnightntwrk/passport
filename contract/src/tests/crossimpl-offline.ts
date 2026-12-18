@@ -12,6 +12,7 @@
 // of each grantee arm recomputed through the compiled pure circuit and the
 // grantee signature verified in the arm's own form.
 
+import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,12 +21,14 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { ecAdd, ecMul, ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 
 import { runScenario, step } from './runner.js';
+import { AccountSim } from './sim.js';
 import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/contract.js';
 import {
   SECP256K1_N, JUBJUB_R, bytesToBigIntLE, type EcdsaSignature,
   K256_ENVELOPE_CONNECTOR, K256_ENVELOPE_NONE,
+  deviceAtId, JubjubDevice, K256Device, jubjubChallenges, scalarToBytesBE, scopeArgs, spendScope,
 } from '../wallet/signer.js';
-import { bytesToHex } from '../wallet/hex.js';
+import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const SIGNER_BIN = path.resolve(
@@ -39,6 +42,9 @@ export interface CallParams {
   amount: bigint;
   recipient: Uint8Array;
   authNonce: bigint;
+  deviceId: bigint;
+  networkContext: Uint8Array;
+  deviceEpoch: bigint;
 }
 
 function signRequest(arm: 'jubjub' | 'k256', req: CallParams, envelope = 0): any {
@@ -54,6 +60,8 @@ function signRequest(arm: 'jubjub' | 'k256', req: CallParams, envelope = 0): any
         amount: req.amount.toString(),
         recipient: bytesToHex(req.recipient),
         auth_nonce: req.authNonce.toString(),
+        network_context: bytesToHex(req.networkContext), device_epoch: Number(req.deviceEpoch),
+        device_id: Number(req.deviceId),
         envelope,
       }),
       encoding: 'utf-8',
@@ -120,7 +128,7 @@ export function rustSignWithdrawUnshieldedJubjub(req: CallParams): JubjubRustSig
 
 // ── Arm k256, grantee seam (scoped grants, MIP sections 4.3, 4.4, 6.3) ───────
 
-export interface GrantCallParams extends CallParams {
+export interface GrantCallParams extends Omit<CallParams, 'networkContext' | 'deviceEpoch' | 'deviceId'> {
   /** The normalised client_id (section 4.4); origin_hash is derived from it. */
   clientId: string;
   slot: bigint;
@@ -271,6 +279,64 @@ function originHashByHand(clientId: string): Uint8Array {
 
 // ── Scenario ─────────────────────────────────────────────────────────────────
 
+// Run the Rust owner's lifecycle approvals through the generated account.
+// Each call consumes the issuing or revoking enrolment’s nonce.
+async function checkGrantLifecycle(owner: JubjubDevice | K256Device) {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(19n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const deviceId = sim.ledger().next_device_id;
+  assert.equal(deviceId, 1n);
+  const entry = deviceAtId(owner, 0n).entryAt(sim.address, 0n, 0n);
+  await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry), [entry]);
+
+  let counter = 0n;
+  let prior = 0n;
+  for (const payment of [false, true]) {
+    const issue = payment ? 'issue_grant_v3' : 'issue_grant';
+    const scope = spendScope({ withdrawUnshielded: !payment, withdrawUnshieldedToContract: payment,
+      recipientKind: 0n, color: new Uint8Array(32), cap: 10n, expiresAt: 0n });
+    const salt = new Uint8Array(randomBytes(32));
+    for (const op of [issue, payment ? 'revoke_all_grants' : 'revoke_grant']) {
+      const request = {
+        cmd: 'derive_grant', arm: owner.arm, sk: '0x05', contract_address: bytesToHex(sim.address),
+        client_id: 'https://app.example', slot: 0, scope_salt: bytesToHex(salt),
+        scope: {
+          op_withdraw_unshielded: !payment, op_withdraw_unshielded_to_contract: payment,
+          color: bytesToHex(scope.color), recipient_kind: 0, recipient: bytesToHex(scope.recipient),
+          max_coin_value: '10', per_call_cap: '10', cap: '10', expires_at: '0',
+          rp_id_hash: bytesToHex(scope.rpIdHash), read_pk_hash: bytesToHex(scope.readPkHash),
+        },
+        device: { sk: '0x' + owner.sk.toString(16).padStart(64, '0'),
+          device_id: Number(deviceId), auth_nonce: sim.ledger().device_nonces.lookup(deviceId).toString(),
+          network_context: bytesToHex(sim.ledger().network_context), device_epoch: Number(sim.ledger().device_epoch),
+          grant_generation: Number(sim.ledger().grant_generation), prior_issued_at: prior.toString(),
+          view_revision: sim.ledger().view_revision.toString() },
+      };
+      const out = JSON.parse(execFileSync(SIGNER_BIN, [], { input: JSON.stringify(request), encoding: 'utf8' }));
+      const id = hexToBytes(out.grant_id);
+      const args = op === issue ? [id, ...scopeArgs(scope), salt] : op === 'revoke_grant' ? [id] : [];
+      if (owner.arm === 'jubjub') {
+        const sig = out.lifecycle_signatures[op];
+        const r = { x: BigInt(sig.sig_r.x), y: BigInt(sig.sig_r.y) };
+        await sim.call(op + '_with_jubjub', ...args, owner.pk, counter, r, BigInt(sig.sig_s), BigInt(sig.grind_nonce), deviceId);
+      } else {
+        // The Rust challenge already binds the ID. Apply the envelope exactly once.
+        const digest = pureCircuits.envelope_digest(owner.envelope, hexToBytes(out.lifecycle_challenges[op]));
+        const sig = secp256k1.Signature.fromBytes(secp256k1.sign(digest, scalarToBytesBE(owner.sk), { prehash: false }));
+        await sim.call(op + '_with_k256', ...args, owner.pk, counter, sig, owner.envelope, deviceId);
+      }
+      counter++;
+      if (op === issue) {
+        assert.equal(sim.ledger().grant_issuers.lookup(id), deviceId);
+        prior = sim.ledger().grants.lookup(id).issued_at;
+        assert.equal(prior, sim.ledger().round);
+      }
+      else if (op === 'revoke_grant') assert.equal(sim.ledger().grants.lookup(id).active, false);
+      else assert.equal(sim.ledger().grant_generation, 1n);
+    }
+  }
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   await runScenario('crossimpl-offline', async () => {
@@ -280,17 +346,26 @@ if (isMain) {
     const amount = 500n;
     const authNonce = 3n;
 
+    step('Rust grant issuance and revocation from a nonzero enrolment');
+    await checkGrantLifecycle(new JubjubDevice(7n));
+    await checkGrantLifecycle(new K256Device(7n));
+    await checkGrantLifecycle(new K256Device(7n, K256_ENVELOPE_CONNECTOR));
+
     step('[jubjub] Rust keygen and signature over fixed call parameters');
     const j = rustKeygenJubjub();
+    const deviceId = 0x1234n;
+    const networkContext = new Uint8Array(randomBytes(32)), deviceEpoch = 3n;
+    const domain = pureCircuits.device_approval_domain(networkContext, { bytes: contractAddress }, deviceEpoch, 0n, 0n, 0n);
     const jSig = rustSignWithdrawUnshieldedJubjub({
-      sk: j.sk, contractAddress, color, amount, recipient, authNonce,
+      sk: j.sk, contractAddress, color, amount, recipient, authNonce, deviceId, networkContext, deviceEpoch,
     });
 
     step('[jubjub] challenge bit-exactness: Rust stack vs the contract’s pure circuit');
-    const jExpected = pureCircuits.challenge_withdraw_unshielded_with_jubjub(
-      { bytes: contractAddress }, jSig.sig_r, jSig.pk, color, amount, { bytes: recipient },
+    const jInner = pureCircuits.challenge_withdraw_unshielded_with_jubjub(
+      domain, jSig.sig_r, jSig.pk, color, amount, { bytes: recipient },
       authNonce, jSig.grind_nonce,
     );
+    const jExpected = pureCircuits.bind_device_challenge(deviceId, jInner);
     const jExpectedHex = bytesToHex(jExpected);
     if (jExpectedHex !== jSig.challenge) {
       throw new Error(`challenge mismatch:\n  rust:     ${jSig.challenge}\n  contract: ${jExpectedHex}`);
@@ -311,13 +386,14 @@ if (isMain) {
     step('[k256] Rust keygen and signature over fixed call parameters');
     const k = rustKeygenK256();
     const kSig = rustSignWithdrawUnshieldedK256({
-      sk: k.sk, contractAddress, color, amount, recipient, authNonce,
+      sk: k.sk, contractAddress, color, amount, recipient, authNonce, deviceId, networkContext, deviceEpoch,
     });
 
     step('[k256] challenge bit-exactness: Rust stack vs the contract’s pure circuit');
-    const kExpected = pureCircuits.challenge_withdraw_unshielded_with_k256(
-      { bytes: contractAddress }, kSig.pk, color, amount, { bytes: recipient }, authNonce,
+    const kInner = pureCircuits.challenge_withdraw_unshielded_with_k256(
+      domain, kSig.pk, color, amount, { bytes: recipient }, authNonce,
     );
+    const kExpected = pureCircuits.bind_device_challenge(deviceId, kInner);
     const kExpectedHex = bytesToHex(kExpected);
     if (kExpectedHex !== kSig.challenge) {
       throw new Error(`challenge mismatch:\n  rust:     ${kSig.challenge}\n  contract: ${kExpectedHex}`);
@@ -343,7 +419,7 @@ if (isMain) {
 
     step('[k256/connector] envelope 1: Rust digest vs the contract pure circuit, and the signature');
     const cOut = signRequest(
-      'k256', { sk: k.sk, contractAddress, color, amount, recipient, authNonce }, 1,
+      'k256', { sk: k.sk, contractAddress, color, amount, recipient, authNonce, deviceId, networkContext, deviceEpoch }, 1,
     );
     const cExpectedDigest = pureCircuits.envelope_digest(K256_ENVELOPE_CONNECTOR, kExpected);
     if (cOut.digest !== Buffer.from(cExpectedDigest).toString('hex')) {

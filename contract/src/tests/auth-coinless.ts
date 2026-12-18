@@ -55,7 +55,7 @@ import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/contract.js';
 import {
-  JubjubDevice,
+  deviceAtId, JubjubDevice,
   K256Device,
   SECP256K1_N,
   jubjubChallenges,
@@ -76,71 +76,69 @@ await runScenario('auth-coinless (both arms)', async () => {
   const s = await standardSetup(); // initial device: k256
   const details: Record<string, unknown> = { account: s.account.address };
   const l0 = await s.account.ledgerState();
-  console.log(`  account ${s.account.address}; auth_nonce ${l0.auth_nonce}; initial arm k256`);
+  console.log(`  account ${s.account.address}; device nonce ${l0.device_nonces.lookup(0n)}; initial arm k256`);
 
   step('cross-arm enrolment: the k256 device adds a jubjub device');
-  const j1 = JubjubDevice.generate();
-  const { txId } = await s.account.addDevice(s.device, j1);
+  const fresh = JubjubDevice.generate();
+  const { txId, device: j1 } = await s.account.addDevice(s.device, fresh);
   const l1 = await waitForLedger(
     () => s.account.ledgerState(),
-    'auth_nonce advanced',
-    (l) => l.auth_nonce === l0.auth_nonce + 1n,
+    'device nonce advanced',
+    (l) => l.device_nonces.lookup(0n) === l0.device_nonces.lookup(0n) + 1n,
   );
   if (l1.device_count !== 2n) throw new Error('jubjub device entry did not land');
   details.crossArmAddTx = txId;
-  console.log(`  accepted tx ${txId}; auth_nonce ${l0.auth_nonce} -> ${l1.auth_nonce}; devices ${l1.device_count}`);
+  console.log(`  accepted tx ${txId}; device nonce ${l0.device_nonces.lookup(0n)} -> ${l1.device_nonces.lookup(0n)}; devices ${l1.device_count}`);
 
   step('the jubjub device authorises a gated call of its own (Schnorr seam on-node)');
   const j2 = JubjubDevice.generate();
   const r2 = await s.account.addDevice(j1, j2);
   const l2 = await waitForLedger(
     () => s.account.ledgerState(),
-    'auth_nonce advanced again',
-    (l) => l.auth_nonce === l0.auth_nonce + 2n,
+    'first Jubjub approval',
+    (l) => l.device_nonces.lookup(j1.deviceId) === l1.device_nonces.lookup(j1.deviceId) + 1n,
   );
   if (l2.device_count !== 3n) throw new Error('second jubjub entry did not land');
   details.jubjubSeamTx = r2.txId;
-  console.log(`  accepted tx ${r2.txId}; auth_nonce ${l1.auth_nonce} -> ${l2.auth_nonce}; devices ${l2.device_count}`);
+  console.log(`  accepted tx ${r2.txId}; device nonce ${l1.device_nonces.lookup(j1.deviceId)} -> ${l2.device_nonces.lookup(j1.deviceId)}; devices ${l2.device_count}`);
 
   step('gated add_device with tampered jubjub sig_s aborts');
   {
     const probe = JubjubDevice.generate();
-    const ctx = await s.account.callContext();
+    const ctx = await s.account.callContext(j1);
     const counter = await s.account.resolveUseCounter(j1);
-    const newEntry = probe.entryAt(s.account.addressBytes, l2.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, l2.device_epoch, 0n);
     const auth = j1.sign(jubjubChallenges.addDevice(ctx, j1.pk, newEntry), counter);
     const bad: JubjubAuthorisation = { ...auth, sig_s: auth.sig_s + 1n };
     details.tamperedJubjubAbort = await expectAbort('tampered jubjub sig_s', () =>
       s.account.addDeviceWithAuth(newEntry, bad));
     const untouched = await s.account.ledgerState();
-    if (untouched.auth_nonce !== l2.auth_nonce) {
-      throw new Error('aborted jubjub call changed auth_nonce');
+    if (untouched.device_nonces.lookup(j1.deviceId) !== l2.device_nonces.lookup(j1.deviceId)) {
+      throw new Error('aborted jubjub call changed device nonce');
     }
   }
 
   step('gated add_device with tampered k256 sig.s aborts');
   {
     const probe = K256Device.generate();
-    const ctx = await s.account.callContext();
+    const ctx = await s.account.callContext(s.device);
     const counter = await s.account.resolveUseCounter(s.device);
-    const newEntry = probe.entryAt(s.account.addressBytes, l2.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, l2.device_epoch, 0n);
     const auth = s.device.sign(k256Challenges.addDevice(ctx, s.device.pk, newEntry), counter);
     const bad: K256Authorisation = { ...auth, sig: { r: auth.sig.r, s: auth.sig.s + 1n } };
     details.tamperedK256Abort = await expectAbort('tampered k256 sig.s', () =>
       s.account.addDeviceWithAuth(newEntry, bad));
     const untouched = await s.account.ledgerState();
-    if (untouched.auth_nonce !== l2.auth_nonce) {
-      throw new Error('aborted k256 call changed auth_nonce');
+    if (untouched.device_nonces.lookup(0n) !== l2.device_nonces.lookup(0n)) {
+      throw new Error('aborted k256 call changed device nonce');
     }
   }
 
   // ── Seam guards (S12, S13) ────────────────────────────────────────────────
   //
-  // Two properties the entry-based enrolment ABI makes reachable, and which
-  // the seam must therefore refuse. Both are exercised through the real
-  // attack, not a proxy: the entry is genuinely planted on-ledger first.
-
-  step('S12: the point at infinity is refused as a k256 device key');
+  // The historical fixtures predate ID binding. A construction refusal
+  // alone does not establish which authorisation check failed.
+  step('S12: the legacy k256 identity fixture is refused');
   {
     // Unguarded ECDSA is forgeable against the identity: verification computes
     // P = u1·G + u2·pk and tests x(P) == r, so with pk = O the key-dependent
@@ -157,13 +155,13 @@ await runScenario('auth-coinless (both arms)', async () => {
     const lPlanted = await waitForLedger(
       () => s.account.ledgerState(),
       'identity entry planted',
-      (l) => l.devices.member(identityEntry),
+      (l) => l.devices.member(planted.deviceId),
     );
     details.identityEntryPlantedTx = planted.txId;
 
-    const ctx = await s.account.callContext();
+    const ctx = await s.account.callContext(s.device);
     const probe = K256Device.generate();
-    const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
     const challenge = k256AddDeviceChallengeFixture(ctx.contractAddress, identity, newEntry, ctx.authNonce);
     // Forge: choose s freely, then derive the r that closes the equation
     // over the digest the seam verifies (envelope 0: SHA-256(challenge)).
@@ -172,7 +170,7 @@ await runScenario('auth-coinless (both arms)', async () => {
     const w = secp256k1ScalarInv(sForged);
     const rForged = secp256k1PointX(secp256k1MulGenerator(secp256k1ScalarMul(z, w))) % SECP256K1_N;
     const forged: K256Authorisation = {
-      arm: 'k256', pk: identity, use_counter: 0n, sig: { r: rForged, s: sForged },
+      arm: 'k256', pk: identity, device_id: 0n, use_counter: 0n, sig: { r: rForged, s: sForged },
       envelope: K256_ENVELOPE_NONE,
     };
     details.identityForgeryAbort = await expectAbort('forged signature under pk = O', () =>
@@ -194,13 +192,13 @@ await runScenario('auth-coinless (both arms)', async () => {
         s.account.addDeviceWithAuth(newEntry, forgedUnflagged));
 
     const untouched = await s.account.ledgerState();
-    if (untouched.auth_nonce !== lPlanted.auth_nonce) {
-      throw new Error('refused identity call changed auth_nonce');
+    if (untouched.device_nonces.lookup(0n) !== lPlanted.device_nonces.lookup(0n)) {
+      throw new Error('refused identity call changed device nonce');
     }
     console.log('  ✓ legacy weak-key entry is on-ledger; identity and off-curve twin both refused');
   }
 
-  step('S12, normative arm: a small-order jubjub key is refused');
+  step('S12: the legacy JubJub identity fixture is refused');
   {
     // The identical break on the JubJub arm, which is the normative MIP-0013
     // scheme: the seam asserts s·G == R + c·pk, so at pk = O the check is just
@@ -216,36 +214,31 @@ await runScenario('auth-coinless (both arms)', async () => {
     const lPlanted = await waitForLedger(
       () => s.account.ledgerState(),
       'jubjub identity entry planted',
-      (l) => l.devices.member(identityEntry),
+      (l) => l.devices.member(planted.deviceId),
     );
     details.jubjubIdentityEntryPlantedTx = planted.txId;
 
     const probe = JubjubDevice.generate();
-    const newEntry = probe.entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
+    const newEntry = deviceAtId(probe, 0n).entryAt(s.account.addressBytes, lPlanted.device_epoch, 0n);
     const sForged = 0xfeedfacen;
     const forged: JubjubAuthorisation = {
-      arm: 'jubjub', pk: identityJ, use_counter: 0n,
+      arm: 'jubjub', pk: identityJ, device_id: 0n, use_counter: 0n,
       sig_r: ecMulGenerator(sForged), sig_s: sForged, grind_nonce: 0n,
     };
     details.jubjubIdentityForgeryAbort = await expectAbort('forged Schnorr under pk = O', () =>
       s.account.addDeviceWithAuth(newEntry, forged));
     const untouched = await s.account.ledgerState();
-    if (untouched.auth_nonce !== lPlanted.auth_nonce) {
-      throw new Error('refused jubjub identity call changed auth_nonce');
+    if (untouched.device_nonces.lookup(0n) !== lPlanted.device_nonces.lookup(0n)) {
+      throw new Error('refused jubjub identity call changed device nonce');
     }
-    console.log('  ✓ s·G == R holds for the forgery; cofactor clearing refuses the key first');
+    console.log('  ✓ legacy JubJub fixture refused without a nonce change');
   }
 
-  step('S13: a device cannot remove the entry it just authorised with (AUTH-5)');
+  step('S13: the wallet refuses to remove the authorising device ID (AUTH-5)');
   {
-    // device_count cannot carry AUTH-5 once entries arrive pre-derived, so the
-    // rule is anchored on the caller. Removing the PRE-roll entry already fails
-    // on membership; the hole was the POST-roll entry, which is live.
     const l = await s.account.ledgerState();
-    const counter = await s.account.resolveUseCounter(j1);
-    const postRoll = j1.entryAt(s.account.addressBytes, l.device_epoch, counter + 1n);
-    details.selfRemovalAbort = await expectAbort('self-removal at the post-roll entry', () =>
-      s.account.removeDeviceEntry(j1, postRoll));
+    details.selfRemovalAbort = await expectAbort('self-removal by device ID', () =>
+      s.account.removeDeviceById(j1, j1.deviceId));
     const after = await s.account.ledgerState();
     if (after.device_count !== l.device_count) {
       throw new Error('refused self-removal changed device_count');
@@ -373,14 +366,12 @@ await runScenario('auth-coinless (both arms)', async () => {
 
   step('cross-arm enrolment, reverse: the jubjub device adds a k256 device');
   const k2 = K256Device.generate();
+  const previousNonce = (await s.account.callContext(j1)).authNonce;
   const r3 = await s.account.addDevice(j1, k2);
   const l3 = await waitForLedger(
     () => s.account.ledgerState(),
-    'auth_nonce advanced a fifth time',
-    // +5: two cross-arm enrolments, the jubjub device's own gated call, and
-    // the two S12 identity-entry plants. The four refused calls advance
-    // nothing.
-    (l) => l.auth_nonce === l0.auth_nonce + 5n,
+    'Jubjub approval after the earlier enrolments',
+    (l) => l.device_nonces.lookup(j1.deviceId) === previousNonce + 1n,
   );
   // 6 entries: the k256 bootstrap device, j1, j2, the two identity entries
   // planted by S12, and k2. The identity entries are unusable but still
@@ -388,15 +379,15 @@ await runScenario('auth-coinless (both arms)', async () => {
   // that AUTH-5 rests on the caller rather than the count.
   if (l3.device_count !== 6n) throw new Error('reverse cross-arm entry did not land');
   details.reverseCrossArmAddTx = r3.txId;
-  console.log(`  accepted tx ${r3.txId}; auth_nonce ${l2.auth_nonce} -> ${l3.auth_nonce}; devices ${l3.device_count}`);
+  console.log(`  accepted tx ${r3.txId}; device nonce ${previousNonce} -> ${l3.device_nonces.lookup(j1.deviceId)}; devices ${l3.device_count}`);
 
   writeEvidence({
     testId: 'AUTH-COINLESS-ARMS',
     name: 'auth-coinless',
     description:
-      'Co-resident arms: k256 and jubjub seams both gate on-node; cross-arm enrolment in both directions; tampered signatures abort per arm; seam guards S12 (identity key) and S13 (self-removal) hold',
+      'Cross-arm enrolment in both directions, local construction refusals and wallet self-removal protection',
     verdict: 'PASS',
-    note: 'Proved calls using both k256 and JubJub authorisation were accepted, including cross-arm enrolment in both directions. Tampered signatures, weak-key forgeries and self-removal aborted during local transaction building; no rejection proof was submitted. Both weak-key entries were first planted by accepted transactions. Compact 0.35 rejects k256 identity coordinate extraction and the off-curve unflagged twin at the runtime boundary; the JubJub identity and self-removal hit contract assertions. S14 uses an on-node positive control: a signed maintenance update removes withdraw_shielded_with_k256 and inserts the permissionless deposit_unshielded verifier key under that operation id. The live-authority account accepts the swap (SucceedEntirely); the retired-authority account refuses it and has an empty maintenance committee at threshold 1. This verifies deployment, valid proofs, authorisation state changes and maintenance retirement on the recorded stack, not a complete accepted-proof public-key admissibility map.',
+    note: 'The node accepted enrolments authorised by k256 and JubJub. The wallet refused self-removal. The negative signature and identity fixtures failed during local construction. No rejection proof was submitted. The legacy identity fixtures predate ID binding and cannot isolate weak-key checks. The maintenance update succeeded with a live authority and failed after retirement.',
     details,
   });
 });
