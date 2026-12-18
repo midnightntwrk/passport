@@ -92,7 +92,7 @@ import {
   assertIssueRules,
   type AnyDevice,
   type Authorisation,
-  deviceCallContext,
+  deviceCallContext, type CallContext,
   type AnyGrantee,
   type GrantAuthorisation,
   type GrantContext,
@@ -1599,13 +1599,24 @@ export class CustodyAccount {
     }, device);
   }
 
-  /** Opaque entries must already be sealed for the intended reader. For coin
-   * entries, supply the key used to seal so a rotation before signing is detected. */
-  async appendInbox(device: EnrolledDevice, entry: Uint8Array, sealedTo?: Uint8Array): Promise<TxResult> {
+  /** Pass the public key used by sealInboxEntry. Compare it to the same
+   * snapshot that supplies the signing nonce and viewing revision. */
+  async appendInbox(device: EnrolledDevice, entry: Uint8Array, sealedTo: Uint8Array): Promise<TxResult> {
+    if (sealedTo?.length !== 32) throw new Error('The viewing key used to seal the coin entry is required');
     const ctx = await this.callContext(device);
-    if (sealedTo && bytesToHex(ctx.snapshot.enc_key) !== bytesToHex(sealedTo)) {
+    if (bytesToHex(ctx.snapshot.enc_key) !== bytesToHex(sealedTo)) {
       throw new Error('Viewing key changed before inbox signing. Seal the entry again.');
     }
+    return this.submitInboxAppend(device, entry, ctx);
+  }
+
+  /** For opaque payloads such as envelopes encrypted to a separate reader.
+   * The caller checks the recipient. Use appendInbox for coin descriptions. */
+  async appendOpaqueInbox(device: EnrolledDevice, entry: Uint8Array): Promise<TxResult> {
+    return this.submitInboxAppend(device, entry, await this.callContext(device));
+  }
+
+  private async submitInboxAppend(device: EnrolledDevice, entry: Uint8Array, ctx: CallContext): Promise<TxResult> {
     const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.appendInbox(ctx, device.pk, entry), counter)

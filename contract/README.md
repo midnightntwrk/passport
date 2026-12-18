@@ -389,10 +389,16 @@ another device rotates the **account viewing key**, re-seal the change
 description and sign the new entry. Rotating another device's **signing
 credential** leaves the approval usable.
 
-The contract stores opaque bytes. It cannot check which reader can open
-them. When sealing a coin manually, pass the same public key to both
+When sealing a coin manually, pass the same public key to
 `sealInboxEntry(key, coin)` and `account.appendInbox(device, entry, key)`.
-That lets the wallet catch a key change between sealing and signing.
+The wallet requires the key and checks it against the signing snapshot.
+If the key has changed, seal the coin again before signing.
+
+Use `account.appendOpaqueInbox(device, entry)` for payloads encrypted to
+a separate reader, such as a viewing-key envelope. The caller checks
+the intended recipient. Both methods sign the current viewing revision.
+The contract stores opaque bytes and cannot check which key opens them.
+
 For journalled owner change, `reconcileChanges(device)` can re-seal an
 unsent or definitively rejected entry. It preserves an unresolved
 submission until its outcome is known and never repeats the original spend.

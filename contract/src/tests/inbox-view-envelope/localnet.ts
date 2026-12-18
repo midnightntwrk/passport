@@ -100,7 +100,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
     }
     async function appendEnvelope(name: string, entry: Uint8Array) {
       label = name; const before = await stateSize(), started = performance.now();
-      const tx = await account.appendInbox(aDevice, entry); await record(name, tx.txId);
+      const tx = await account.appendOpaqueInbox(aDevice, entry); await record(name, tx.txId);
       const after = await stateSize();
       evidence.measurements.push({ name, payloadBytes: entry.length, before, after,
         serializedStateDelta: after.contractStateBytes - before.contractStateBytes,
@@ -195,7 +195,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
     await appendEnvelope('envelope B / staged generation 1', envelopeB1);
     label = 'activate generation 1'; await record(label, (await account.rotateEncKey(aDevice, next.publicKey)).txId);
     label = 'backfill live coin under generation 1';
-    await record(label, (await account.appendInbox(aDevice, sealInboxEntry(next.publicKey, coin1))).txId);
+    await record(label, (await account.appendInbox(aDevice, sealInboxEntry(next.publicKey, coin1), next.publicKey)).txId);
     step('new empty B installation restores the rotated key and spends the pre-rotation live coin');
     await freshRestoreAndSpend('B fresh restore / post-rotation shielded spend');
 

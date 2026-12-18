@@ -643,7 +643,7 @@ await runScenario('probe: the time-to-dismiss cost of every unshielded shape', a
       color,
       value: 1n,
     });
-    const out = await dryRun(providersAll, () => account.appendInbox(device, entry));
+    const out = await dryRun(providersAll, () => account.appendInbox(device, entry, encKeys.publicKey));
     record({
       id: '(a)',
       label: 'coinless control: append_inbox_with_k256',

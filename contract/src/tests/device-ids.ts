@@ -1,5 +1,6 @@
 // Schema 8 enrolments and issuer liveness in the generated Compact runtime.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createCallContext, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
@@ -16,6 +17,7 @@ import { generateEncKeyPair, openInboxEntry, sealInboxEntry } from '../wallet/in
 import { recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit } from '../wallet/recovery-gate.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { approvalDomain } from '../wallet/approval.js';
+import { signAuthenticationIssue } from '../wallet/authentication-grant.js';
 import { AccountSim } from './sim.js';
 
 const bytes = (value: number) => new Uint8Array(32).fill(value);
@@ -25,9 +27,34 @@ const create = () => AccountSim.create({
   initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n,
 });
 
+const vectors = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/schema-8-device-signing-vectors.json',
+  import.meta.url), 'utf8'));
+
+test('the documented schema 8 tuples reproduce the signing vectors independently of Compact', () => {
+  // Encode the published field widths and order directly, without wallet or circuit helpers.
+  function hash(tag: string, ...parts: Buffer[]) {
+    const prefix = Buffer.alloc(32);
+    prefix.write(tag, 'ascii');
+    return createHash('sha256').update(Buffer.concat([prefix, ...parts])).digest('hex');
+  }
+  const v = vectors.viewingDomain;
+  const versions = Buffer.alloc(24);
+  versions.writeUInt32LE(v.epoch, 0);
+  versions.writeUInt32LE(v.cursor, 4);
+  versions.writeBigUInt64LE(BigInt(v.revision), 8);
+  versions.writeBigUInt64LE(BigInt(v.view), 16);
+  assert.equal(hash('passport:device:domain:v8', Buffer.from(v.network, 'hex'), Buffer.from(v.account, 'hex'), versions), v.hash);
+  const inner = Buffer.from(vectors.inner, 'hex');
+  for (const row of vectors.bindings) {
+    const id = Buffer.alloc(2);
+    id.writeUInt16LE(row.id);
+    assert.equal(row.id === 0 ? vectors.inner : hash('passport:device:entry:v7', id, inner), row.entry);
+    assert.equal(row.id === 0 ? vectors.inner : hash('passport:device:approval:v7', id, inner), row.approval);
+    assert.equal(hash('passport:device:remove:v7', id), row.removal);
+  }
+});
+
 test('schema 8 viewing domain and ID bindings match the published signing vectors', () => {
-  const vectors = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/schema-8-device-signing-vectors.json',
-    import.meta.url), 'utf8'));
   const v = vectors.viewingDomain, inner = hexToBytes(vectors.inner);
   assert.equal(bytesToHex(c.device_approval_domain(hexToBytes(v.network), { bytes: hexToBytes(v.account) },
     BigInt(v.epoch), BigInt(v.cursor), BigInt(v.revision), BigInt(v.view)).bytes), v.hash);
@@ -202,15 +229,16 @@ function grant(sim: AccountSim, slot: bigint, grantee: AnyGrantee = new K256Gran
   const opening = { origin_hash: origin, slot, salt, count: 1n, c0: { bytes: bytes(5) }, c1: { bytes: bytes(0) } };
   const policy = c.derive_auth_grant_policy(self, salt, operation, opening.count, opening.c0, opening.c1);
   const authScope = c.derive_auth_grant_scope_digest(self, network, policy, 0n);
+  const authIssue = { digest: authScope, args: [id, operation, opening.count, opening.c0, opening.c1, 0n, salt] };
   return {
-    id,
+    id, authIssue,
     issueSpend: (issuer: EnrolledDevice<JubjubDevice>) => sim.authorised('issue_grant',
       (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope), scope.read),
       [id, ...scopeArgs(scope), salt], issuer),
     issueAuth: (issuer: EnrolledDevice<JubjubDevice>) => sim.authorised('issue_auth_grant',
       (ctx, d) => (r, grind) => c.challenge_issue_auth_grant_with_jubjub(
         approvalDomain(ctx, 'grant', id), r, d.pk, id, authScope, ctx.authNonce, grind),
-      [id, operation, opening.count, opening.c0, opening.c1, 0n, salt], issuer),
+      authIssue.args, issuer),
     async spend() {
       const record = sim.ledger().grants.lookup(id);
       const ctx = { contractAddress: sim.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
@@ -517,6 +545,25 @@ function nextViewingDomain(sim: AccountSim) {
   return c.device_approval_domain(state.network_context, { bytes: sim.address }, state.device_epoch, 0n, 0n, state.round + 1n);
 }
 
+// ID 0 has already authorised the enrolment. Its nonce differs from ID 1's,
+// so looking up the initial device's nonce by mistake fails the signature.
+function testSecondDevice<D extends AnyDevice>(operation: string, key: D,
+  run: (sim: AccountSim, device: EnrolledDevice<D>, circuit: string) => Promise<void>) {
+  const name = `${operation}_with_${key.arm}`;
+  test(`${name} consumes only ID 1's entry and nonce`, async () => {
+    const sim = await create(), device = await enrol(sim, key, 1n);
+    const before = sim.ledger();
+    assert.equal(before.device_nonces.lookup(0n), 1n);
+    assert.equal(before.device_nonces.lookup(1n), 0n);
+    await run(sim, device, name);
+    const after = sim.ledger();
+    assert.equal(after.device_nonces.lookup(1n), 1n);
+    assert.deepEqual(after.devices.lookup(1n), device.entryAt(sim.address, after.device_epoch, 1n));
+    assert.equal(after.device_nonces.lookup(0n), before.device_nonces.lookup(0n));
+    assert.deepEqual(after.devices.lookup(0n), before.devices.lookup(0n));
+  });
+}
+
 for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePasskey().device]) {
   test(`${key.arm} inbox append survives credential rotation but requires the current viewing revision`, async () => {
     const sim = await create(), old = generateEncKeyPair(), next = generateEncKeyPair();
@@ -552,8 +599,7 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePassk
   });
 
   for (const operation of ['withdraw_shielded', 'withdraw_shielded_to_contract', 'withdraw_unshielded_to_contract']) {
-    test(`${operation}_with_${key.arm} consumes only ID 1's entry and nonce`, async () => {
-      const sim = await create(), device = await enrol(sim, key, 1n);
+    testSecondDevice(operation, key, async (sim, device, name) => {
       const recipient = bytes(9), amount = 5n;
       const coin = { nonce: bytes(4), color, value: amount, mt_index: 1n };
       if (operation === 'withdraw_unshielded_to_contract') {
@@ -563,9 +609,6 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePassk
         sim.privateState = withSelectedCoin(withCoin(sim.privateState, { ...coin, mtIndex: coin.mt_index }), coin);
       }
       const ctx = sim.callContext(device);
-      assert.equal(ctx.authNonce, 0n);
-      assert.equal(ctx.snapshot.device_nonces.lookup(0n), 1n);
-      const name = `${operation}_with_${device.arm}`;
       if (operation === 'withdraw_unshielded_to_contract') {
         const auth = device.arm === 'jubjub'
           ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, color, amount, recipient), 0n)
@@ -582,11 +625,56 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePassk
         await sim.call(name, { bytes: recipient }, color, amount, ...authArgs(auth));
         assert.ok(sim.privateState.spentCoins?.[coinId(coin)]);
       }
-      const after = sim.ledger();
-      assert.equal(after.device_nonces.lookup(1n), 1n);
-      assert.deepEqual(after.devices.lookup(1n), device.entryAt(sim.address, after.device_epoch, 1n));
-      assert.equal(after.device_nonces.lookup(0n), ctx.snapshot.device_nonces.lookup(0n));
-      assert.deepEqual(after.devices.lookup(0n), ctx.snapshot.devices.lookup(0n));
+    });
+  }
+
+  if (key.arm === 'k256' || key.arm === 'p256') {
+    testSecondDevice('issue_auth_grant', key, async (sim, device, name) => {
+      const { id, authIssue } = grant(sim, 0n);
+      const auth = await signAuthenticationIssue(device, sim.callContext(device), id, authIssue.digest, 0n);
+      await sim.call(name, ...authIssue.args, ...authArgs(auth));
+      assert.ok(sim.ledger().auth_grants.member(id));
+      assert.equal(sim.ledger().grant_issuers.lookup(id), 1n);
+    });
+  }
+
+  if (key.arm === 'p256') {
+    testSecondDevice('issue_grant_v3', key, async (sim, device, name) => {
+      const { id } = grant(sim, 0n), salt = bytes(5);
+      const scope = spendScope({ withdrawUnshieldedToContract: true, recipient: bytes(9), color, cap: 5n, expiresAt: 0n });
+      const challenge = p256Challenges.issueGrantV3(sim.callContext(device), device.pk, id, scopeDigest(salt, scope), scope.read);
+      await sim.call(name, id, ...scopeArgs(scope), salt, ...authArgs(await device.sign(challenge, 0n)));
+      assert.ok(sim.ledger().grants.member(id));
+      assert.equal(sim.ledger().grant_issuers.lookup(id), 1n);
+    });
+  }
+
+  if (key.arm === 'k256') {
+    testSecondDevice('add_device', key, async (sim, device, name) => {
+      const added = JubjubDevice.generate();
+      const inner = sim.entryFor(deviceAtId(added, 0n));
+      const auth = device.sign(k256Challenges.addDevice(sim.callContext(device), device.pk, inner), 0n);
+      await sim.call(name, inner, ...authArgs(auth));
+      assert.deepEqual(sim.ledger().devices.lookup(2n), sim.entryFor(deviceAtId(added, 2n)));
+      assert.equal(sim.ledger().device_nonces.lookup(2n), 0n);
+    });
+
+    testSecondDevice('recover_cancel', key, async (sim, device, name) => {
+      await sim.recoverSubmit(recovery, JubjubDevice.generate(), JubjubDevice.generate().pk, BigInt(sim.now));
+      assert.ok(sim.ledger().pending_recovery);
+      const auth = device.sign(k256Challenges.recoverCancel(sim.callContext(device), device.pk), 0n);
+      await sim.call(name, ...authArgs(auth));
+      assert.equal(sim.ledger().pending_recovery, false);
+      assert.equal(sim.ledger().pending_not_before, 0n);
+    });
+
+    testSecondDevice('publish_recovery_session', key, async (sim, device, name) => {
+      const pk = JubjubDevice.generate().pk, session = bytes(7), wrap = new Uint8Array(64);
+      const phi = [1n, 2n, 0n, 0n] as const;
+      const challenge = k256Challenges.publishRecoverySession(sim.callContext(device), device.pk, pk, session, phi, 2n, wrap);
+      await sim.call(name, pk, session, ...phi, 2n, wrap, ...authArgs(device.sign(challenge, 0n)));
+      assert.deepEqual(sim.ledger().recovery_pk, pk);
+      assert.deepEqual(sim.ledger().recovery_session, session);
     });
   }
 }
