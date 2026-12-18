@@ -17,6 +17,7 @@
 // counters advance on every successful gated call, and an unknown counter
 // is recovered by rescanning ledger membership of candidate entries.
 
+import { decodeContractState, queryContractState } from './sdk-state.js';
 import {
   contractPaymentGrantId, describeContractGrantRecipient, checkContractGrantPayment, CONTRACT_PAYMENT_PERMISSION,
   type ContractPaymentGrantTarget,
@@ -25,7 +26,8 @@ import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
-import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
+import { findDeployedContract } from '@midnightntwrk/midnight-js-contracts';
+import type { ContractStateRead, PositionedRecord } from '@midnightntwrk/midnight-js-types';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { catchError, defer, filter, firstValueFrom, map, timeout, type Observable } from 'rxjs';
 
@@ -143,7 +145,7 @@ function grantTiming(options?: ShieldedGrantOptions): GrantPreflightOptions | un
 
 // The SDK persists the whole private snapshot after every successful call.
 // Reject overlapping work across account objects sharing this provider,
-// whose contract-address context is mutable, including non-shielded calls.
+// including non-shielded calls that could overwrite a selected coin.
 const activeStores = new WeakSet<object>();
 type SelectedSubmit = (name: string, args: unknown[], retry?: boolean) => Promise<any>;
 
@@ -151,13 +153,6 @@ async function withProviderLock<T>(provider: any, action: () => Promise<T>): Pro
   if (activeStores.has(provider)) throw new Error('coin store is busy with another operation');
   activeStores.add(provider);
   try { return await action(); } finally { activeStores.delete(provider); }
-}
-
-async function withProviderGuard<T>(provider: any, address: string, action: () => Promise<T>): Promise<T> {
-  return withProviderLock(provider, async () => {
-    await provider.setContractAddress?.(address);
-    return await action();
-  });
 }
 
 export interface DurableChangesOptions {
@@ -472,7 +467,7 @@ export class CustodyAccount {
         observe: ids => this.durableAdapter!.observe(ids),
         qualify: (change, ids) => this.durableAdapter!.qualify(change, ids),
         adopt: async (input, change) => {
-          const raw = await providers.privateStateProvider.get(privateStateId);
+          const raw = await providers.privateStateProvider.forContract(address).get(privateStateId);
           const current = migrateCoinStore(raw ?? emptyCoinStore());
           let next = migrateCoinStore({ ...current, spentCoins: { ...current.spentCoins, [coinId(input)]: true } });
           if (change) next = withCoin(next, { ...change, mtIndex: change.mt_index });
@@ -484,7 +479,7 @@ export class CustodyAccount {
               next = withSelectedCoin(next, selectCoin(next, hexToBytes(raw.selectedCoin.colorHex), selectedId));
             }
           }
-          await providers.privateStateProvider.set(privateStateId, next);
+          await providers.privateStateProvider.forContract(address).set(privateStateId, next);
         },
         viewingKey: () => this.encKey(),
         seal: async (change, key) => sealInboxEntry(key, change),
@@ -551,7 +546,7 @@ export class CustodyAccount {
   }> {
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
-      const network = await verifiedFixedAccountNetwork(providers.publicDataProvider, opts?.network);
+      const network = await verifiedFixedAccountNetwork(providers, opts?.network);
       const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(network.configuration) };
       // kernel.self() is not available in the constructor, so the initial
       // entry cannot be inserted at deploy time; the constructor stores a
@@ -663,7 +658,7 @@ export class CustodyAccount {
     return withProviderLock(providers.privateStateProvider, async () => {
       const address = await resumeAccountInWaves(providers, record.deployment!);
       const privateStateId = record.deployment!.privateStateId;
-      const stored = await providers.privateStateProvider.get(privateStateId);
+      const stored = await providers.privateStateProvider.forContract(address).get(privateStateId);
       if (!stored) throw new Error('missing retained account private state');
       const initialPrivateState = { ...stored, deploymentNetwork: storeBootstrapNetwork(configuration) };
       const found = await (findDeployedContract as any)(providers, { contractAddress: address, compiledContract, privateStateId, initialPrivateState });
@@ -732,13 +727,13 @@ export class CustodyAccount {
         if (typeof provider?.contractStateObservable !== 'function') {
           historyUnavailable(new Error('bootstrap activation history unavailable; retry with a history-capable provider'));
         }
-        const installed = await firstValueFrom(defer((): Observable<ContractState> =>
+        const installed = await firstValueFrom(defer((): Observable<PositionedRecord<ContractStateRead>> =>
           provider.contractStateObservable(this.address, { type: 'all' })).pipe(
           // Catch only source/transport failures, before semantic history
           // checks. A contradictory history must keep its own rejection.
           catchError(error => historyUnavailable(error)),
-          map((snapshot: ContractState): Ledger => {
-            const historical = readAccountLedger(snapshot.data);
+          map(({ value }): Ledger => {
+            const historical = readAccountLedger(decodeContractState(value).data);
             if (historical.bootstrap_mode !== 1n || !equalBytes(historical.bootstrap_network, network) ||
                 (!historical.booted && !equalBytes(historical.boot, boot))) {
               throw new Error('bootstrap activation history does not match the onboarding record');
@@ -882,19 +877,19 @@ export class CustodyAccount {
     const suppliedNetwork = structuredClone(options.deploymentNetwork);
     // Verify the live layout and the local ABI before the SDK seeds private
     // state, even for a reconnect without a saved network checkpoint.
-    const live = await providers.publicDataProvider.queryContractState(address);
+    const live = await queryContractState(providers.publicDataProvider, address);
     if (!live) throw new Error(`no contract state found at ${address}`);
     readAccountLedger(live.data);
     accountExecutable(compiledContract);
-    return withProviderGuard(providers.privateStateProvider, address, async () => {
-      const stored = options.privateStateId ? await providers.privateStateProvider.get(privateStateId) : null;
+    return withProviderLock(providers.privateStateProvider, async () => {
+      const stored = options.privateStateId ? await providers.privateStateProvider.forContract(address).get(privateStateId) : null;
       const initialPrivateState = migrateCoinStore(stored ?? initialState);
       const retainedNetwork = initialPrivateState.deploymentNetwork;
       const deployment = suppliedNetwork ?? (retainedNetwork && readStoredBootstrapNetwork(retainedNetwork));
       if (deployment) {
         // findDeployedContract seeds private state. Check the preimage before it can write.
         const birth = await providers.publicDataProvider.queryDeployContractState(address);
-        const account = birth && readAccountLedger(birth.data);
+        const account = birth && readAccountLedger(decodeContractState(birth).data);
         if (!account || !equalBytes(deriveBootstrapNetwork(deployment), account.network_context)) {
           throw new Error('deployment network context mismatch');
         }
@@ -914,7 +909,7 @@ export class CustodyAccount {
   // ── Ledger reads ──────────────────────────────────────────────────────────
 
   async ledgerState(): Promise<Ledger> {
-    const state = await this.providers.publicDataProvider.queryContractState(this.address);
+    const state = await queryContractState(this.providers.publicDataProvider, this.address);
     if (!state) throw new Error(`no contract state found at ${this.address}`);
     return readAccountLedger(state.data);
   }
@@ -1142,19 +1137,23 @@ export class CustodyAccount {
     return this.withStoreGuard(() => this.readCoinStore());
   }
 
+  private get privateStates() {
+    return this.providers.privateStateProvider.forContract(this.address);
+  }
+
   private async readCoinStore(): Promise<CoinStorePrivateState> {
-    const s = await this.providers.privateStateProvider.get(this.privateStateId);
+    const s = await this.privateStates.get(this.privateStateId);
     return migrateCoinStore(s ?? emptyCoinStore());
   }
 
   private async withStoreGuard<T>(action: () => Promise<T>): Promise<T> {
-    return withProviderGuard(this.providers.privateStateProvider, this.address, action);
+    return withProviderLock(this.providers.privateStateProvider, action);
   }
 
   private async clearStoredSelection(): Promise<void> {
-    const state = await this.providers.privateStateProvider.get(this.privateStateId);
+    const state = await this.privateStates.get(this.privateStateId);
     if (state?.selectedCoin) {
-      await this.providers.privateStateProvider.set(this.privateStateId, migrateCoinStore(state));
+      await this.privateStates.set(this.privateStateId, migrateCoinStore(state));
     }
   }
 
@@ -1171,13 +1170,13 @@ export class CustodyAccount {
           // Invalidate before submission, including when its acknowledgement is
           // lost. A later failed rotation may leave a conservative warning.
           const current = await this.readCoinStore();
-          await this.providers.privateStateProvider.set(this.privateStateId,
+          await this.privateStates.set(this.privateStateId,
             { ...current, viewingWrapVerification: viewingWrapVerification(snapshot, 'invalidated') });
         }
       } else if (name.startsWith('publish_recovery_session_with_')) {
         const { viewingWrapVerification: _old, ...current } = await this.readCoinStore();
         // Opaque publication provides no evidence that the new wrap is current.
-        await this.providers.privateStateProvider.set(this.privateStateId, current);
+        await this.privateStates.set(this.privateStateId, current);
       }
       return this.handle.callTx[name](...args);
     });
@@ -1276,7 +1275,7 @@ export class CustodyAccount {
       const current = await this.readCoinStore();
       const next = { ...current, encSecretKeyHex: record.encSecretKeyHex,
         ...(marker ? { viewingWrapVerification: marker } : {}) };
-      await this.providers.privateStateProvider.set(this.privateStateId, next);
+      await this.privateStates.set(this.privateStateId, next);
       confirmed = await this.readCoinStore();
       if (confirmed.encSecretKeyHex !== record.encSecretKeyHex
         || (marker && JSON.stringify(confirmed.viewingWrapVerification) !== JSON.stringify(marker))) throw new Error('private key changed');
@@ -1313,7 +1312,7 @@ export class CustodyAccount {
               prepared.recoveryPk, prepared.sessionNonce, slots, BigInt(prepared.phi.length), wrap), counter);
         assertViewingSnapshot(snapshot, viewingSnapshot(this.address, await this.ledgerState()));
         const { viewingWrapVerification: _old, ...before } = await this.readCoinStore();
-        await this.providers.privateStateProvider.set(this.privateStateId, before);
+        await this.privateStates.set(this.privateStateId, before);
         const name = `publish_recovery_session_with_${auth.arm}`;
         const result = await submitWithDustRetry(name, async () => {
           assertViewingSnapshot(snapshot, viewingSnapshot(this.address, await this.ledgerState()));
@@ -1329,7 +1328,7 @@ export class CustodyAccount {
           throw new ViewingRecoveryError('viewing-key-mismatch', 'local viewing key changed during session publication');
         }
         const marker = viewingWrapVerification(after);
-        await this.providers.privateStateProvider.set(this.privateStateId, { ...current, viewingWrapVerification: marker });
+        await this.privateStates.set(this.privateStateId, { ...current, viewingWrapVerification: marker });
         const confirmed = await this.readCoinStore();
         if (JSON.stringify(confirmed.viewingWrapVerification) !== JSON.stringify(marker)) {
           throw new ViewingRecoveryError('persistence-unconfirmed', 'recovery verification history was not persisted');
@@ -1342,14 +1341,14 @@ export class CustodyAccount {
 
   async putCoin(coin: CoinIdentity & { mtIndex: bigint }): Promise<void> {
     await this.withStoreGuard(async () => {
-      await this.providers.privateStateProvider.set(this.privateStateId, withCoin(await this.readCoinStore(), coin));
+      await this.privateStates.set(this.privateStateId, withCoin(await this.readCoinStore(), coin));
     });
   }
 
   /** Retire exactly one locally known coin. Repeated retirement is harmless. */
   async dropCoin(coin: CoinIdentity | string): Promise<void> {
     await this.withStoreGuard(async () => {
-      await this.providers.privateStateProvider.set(this.privateStateId, withoutCoin(await this.readCoinStore(), coin));
+      await this.privateStates.set(this.privateStateId, withoutCoin(await this.readCoinStore(), coin));
     });
   }
 
@@ -1401,7 +1400,7 @@ export class CustodyAccount {
           importedLive++;
         }
       }
-      if (importedLive || recordedSpent) await this.providers.privateStateProvider.set(this.privateStateId, next);
+      if (importedLive || recordedSpent) await this.privateStates.set(this.privateStateId, next);
       report.application = { importedLive, recordedSpent, localSpentConflicts };
       if (localSpentConflicts.length) {
         report.coverage.complete = false;
@@ -1451,14 +1450,14 @@ export class CustodyAccount {
       // Copy the input before any asynchronous signing code can run.
       const input = selectCoin(pinned, color, coinId(coin));
       const pin = { ...pinned.selectedCoin! };
-      await this.providers.privateStateProvider.set(this.privateStateId, pinned);
+      await this.privateStates.set(this.privateStateId, pinned);
       const matches = (value: any) => value && Object.entries(pin).every(([key, v]) => value[key] === v);
       let failed = false;
       let capture: ChangeJournalEntry | undefined;
       try {
         const submit: SelectedSubmit = async (name, args, retry = false) => {
           const invoke = async () => {
-            const current = await this.providers.privateStateProvider.get(this.privateStateId);
+            const current = await this.privateStates.get(this.privateStateId);
             if (!matches(current?.selectedCoin)) throw new Error('selected coin changed before submission');
             withSelectedCoin(current, input);
             if (this.changeCoordinator) {
@@ -1489,9 +1488,9 @@ export class CustodyAccount {
         try {
           // Read the latest state: never restore the old snapshot over spent
           // tombstones or other updates committed by the SDK.
-          const current = await this.providers.privateStateProvider.get(this.privateStateId);
+          const current = await this.privateStates.get(this.privateStateId);
           if (matches(current?.selectedCoin)) {
-            await this.providers.privateStateProvider.set(this.privateStateId, migrateCoinStore(current));
+            await this.privateStates.set(this.privateStateId, migrateCoinStore(current));
           }
         } catch (cleanupError) {
           if (!failed) throw cleanupError;
@@ -1901,8 +1900,8 @@ export class CustodyAccount {
 
   // ── Recovery (recovery MIP): the session, the gate, the veto ─────────────
 
-  /** Publish one artefact set (recovery MIP section 5), device-gated on
-   *  either arm. `phi` carries 1..4 public shares; unused slots are zero.
+  /** Publish one artefact set (recovery MIP section 5), gated by any
+   *  enrolled owner arm. `phi` carries 1..4 public shares; unused slots are zero.
    *  `recoveryPk` is P = s·G for the session's fresh secret. */
   async publishRecoverySession(
     device: EnrolledDevice,
@@ -1984,7 +1983,7 @@ export class CustodyAccount {
   }
 
   /** Veto a pending recovery (recovery MIP section 6 step 5), device-gated
-   *  on either arm. */
+   *  on any owner arm. */
   async recoverCancel(device: EnrolledDevice): Promise<TxResult> {
     const ctx = await this.callContext(device);
     const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);
@@ -2100,13 +2099,13 @@ export class CustodyAccount {
         throw new Error('invalid_scope: contract payments require a grantee credential and explicit consent');
       }
       grantId = contractPaymentGrantId(this.addressBytes, target, scope);
-      const payer = await this.providers.publicDataProvider.queryContractState(this.address);
+      const payer = await queryContractState(this.providers.publicDataProvider, this.address);
       await Promise.all([name, `withdraw_unshielded_to_contract_with_grant_${target.grantee.arm}`].map(id =>
         requirePaymentOperation(this.providers, this.address, id, 'payer', payer)));
       if (scope.recipientKind === 3n) {
         const payee = bytesToHex(scope.recipient);
         await requirePaymentOperation(this.providers, payee, 'deposit_unshielded', 'recipient',
-          await this.providers.publicDataProvider.queryContractState(payee));
+          await queryContractState(this.providers.publicDataProvider, payee));
       }
       await checkGrantExpiry(scope.expiresAt, options);
       if (await target.confirm({ permission: CONTRACT_PAYMENT_PERMISSION, payer: this.address, grantId: bytesToHex(grantId),
@@ -2132,7 +2131,7 @@ export class CustodyAccount {
 
   /** Verified profiles and issuing arms at the selected account and chain. */
   async authenticationGrantCapabilities(configuration: AuthenticationNetwork) {
-    const state = await this.providers.publicDataProvider.queryContractState(this.address);
+    const state = await queryContractState(this.providers.publicDataProvider, this.address);
     const capabilities = await authenticationCapabilities(state, id => this.providers.zkConfigProvider.getVerifierKey(id),
       configuration, this.deploymentNetwork);
     return { ...capabilities, grantProfile: GRANT_PROFILE };
@@ -2237,7 +2236,7 @@ export class CustodyAccount {
     const name = `${scope.opWithdrawUnshieldedToContract ? 'issue_grant_v3' : 'issue_grant'}_with_${a.arm}`;
     if (scope.opWithdrawUnshieldedToContract) {
       await requirePaymentOperation(this.providers, this.address, name, 'payer',
-        await this.providers.publicDataProvider.queryContractState(this.address));
+        await queryContractState(this.providers.publicDataProvider, this.address));
     } else {
       await this.ledgerState();
     }

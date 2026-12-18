@@ -156,10 +156,10 @@ include "account-auth-grant-use";
 // implementations reproduce persistentHash bit-exactly instead (MIP-0013
 // §2).
 //
-// Toolchain: requires the ZKIR v3 backend (compile with --feature-zkir-v3,
-// Compact toolchain 0.33.0-rc or later; the secp256k1 surface lives in the
-// compiler's zkir-v3-library.compact and is loaded only when the v3 IR is
-// enabled) and a ledger-9 network with a ZKIR-3.0-capable proof server.
+// Compact 0.37 uses the ZKIR v3 backend by default. The reference build
+// uses the bundled zkir-v3 and targets Ledger 9. Regenerate all account
+// keys together whenever the compiler, circuit or ledger layout changes.
+// See contract/README.md for the matching runtime and proof server.
 // ---------------------------------------------------------------------------
 
 // ── Witness (MIP-0012 §6.3): the wallet-local coin store ────────────────────

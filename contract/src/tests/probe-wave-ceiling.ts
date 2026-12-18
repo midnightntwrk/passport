@@ -49,6 +49,8 @@
 // evidence/wave-ceiling.json. GRANTS-E2.md and the header of
 // src/wallet/wave-deploy.ts read the conclusion off it.
 
+import { LedgerTransaction } from '@midnightntwrk/midnight-js-types';
+import { queryContractState } from '../wallet/sdk-state.js';
 import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { fixedAccountNetwork } from '../wallet/signed-bootstrap.js';
 import { spawnSync } from 'node:child_process';
@@ -65,8 +67,7 @@ import {
   signData,
   type SingleUpdate,
 } from '@midnightntwrk/ledger-v9';
-import { createUnprovenDeployTx, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+import { createUnprovenDeployTx, submitTx } from '@midnightntwrk/midnight-js-contracts';
 
 import {
   VERIFIER_BYTE_BUDGET,
@@ -233,7 +234,7 @@ async function deployWaveOneOnly(
     privateStateId,
     initialPrivateState: emptyCoinStore(encKeys.secretKey),
     args: [device.bootCommitment(salt), encKeys.publicKey, recoveryKeyHash(JubjubDevice.generate().pk), new Uint8Array(64), 60n, 0n, new Uint8Array(32),
-      await fixedAccountNetwork(providers.publicDataProvider)],
+      await fixedAccountNetwork(providers)],
   } as any);
   const full: ContractState = ContractState.deserialize(
     deployData.public.initialContractState.serialize(),
@@ -250,9 +251,9 @@ async function deployWaveOneOnly(
   const address = String(deploy.address);
   const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
   const unprovenTx = Transaction.fromParts(
-    getNetworkId(), undefined, undefined, Intent.new(ttl).addDeploy(deploy),
+    providers.config.networkId, undefined, undefined, Intent.new(ttl).addDeploy(deploy),
   );
-  const finalized: any = await (submitTx as any)(providers, { unprovenTx });
+  const finalized: any = await (submitTx as any)(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) });
   if (finalized.status && String(finalized.status).toLowerCase().includes('fail')) {
     throw new Error(`wave-1 deploy failed: ${JSON.stringify(finalized.status)}`);
   }
@@ -261,7 +262,7 @@ async function deployWaveOneOnly(
 
 /** The maintenance authority counter as it stands on chain. */
 async function onChainAuthorityCounter(providers: any, address: string): Promise<bigint> {
-  const state: any = await providers.publicDataProvider.queryContractState(address);
+  const state: any = await queryContractState(providers.publicDataProvider, address);
   if (!state) throw new Error(`no contract state found at ${address}`);
   const ledgerState: ContractState = ContractState.deserialize(state.serialize());
   return ledgerState.maintenanceAuthority.counter as bigint;
@@ -413,7 +414,7 @@ await runScenario('probe: the per-maintenance-update verifier-byte ceiling', asy
     const signed = bare.addSignature(0n, signData(account!.signingKey as any, bare.dataToSign));
     const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
     const unprovenTx = Transaction.fromParts(
-      getNetworkId(), undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed),
+      providers.config.networkId, undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed),
     );
 
     // Price it against the chain's own parameters before anything is sent.
@@ -448,7 +449,7 @@ await runScenario('probe: the per-maintenance-update verifier-byte ceiling', asy
     let timer: NodeJS.Timeout | undefined;
     try {
       const finalized: any = await Promise.race([
-        (submitTx as any)(providers, { unprovenTx }),
+        (submitTx as any)(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }),
         new Promise((_res, rej) => {
           timer = setTimeout(
             () => rej(new Error(`not included within ${SUBMIT_WAIT_MS / 1000}s`)),

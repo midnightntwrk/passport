@@ -1,11 +1,12 @@
 // Deploy-or-connect helpers shared by the conformance suites.
 
+import { queryContractState } from '../wallet/sdk-state.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
-import { deployContract } from '@midnight-ntwrk/midnight-js-contracts';
+import { CompiledContract } from '@midnightntwrk/compact-js';
+import { deployContract } from '@midnightntwrk/midnight-js-contracts';
 import { rawTokenType, encodeRawTokenType } from '@midnightntwrk/ledger-v9';
 
 import * as FaucetModule from '../../contracts/managed/faucet/contract/index.js';
@@ -115,7 +116,7 @@ export async function deployControl(walletCtx: WalletContext): Promise<ControlHa
     spendPublic: async (recipient, color, amount) =>
       idOf(await (deployed as any).callTx.spend_public({ bytes: recipient }, color, amount)),
     ledgerState: async () => {
-      const state = await providers.publicDataProvider.queryContractState(address);
+      const state = await queryContractState(providers.publicDataProvider, address);
       if (!state) throw new Error(`no contract state at ${address}`);
       return (ControlModule as any).ledger(state.data);
     },

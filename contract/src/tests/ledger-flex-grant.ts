@@ -2,6 +2,7 @@
 // software JubJub device; every grantee signature comes from the user's USB
 // authenticator. Negative calls execute the real circuit locally and are never
 // presented as invalid proofs rejected by the node.
+import { queryContractState } from '../wallet/sdk-state.js';
 import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -158,7 +159,7 @@ async function scenario() {
     state.account = account.address; evidence.account = account.address; save();
     const record = async (name: string, txId: string) => { evidence.transactions.push({ name, ...(await confirmTransaction(txId, true)) }); save(); };
     const snapshot = async () => {
-      const s = await ctx.providers.publicDataProvider.queryContractState(account.address);
+      const s = await queryContractState(ctx.providers.publicDataProvider, account.address);
       assert.ok(s); return new Uint8Array(s.serialize());
     };
     async function rejects(name: string, fn: () => Promise<unknown>, expected: RegExp) {

@@ -205,7 +205,7 @@ function instrument(providers: any, tag: string): void {
         const rec: ProofRecord = {
           label: currentLabel,
           ms: Date.now() - t0,
-          provenBytes: serialisedLength(proven.tx),
+          provenBytes: serialisedLength(proven),
           ok: true,
         };
         proofLog.push(rec);
@@ -224,7 +224,7 @@ function instrument(providers: any, tag: string): void {
     if (!holder || typeof holder.submitTx !== 'function' || (holder as any).__e4Instrumented) continue;
     const real = holder.submitTx.bind(holder);
     holder.submitTx = async (tx: any) => {
-      lastSubmittedBytes = serialisedLength(tx.tx);
+      lastSubmittedBytes = serialisedLength(tx);
       return real(tx);
     };
     (holder as any).__e4Instrumented = true;

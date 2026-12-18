@@ -1,6 +1,6 @@
 // Adversarial inputs to the CURRENT compiled account, not a copied verifier.
 // Executes generated circuits locally; acceptance here is NOT proof acceptance.
-// Run after compiling account.compact with Compact 0.35.0 --feature-zkir-v3.
+// Run after compiling account.compact with Compact 0.37.0.
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -461,7 +461,7 @@ try { await main(); completed = true; } finally {
   mkdirSync(new URL('.', path), { recursive: true });
   const hash = (path: string) => createHash('sha256').update(readFileSync(new URL(path, import.meta.url))).digest('hex');
   const info = JSON.parse(readFileSync(new URL('../../contracts/managed/account/compiler/contract-info.json', import.meta.url), 'utf8'));
-  assert.equal(info['compiler-version'], '0.35.0');
+  assert.equal(info['compiler-version'], '0.37.0');
   writeFileSync(path, JSON.stringify({
     scope: 'Generated Compact JavaScript execution only; no proof generation, verification or node submission',
     completed,

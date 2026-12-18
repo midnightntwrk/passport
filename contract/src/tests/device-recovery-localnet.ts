@@ -1,6 +1,7 @@
 // Live schema 9 regression. Only the local development network is supported.
 // Receipt checks run against the indexer and the node. Invalid calls are
 // rejected during wallet preflight or circuit construction, before submission.
+import { queryContractState } from '../wallet/sdk-state.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -62,7 +63,7 @@ await runScenario('device-recovery-localnet', async () => {
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner, generateEncKeyPair(), {
     recovery: { recoveryPk: recoveryKey(birth.field).pk, wrap: new Uint8Array(64), vetoWindowSeconds: windowSeconds },
   });
-  const deployed = await ctx.providers.publicDataProvider.queryContractState(account.address);
+  const deployed = await queryContractState(ctx.providers.publicDataProvider, account.address);
   const installed = ContractState.deserialize(deployed.serialize());
   const roster = allCircuits().sort();
   assert.deepEqual([...installed.operations()].sort(), roster);
@@ -87,7 +88,7 @@ await runScenario('device-recovery-localnet', async () => {
     const tx = position.raw as { hash: string; block: { hash: string; height: number } };
     assert.equal(tx.block.hash.replace(/^0x/, ''), await blockHash(tx.block.height), action);
     blocks.set(tx.block.height, tx.block.hash.replace(/^0x/, ''));
-    const blockState = await ctx.providers.publicDataProvider.queryContractState(account.address,
+    const blockState = await queryContractState(ctx.providers.publicDataProvider, account.address,
       { type: 'blockHash', blockHash: tx.block.hash });
     assert.ok(blockState, `missing account at height ${tx.block.height}`);
     const state = readAccountLedger(blockState.data);

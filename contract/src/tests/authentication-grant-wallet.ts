@@ -1,3 +1,4 @@
+import { contractRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -198,7 +199,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
         const op = new ContractOperation(); op.verifierKey = fixtureVK;
         deployed.setOperation(id, op);
       }
-      return RuntimeContractState.deserialize(deployed.serialize());
+      return contractRead(deployed);
     } },
   };
   const newWallet = (): CustodyAccount => {

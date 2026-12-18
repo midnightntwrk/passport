@@ -120,10 +120,9 @@ error 104 (guaranteed execution failure) and unchanged grant state.
   and unrestricted direct spend after revoke/reissue. The forwarding
   probe discloses all its arguments and is test scaffolding.
 
-The account builds with ZKIR **3.1**. The test-only forwarding contract
-builds with the default **2.0** encoding: Compact 0.35.0's v3 backend
-panics on forwarded curve-point arguments (`cannot convert JubjubPoint
-to "Native"`; likewise for `Secp256k1Point`). The composed node tests
-therefore use the JubJub forwarding path; k256 and shielded caller
-predicates are covered offline. The proxy remains on the same compiler,
+Compact 0.37.0 emits ZKIR **3.1** for both the account and the forwarding
+probe. The probe passes each JubJub point as two affine fields (`x`, `y`)
+because the backend cannot forward the native point type. The account
+still checks the points during signature verification. The earlier node
+measurements used a ZKIR 2.0 proxy on Compact 0.35.0 and its matching
 runtime and ledger pins.

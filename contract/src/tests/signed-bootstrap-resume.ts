@@ -1,9 +1,10 @@
 // Real generated state transitions; only indexer transport and persistence are
 // mocked. History contains each action's state, as the SDK's `all` stream does.
+import { dataRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
-import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
+import { EMPTY, NEVER, Observable, map, of, throwError } from 'rxjs';
 import { CustodyAccount, BootstrapRecoveryReplacedError, type SignedBootstrapClientOptions } from '../wallet/account.js';
 import { pureCircuits, ledger } from '../wallet/contract.js';
 import { JubjubDevice, authArgs, deviceAtId, jubjubChallenges } from '../wallet/signer.js';
@@ -66,9 +67,10 @@ async function fixture() {
     const providers = { publicDataProvider: {
       contractStateObservable: (address: string, config: unknown) => {
         assert.equal(address, sim.addressHex); assert.deepEqual(config, { type: 'all' }); seen.histories++;
-        return stream ? stream() : of(...history);
+        return (stream ? stream() : of(...history)).pipe(
+          map(item => ({ value: dataRead((item as typeof history[number]).data) })));
       },
-    }, privateStateProvider: { get: async () => emptyCoinStore(), set: async () => {} } };
+    }, privateStateProvider: { forContract() { return this; }, get: async () => emptyCoinStore(), set: async () => {} } };
     const account = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address, providers, 'resume-test', {
       callTx: {
         activate_initial_passkey: (...args: unknown[]) => {

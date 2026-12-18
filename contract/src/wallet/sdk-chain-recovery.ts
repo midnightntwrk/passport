@@ -1,8 +1,8 @@
 import WebSocket from 'ws';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { ZswapChainState, ZswapInput, ZswapOutput } from '@midnightntwrk/ledger-v9';
-import { versionOfRecord } from '@midnight-ntwrk/midnight-js-protocol/version';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
+import { versionOfRecord } from '@midnightntwrk/midnight-js-protocol/version';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
 import type { QualifiedCoin, ShieldedCoin } from './contract.js';
 import { readAccountLedger } from './account-ledger.js';
 import type { ChainRecoveryAdapter, ChainCoinInspection } from './chain-recovery.js';

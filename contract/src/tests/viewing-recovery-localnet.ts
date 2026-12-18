@@ -1,5 +1,6 @@
 /** Three independent localnet processes exercise current viewing restoration.
  * Public development funding and software/paper guardian fixtures only. */
+import { queryContractState } from '../wallet/sdk-state.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -142,8 +143,8 @@ async function main() {
       ids.push(coinId(coin)); await record(deposit.txId);
     }
     const anchor = receipt.transactions.at(-1);
-    const state = await ctx.providers.publicDataProvider.queryContractState(account.address,
-      { blockHash: anchor.raw.block.hash });
+    const state = await queryContractState(ctx.providers.publicDataProvider, account.address,
+      { type: 'blockHash', blockHash: anchor.raw.block.hash });
     assert.ok(state, 'deployed account state must exist at the confirmed anchor');
     const verifiers = [];
     for (const circuit of allCircuits().sort()) {

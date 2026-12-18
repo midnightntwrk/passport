@@ -184,7 +184,7 @@ function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin =
     const none = { is_some: false, value: sent };
     return { public: { txId: name }, private: { result: twin === 'contract' ? [sent, none] : none } };
   } });
-  const providers = { privateStateProvider: provider };
+  const providers = { privateStateProvider: { forContract: () => provider } };
   const client = () => {
     const account = Reflect.construct(CustodyAccount, [bytesToHex(address), address, { ...providers }, 'multi-coin', { callTx }]) as CustodyAccount;
     account.ledgerState = async () => ({ spec_version: 9n, device_nonces: { member: () => true, lookup: () => 0n }, network_context: new Uint8Array(32).fill(1), device_epoch: 0n,

@@ -31,7 +31,7 @@ trap finish EXIT
 compiler="${COMPACTC:-compactc}"
 zkir="${ZKIR_BIN:-zkir-v3}"
 version="$("$compiler" --version)"
-[[ "$version" = 0.35.0 || "$version" = '0.35.0 '* ]] || { echo "Expected Compact 0.35.0, got $version" >&2; exit 1; }
+[[ "$version" = 0.37.0 || "$version" = '0.37.0 '* ]] || { echo "Expected Compact 0.37.0, got $version" >&2; exit 1; }
 [[ ! -L contracts/managed ]] || { echo 'Refusing symlinked managed output directory' >&2; exit 1; }
 mkdir -p contracts/managed
 for name in account control faucet probe-block-time probe-p256 probe-grant-caller probe-grant-authentication; do
@@ -40,11 +40,9 @@ for name in account control faucet probe-block-time probe-p256 probe-grant-calle
   stage_started=$SECONDS
   printf 'ci-compile-start mode=%s stage=module name=%s\n' "$mode" "$name"
   rm -rf "contracts/managed/$name"
-  flags=()
-  if [[ "$name" != probe-grant-caller ]]; then flags+=(--feature-zkir-v3); fi
-  if [[ "$mode" != keyed ]]; then flags+=(--skip-zk); fi
-  # Preserve the existing package compile flags, including the caller probe.
-  "$compiler" "${flags[@]}" "contracts/$name.compact" "contracts/managed/$name"
+  args=("contracts/$name.compact" "contracts/managed/$name")
+  if [[ "$mode" != keyed ]]; then args=(--skip-zk "${args[@]}"); fi
+  "$compiler" "${args[@]}"
   test -s "contracts/managed/$name/contract/index.js"
   test -s "contracts/managed/$name/compiler/contract-info.json"
   record_timing passed 0

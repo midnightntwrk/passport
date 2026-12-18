@@ -56,7 +56,7 @@ export function writeEvidence(e: Omit<Evidence, 'ranAt' | 'stack'>, directory = 
       // running against a different stack.
       node: process.env.MIDNIGHT_NODE_TAG ?? 'midnightntwrk/midnight-node:2.1.0-rc.4',
       indexer: process.env.MIDNIGHT_INDEXER_TAG ?? 'ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-b5e6c809',
-      proofServer: process.env.MIDNIGHT_PROOF_TAG ?? 'midnightntwrk/proof-server:9.0.0-rc.8',
+      proofServer: process.env.MIDNIGHT_PROOF_TAG ?? 'midnightntwrk/proof-server:9.0.2',
     },
   };
   const file = path.join(directory, fileName);

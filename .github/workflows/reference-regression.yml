@@ -43,7 +43,7 @@ jobs:
         run: |
           test ! -e "$CI_EVIDENCE_DIR"
           mkdir -p "$CI_EVIDENCE_DIR"
-          printf 'COMPACT_DIR=%s/reference-compact-0.35.0\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'COMPACT_DIR=%s/reference-compact-0.37.0\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '22.22.2'
