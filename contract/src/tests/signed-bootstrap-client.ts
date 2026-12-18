@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { Contract, pureCircuits as c } from '../wallet/contract.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
 import { allCircuits, planWaves, VERIFIER_BYTE_BUDGET } from '../wallet/wave-deploy.js';
@@ -28,17 +27,16 @@ function fixture() {
 const retain = (f: ReturnType<typeof fixture>) => retainBootstrapCredential(f.record, { credentialId: bytes(41), pk: f.passkey.pk });
 
 test('fixed-key deployment verifies indexed genesis and the configured checkpoint', async () => {
-  setNetworkId('undeployed');
   const heights: number[] = [];
-  const observed = {
+  const observed = { config: { networkId: 'undeployed' }, publicDataProvider: {
     async queryBlock(query: { type: 'blockHeight'; blockHeight: number }) {
       assert.equal(query.type, 'blockHeight');
       const height = query.blockHeight;
       heights.push(height);
       const hash = height === 0 ? config.genesisHash : config.anchorHash;
-      return { height, hash: '0x' + Buffer.from(hash).toString('hex') };
+      return { height, hash: '0x' + Buffer.from(hash).toString('hex'), protocolVersion: 2_000_000 };
     },
-  };
+  } };
   const genesis = { ...config, anchorHeight: 0n, anchorHash: config.genesisHash };
   assert.deepEqual(await fixedAccountNetwork(observed), deriveBootstrapNetwork(genesis));
   assert.deepEqual(heights.splice(0), [0]);
@@ -50,7 +48,7 @@ test('fixed-key deployment verifies indexed genesis and the configured checkpoin
     await assert.rejects(() => fixedAccountNetwork(observed, { ...config, ...change }), /mismatch/);
   }
   for (const block of [null, { height: 10, hash: '11'.repeat(32) }, { height: 0, hash: '11' }]) {
-    await assert.rejects(() => fixedAccountNetwork({ queryBlock: async () => block }, genesis), /cannot resolve block 0/);
+    await assert.rejects(() => fixedAccountNetwork({ ...observed, publicDataProvider: { queryBlock: async () => block && { ...block, protocolVersion: 2_000_000 } } }, genesis), /cannot resolve block 0/);
   }
 });
 

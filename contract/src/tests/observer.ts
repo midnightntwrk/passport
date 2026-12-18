@@ -4,6 +4,7 @@
 // color bytes, and value bytes (16-byte u128 windows, both endiannesses)
 // in everything so fetched.
 
+import { queryContractState } from '../wallet/sdk-state.js';
 import { Buffer } from 'node:buffer';
 
 import { indexerUrl } from '../wallet/capture.js';
@@ -50,7 +51,7 @@ export async function fetchTxArtefacts(
 
 /** The contract's public state as one observer-visible hex string. */
 export async function fetchContractStateHex(providers: any, address: string): Promise<string> {
-  const state = await providers.publicDataProvider.queryContractState(address);
+  const state = await queryContractState(providers.publicDataProvider, address);
   if (!state) return '';
   const data: any = state.data;
   if (data instanceof Uint8Array) return Buffer.from(data).toString('hex');

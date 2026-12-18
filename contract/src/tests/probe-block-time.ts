@@ -21,12 +21,13 @@
 // the evidence writer to evidence/block-time-unit.json. GRANTS-E3.md reads the
 // conclusion off it.
 
+import { queryContractState } from '../wallet/sdk-state.js';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
-import { deployContract, createUnprovenCallTx, submitTxAsync } from '@midnight-ntwrk/midnight-js-contracts';
+import { CompiledContract } from '@midnightntwrk/compact-js';
+import { deployContract, createUnprovenCallTx, submitTxAsync } from '@midnightntwrk/midnight-js-contracts';
 import * as ledger from '@midnightntwrk/ledger-v9';
 
 import * as ProbeModule from '../../contracts/managed/probe-block-time/contract/index.js';
@@ -350,7 +351,7 @@ await runScenario('probe: kernel block-time unit and enforcement point', async (
     phase = 'submit';
     try {
       const ttls: string[] = [];
-      for (const [, intent] of (tx.tx.intents ?? new Map()) as Map<number, any>) {
+      for (const [, intent] of (tx.deserialize({ v9: ledger.Transaction }).intents ?? new Map()) as Map<number, any>) {
         const ttl = intent?.ttl;
         ttls.push(ttl instanceof Date ? ttl.toISOString() : String(ttl));
       }
@@ -414,7 +415,7 @@ await runScenario('probe: kernel block-time unit and enforcement point', async (
   );
 
   const readPasses = async (): Promise<bigint> => {
-    const state = await providers.publicDataProvider.queryContractState(address);
+    const state = await queryContractState(providers.publicDataProvider, address);
     if (!state) throw new Error(`no contract state at ${address}`);
     return (ProbeModule as any).ledger(state.data).passes as bigint;
   };
@@ -494,7 +495,6 @@ await runScenario('probe: kernel block-time unit and enforcement point', async (
           args: [arg],
           privateStateId: PRIVATE_STATE_ID,
         } as any;
-        providers.privateStateProvider.setContractAddress(address);
         const unproven: any = await withClientSkew(c.clientSkewS, () => createUnprovenCallTx(providers, opts));
         txId = await submitTxAsync(providers, {
           unprovenTx: unproven.private.unprovenTx,

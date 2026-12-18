@@ -1,7 +1,7 @@
 // Node-side provider and wallet plumbing — adapted from
 // experiments/contract-custody-feasibility/src/{utils,common}.ts and ported
-// to the ledger-9 stack (midnight-js 5.0.0-rc.2, wallet-sdk facade
-// 5.0.0-rc.0, ledger-v9 1.0.0-rc.5) following the upstream
+// to the ledger-9 stack (midnight-js 6.0.0, wallet-sdk facade
+// 5.0.1, ledger-v9 1.0.2) following the upstream
 // compact-end-2-end harness's utils/{wallet,providers}.ts.
 //
 // The funding wallet (genesis-seeded on the local devnet) pays Dust fees and
@@ -16,15 +16,14 @@ import { WebSocket } from 'ws';
 import * as Rx from 'rxjs';
 import { Buffer } from 'node:buffer';
 
-import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-private-state-provider';
 import {
   NodeZkConfigProvider,
   nodeZkConfigRegistry,
-} from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { setNetworkId, getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { createWalletProvider, createMidnightProvider } from '@midnight-ntwrk/midnight-js-types';
+} from '@midnightntwrk/midnight-js-node-zk-config-provider';
+import { createLedger9WalletProvider, createLedger9MidnightProvider } from '@midnightntwrk/midnight-js-types';
 import * as ledger from '@midnightntwrk/ledger-v9';
 import { NoOpTransactionHistoryStorage } from '@midnightntwrk/wallet-sdk-abstractions';
 import { WalletFacade } from '@midnightntwrk/wallet-sdk-facade';
@@ -68,7 +67,6 @@ const CONFIGS: Record<
 };
 
 export const CONFIG = CONFIGS[NETWORK] ?? CONFIGS.local;
-setNetworkId(CONFIG.networkId as any);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const managedPath = path.resolve(__dirname, '..', '..', 'contracts', 'managed');
@@ -93,7 +91,7 @@ export function deriveKeys(seed: string) {
 
 export async function createWallet(seed: string) {
   const keys = deriveKeys(seed);
-  const networkId = getNetworkId();
+  const networkId = CONFIG.networkId;
 
   const shieldedSecretKeys = ledger.ZswapSecretKeys.fromSeed(keys[Roles.Zswap]);
   const dustSecretKey = ledger.DustSecretKey.fromSeed(keys[Roles.Dust]);
@@ -217,7 +215,7 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
 
   // Midnight JS tags provider transactions by ledger era. The adapters reject
   // unsupported eras before handing a v9 transaction to this localnet wallet.
-  const walletProvider = createWalletProvider({
+  const walletProvider = createLedger9WalletProvider({
     getCoinPublicKey: () => state.shielded.coinPublicKey.toHexString(),
     getEncryptionPublicKey: () => state.shielded.encryptionPublicKey.toHexString(),
     async balanceTx(tx, ttl) {
@@ -238,7 +236,7 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
       return ledger.Transaction.deserialize('signature', 'proof', 'binding', finalized.serialize());
     },
   });
-  const midnightProvider = createMidnightProvider((tx) =>
+  const midnightProvider = createLedger9MidnightProvider((tx) =>
     walletCtx.wallet.submitTransaction(walletCtx.wallet.adoptTransaction(tx.serialize(), 'Finalized')));
 
   // midnight-js deploy/make reads this contract's own verifier keys by circuit
@@ -256,6 +254,7 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
   );
 
   return {
+    config: { networkId: CONFIG.networkId, ttlSeconds: Number(process.env.TX_TTL_MS ?? '60000') / 1000 },
     privateStateProvider: levelPrivateStateProvider({
       midnightDbName: `midnight-level-db`,
       privateStateStoreName: 'account-custody-reference',

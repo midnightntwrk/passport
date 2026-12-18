@@ -7,14 +7,14 @@ set -euo pipefail
 [[ "$(uname -s)" = Linux && "$(uname -m)" = x86_64 ]]
 [[ ! -e "$COMPACT_DIR" ]] || { echo 'COMPACT_DIR must not already exist' >&2; exit 1; }
 mkdir -p "$COMPACT_DIR" "$CI_EVIDENCE_DIR"
-archive=compactc_v0.35.0_x86_64-unknown-linux-musl.zip
-checksum=70f22fb8209cc5a8504b2b3d91796cfdab2d71d88807ceef12fab87fed03bae2
-url="https://github.com/LFDT-Minokawa/compact/releases/download/compactc-v0.35.0/$archive"
+archive=compactc_v0.37.0_x86_64-unknown-linux-musl.zip
+checksum=883166d4f9aff4eca22173728335d6697dc5ff00ca447892905b57d903391f27
+url="https://github.com/midnightntwrk/compact/releases/download/compactc-v0.37.0/$archive"
 curl --fail --location --retry 3 --connect-timeout 30 --max-time 300 "$url" -o "$COMPACT_DIR/$archive"
 printf '%s  %s\n' "$checksum" "$COMPACT_DIR/$archive" | sha256sum --check -
 unzip -q "$COMPACT_DIR/$archive" -d "$COMPACT_DIR"
 version="$("$COMPACT_DIR/compactc" --version)"
-[[ "$version" = 0.35.0 || "$version" = '0.35.0 '* ]]
+[[ "$version" = 0.37.0 || "$version" = '0.37.0 '* ]]
 printf '%s\n' "$version" > "$CI_EVIDENCE_DIR/compact-version.txt"
 printf '%s\n' "$url" > "$CI_EVIDENCE_DIR/compact-release-url.txt"
 printf '%s  %s\n' "$checksum" "$archive" > "$CI_EVIDENCE_DIR/compact-archive.sha256"

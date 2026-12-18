@@ -1,16 +1,16 @@
 // Exercise both generated circuits and actual ledger-v9 transaction assembly. The fixture
 // supplies account snapshots, verifier keys, and simulated proving, balancing, and submission.
+import { contractRead, publicRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ContractState as RuntimeState, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { ContractState, ContractOperation, LedgerParameters, ZswapChainState, ContractCall, ContractCallPrototype,
-  Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness, decodeRawTokenType, partitionTranscripts,
-  type UnprovenTransaction } from '@midnightntwrk/ledger-v9';
-import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
+import { ContractState, ContractOperation, LedgerParameters, ContractCall, ContractCallPrototype,
+  Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness, decodeRawTokenType, partitionTranscripts } from '@midnightntwrk/ledger-v9';
+import { LedgerTransaction, encodeContractKeyLocation, hashVerifierKey,
+  type UnprovenTx, type UnboundTx, type FinalizedTx } from '@midnightntwrk/midnight-js-types';
 import { Effect } from 'effect';
 import { AccountSim } from './sim.js';
 import { JubjubDevice, JubjubGrantee, authArgs, grantAuthArgs, jubjubChallenges, jubjubGrantChallenges,
@@ -25,7 +25,6 @@ const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL(
 async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') {
   const getVerifierKey = (id: string) => readFile(join(managed, 'keys', id + '.verifier'));
   const send = route === 'device' ? 'withdraw_unshielded_to_contract_with_jubjub' : 'withdraw_unshielded_to_contract_with_grant_jubjub';
-  setNetworkId('undeployed');
   const birth = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n };
   const payer = await AccountSim.create(birth);
   const payee = await AccountSim.createDormant(birth);
@@ -77,39 +76,43 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     return Intent.new(new Date(Date.now() + 60_000)).addCall(prototype).actions[0];
   }
   const order: string[] = [];
-  const finalId = '22'.repeat(32), ack = '33'.repeat(32);
+  let finalId: string, finalTx: FinalizedTx;
+  const ack = '33'.repeat(32);
   const stateReads: [string, string][] = [];
   let indexedBlock = 0;
   const indexedHash = () => indexedBlock.toString(16).padStart(64, '0');
   let failure: 'none' | 'acknowledgement' | 'observation' = 'none';
   let missingLocalReceiveKey = false;
   const providers = {
-    zkConfigProvider: { getVerifierKey: (id: string) => {
+    config: { networkId: 'undeployed', ttlSeconds: 60 },
+    zkConfigProvider: { getArtifactRuntimeVersion: async () => '0.22.0', getVerifierKey: (id: string) => {
       if (missingLocalReceiveKey && id === receive) throw new Error('key file missing');
       return getVerifierKey(id);
     } },
     publicDataProvider: {
-      queryBlock: async () => { indexedBlock++; return { hash: indexedHash() }; },
+      queryLatestProtocolVersion: async () => 2_000_000,
+      queryBlock: async () => { indexedBlock++; return { hash: indexedHash(), protocolVersion: 2_000_000 }; },
       queryContractState: async (address: string, block: unknown) => {
         assert.deepEqual(block, { type: 'blockHash', blockHash: indexedHash() });
         stateReads.push([address, indexedHash()]);
-        return states.get(address);
+        return states.has(address) ? contractRead(states.get(address)!) : null;
       },
       queryZSwapAndContractState: async (address: string, block: unknown) => {
         assert.deepEqual(block, { type: 'blockHash', blockHash: indexedHash() });
-        return [new ZswapChainState(), states.get(address), LedgerParameters.initialParameters()];
+        return publicRead(states.get(address)!);
       },
       watchForTxData: async (id: string) => {
         assert.equal(id, ack);
         if (failure === 'observation') throw new Error('indexer disconnected while reporting DustDoubleSpend');
-        return { version: 'v9', status: 'SucceedEntirely', txId: ack };
+        return { era: 'v9', tx: finalTx, status: 'SucceedEntirely', txId: ack };
       },
     },
     proofProvider: { supportedEras: ['v9'],
-      proveTx: async (input: { version: 'v9'; tx: UnprovenTransaction }) => {
+      proveTx: async (handle: UnprovenTx) => {
+        const tx = handle.deserialize({ v9: Transaction });
         order.push('prove');
-        assert.equal(input.tx.intents.size, 1);
-        const [[segment, intent]] = input.tx.intents;
+        assert.equal(tx.intents.size, 1);
+        const [[segment, intent]] = tx.intents;
         assert.ok(segment > 0, 'both roots must occupy one fallible segment');
         assert.equal(intent.guaranteedUnshieldedOffer, undefined);
         assert.equal(intent.fallibleUnshieldedOffer, undefined);
@@ -132,7 +135,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
           return [action.address, action.entryPoint];
         }), [[payer.addressHex, send], [payee.addressHex, receive]]);
         for (const s of new Set([0, segment])) {
-          for (const [token, delta] of input.tx.imbalances(s, 0n)) {
+          for (const [token, delta] of tx.imbalances(s, 0n)) {
             assert.equal(delta, 0n, `unbalanced ${JSON.stringify(token)} in segment ${s}`);
           }
         }
@@ -140,7 +143,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
         const beforeAuthNonce = payer.ledger().device_nonces.lookup(0n);
         const grantId = route === 'grant' ? grantee.grantId(payer.address, opening!.originHash, opening!.slot) : undefined;
         const beforeGrantNonce = grantId ? payer.ledger().grants.lookup(grantId).nonce : undefined;
-        const withoutReceipt = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', input.tx.serialize());
+        const withoutReceipt = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', tx.serialize());
         const incompleteIntents = withoutReceipt.intents!;
         const incompleteIntent = incompleteIntents.get(segment)!;
         incompleteIntent.actions = incompleteIntent.actions.slice(0, 1);
@@ -150,7 +153,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
           .find(([token]) => token.tag === 'unshielded' && token.raw === raw)?.[1];
         assert.equal(missingDelta, amount, 'withdrawal without a receive must have an unshielded imbalance');
         for (const mismatch of ['amount', 'color'] as const) {
-          const altered = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', input.tx.serialize());
+          const altered = Transaction.deserialize('signature', 'pre-proof', 'pre-binding', tx.serialize());
           const alteredIntents = altered.intents!;
           const alteredIntent = alteredIntents.get(segment)!;
           const receivingColor = mismatch === 'color' ? Uint8Array.from(color, (value, i) => i === 0 ? value ^ 1 : value) : color;
@@ -171,10 +174,16 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
         assert.deepEqual([payer, payee].map(account => account.state.state.encode()), beforeAccounts);
         assert.equal(payer.ledger().device_nonces.lookup(0n), beforeAuthNonce);
         if (grantId) assert.equal(payer.ledger().grants.lookup(grantId).nonce, beforeGrantNonce);
-        return input;
+        // Ledger 9 only mock-proves built-ins. After checking both real
+        // calls above, simulate transport with a no-op intent for its ID.
+        return simulateProof(LedgerTransaction.seal('v9', 'Unproven',
+          Transaction.fromParts('undeployed', undefined, undefined, Intent.new(new Date(Date.now() + 60_000)))));
       } },
-    walletProvider: { supportedEras: ['v9'], balanceTx: async () => {
-      order.push('balance'); return { version: 'v9', tx: { identifiers: () => [finalId] } };
+    walletProvider: { supportedEras: ['v9'], balanceTx: async (handle: UnboundTx) => {
+      order.push('balance');
+      finalTx = await simulateBalance(handle);
+      [finalId] = finalTx.deserialize({ v9: Transaction }).identifiers();
+      return finalTx;
     } },
     midnightProvider: { supportedEras: ['v9'], submitTx: async () => {
       order.push('submit');
@@ -290,7 +299,8 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
       .catch((error: unknown) => error);
     const submission = t.mock.method(providers.midnightProvider, 'submitTx', async () => { throw refusal; });
     const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
-    await assert.rejects(payFromWallet, (error: unknown) => error === refusal);
+    await assert.rejects(payFromWallet, (error: unknown) =>
+      error instanceof Error && error.name === 'ProviderFailedError' && String(error.cause).includes('Transaction submission error'));
     assert.equal(submission.mock.callCount(), 1);
     assert.equal(observe.mock.callCount(), 0);
   });
@@ -322,7 +332,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   });
   for (const status of ['FailFallible', 'FailEntirely'] as const) {
     await t.test(`a finalised ${status} receipt carries the transaction ID and status`, async t => {
-      t.mock.method(providers.publicDataProvider, 'watchForTxData', async () => ({ version: 'v9', status, txId: ack }));
+      t.mock.method(providers.publicDataProvider, 'watchForTxData', async () => ({ era: 'v9', tx: finalTx, status, txId: ack }));
       const submission = t.mock.method(providers.midnightProvider, 'submitTx');
       await assert.rejects(payFromWallet, (error: unknown) =>
         error instanceof ContractPaymentFailed && error.status === status && error.txId === ack);
@@ -439,7 +449,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
       let payerReads = 0;
       t.mock.method(providers.publicDataProvider, 'queryContractState', async (address, block) => {
         const state = await query(address, block);
-        if (address === payer.addressHex && ++payerReads > (stage === 'approval' ? 1 : 2)) return changed;
+        if (address === payer.addressHex && ++payerReads > (stage === 'approval' ? 1 : 2)) return contractRead(changed);
         return state;
       });
       order.length = 0;

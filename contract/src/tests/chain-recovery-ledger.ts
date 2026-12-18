@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   ZswapChainState, ZswapOffer, ZswapOutput, ZswapInput,
   createShieldedCoinInfo, sampleRawTokenType, dummyContractAddress,
-} from '@midnight-ntwrk/midnight-js-protocol/ledger';
+} from '@midnightntwrk/midnight-js-protocol/v9';
 
 function nativeFixture() {
   const address = dummyContractAddress(), type = sampleRawTokenType();

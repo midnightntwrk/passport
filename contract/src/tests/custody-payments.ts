@@ -14,8 +14,10 @@
 //      type, or nonce; the payee's coin is discoverable through its inbox
 //      entry and spendable in a later transaction.
 
+import { LedgerTransaction } from '@midnightntwrk/midnight-js-types';
+import { Transaction } from '@midnightntwrk/ledger-v9';
 import { randomBytes } from 'node:crypto';
-import { createUnprovenCallTx, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
+import { createUnprovenCallTx, submitTx } from '@midnightntwrk/midnight-js-contracts';
 
 import { runScenario, step, waitForLedger, sleep } from './runner.js';
 import { writeEvidence } from './evidence.js';
@@ -105,11 +107,6 @@ await runScenario('custody-payments', async () => {
   // ── Test 8: direct transfer (one composed transaction) ────────────────────
 
   step('test 8: compose A.withdraw_shielded_to_contract(B, 150) with B’s claim');
-  const pointAt = async (address: string) => {
-    const p = s.ctx.providers.privateStateProvider;
-    if (typeof p.setContractAddress === 'function') await p.setContractAddress(address);
-  };
-
   // A's held coin is hop1's change; its mt_index resolves by candidate
   // retry around the whole compose-and-submit pipeline (a wrong candidate
   // fails at proving inside submitTx, before any transaction exists).
@@ -128,8 +125,7 @@ await runScenario('custody-payments', async () => {
       k256Challenges.withdrawShieldedToContract(ctxA, s.device.pk, accountB.addressBytes, coin.color, DIRECT, heldA),
       await s.account.resolveUseCounter(s.device),
     );
-    await pointAt(s.account.address);
-    await s.ctx.providers.privateStateProvider.set(s.account.privateStateId,
+    await s.ctx.providers.privateStateProvider.forContract(s.account.address).set(s.account.privateStateId,
       withSelectedCoin(await s.account.coinStore(), heldA));
     const callA: any = await (createUnprovenCallTx as any)(s.ctx.providers, {
       compiledContract: compiledAccountContract(),
@@ -158,7 +154,6 @@ await runScenario('custody-payments', async () => {
       color: sent.color,
       value: sent.value,
     });
-    await pointAt(accountB.address);
     const callB: any = await (createUnprovenCallTx as any)(s.ctx.providers, {
       compiledContract: compiledAccountContract(),
       circuitId: 'deposit_shielded',
@@ -167,8 +162,8 @@ await runScenario('custody-payments', async () => {
       privateStateId: accountB.privateStateId,
     });
 
-    const txA = callA?.private?.unprovenTx;
-    const txB = callB?.private?.unprovenTx;
+    const txA = callA?.private?.unprovenTx?.deserialize({ v9: Transaction });
+    const txB = callB?.private?.unprovenTx?.deserialize({ v9: Transaction });
     if (!txA || !txB) throw new Error('unprovenTx missing from UnsubmittedCallTxData.private');
     const intentB = [...(txB.intents as Map<number, any>).values()][0];
     if (!intentB) throw new Error('cannot extract B’s intent');
@@ -179,7 +174,7 @@ await runScenario('custody-payments', async () => {
 
     try {
       const finalized: any = await (submitTx as any)(s.ctx.providers, {
-        unprovenTx: composed,
+        unprovenTx: LedgerTransaction.seal('v9', 'Unproven', composed),
         circuitId: ['withdraw_shielded_to_contract_with_k256', 'deposit_shielded'],
       });
       composedTxId = finalized?.txId ?? finalized?.transactionHash;

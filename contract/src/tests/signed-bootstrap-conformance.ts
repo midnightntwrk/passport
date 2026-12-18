@@ -1,13 +1,14 @@
 // Fresh proof/server/node evidence for the signed-bootstrap reference. Target
 // assertions use OpenSSL software keys, not a browser/hardware attestation.
+import { queryContractState } from '../wallet/sdk-state.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { createProofProviderFromHandlers } from '@midnight-ntwrk/midnight-js-types';
+import { nodeZkConfigRegistry } from '@midnightntwrk/midnight-js-node-zk-config-provider';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { createLedger9ProofProvider } from '@midnightntwrk/midnight-js-types';
 import { ContractState, CostModel } from '@midnightntwrk/ledger-v9';
 import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/account.js';
 import { TemporaryBootstrapKey, deserializeSignedBootstrapRecord, serializeSignedBootstrapRecord,
@@ -65,7 +66,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     return proof;
   } };
   const ctx = await setupWallet();
-  ctx.providers.proofProvider = createProofProviderFromHandlers({ currentEra: tx => tx.prove(timed, CostModel.initialCostModel()) });
+  ctx.providers.proofProvider = createLedger9ProofProvider(timed, CostModel.initialCostModel());
   const recordTx = async (name: string, result: { txId: string }) => {
     const position = await queryTxPosition(result.txId);
     assert.equal(position.error, undefined); assert.equal(position.status, 'SUCCESS');
@@ -88,7 +89,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
   log('network', { ...network, genesisHash: hex(network.genesisHash), anchorHash: hex(network.anchorHash),
     trustedSource: 'dedicated local test node RPC; optional SIGNED_BOOTSTRAP_EXPECTED_GENESIS pin' });
   const publicState = async (account: CustodyAccount) => {
-    const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
+    const state = await queryContractState(ctx.providers.publicDataProvider, account.address);
     assert.ok(state); return ContractState.deserialize(state.serialize());
   };
   const recordPath = path.join(directory, 'onboarding-record.json');

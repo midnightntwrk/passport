@@ -1,11 +1,12 @@
 // Live native-spend constraint controls. This does not submit a transaction.
+import { SerializedZswapChainState } from '@midnightntwrk/midnight-js-types';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ZswapChainState, ZswapInput, ZswapOutput, ZswapOffer,
   createShieldedCoinInfo, sampleRawTokenType, dummyContractAddress,
   createCheckPayload, parseCheckResult,
-} from '@midnight-ntwrk/midnight-js-protocol/ledger';
+} from '@midnightntwrk/midnight-js-protocol/v9';
 import { createSdkChangeAdapter } from '../wallet/sdk-change-adapter.js';
 
 test('live prover qualifies the actual commitment and rejects a wrong occupied index', async () => {
@@ -76,8 +77,8 @@ test('SDK qualification skips the occupied wrong candidate and refuses an all-wr
         zkConfigProvider: { get: async () => { throw new Error('native key supplied by the proof server'); } },
         publicDataProvider: { queryZSwapAndContractState: async (requested: string, config: any) => {
           assert.equal(requested, address);
-          assert.deepEqual(config, { blockHash });
-          return [chain, {}, {}];
+          assert.deepEqual(config, { type: 'blockHash', blockHash });
+          return { zswapChainState: SerializedZswapChainState.fromBytes('v9', chain.serialize()) };
         } },
         midnightProvider: { submitTx: async () => { submissions++; throw new Error('qualification must not submit'); } },
       } });

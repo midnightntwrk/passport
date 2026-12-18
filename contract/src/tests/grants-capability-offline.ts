@@ -1,5 +1,6 @@
 // The client must refuse an old account before asking its device to sign,
 // and the externally signed entrypoint must enforce the same schema check.
+import { contractRead } from './sdk-fixtures.js';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
@@ -21,7 +22,8 @@ void runScenario('grants-capability-offline', async () => {
   let state = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url)));
   Object.assign(account, {
     privateStateId: 'capability-test',
-    providers: { publicDataProvider: { queryContractState: async () => state }, privateStateProvider: {
+    providers: { publicDataProvider: { queryContractState: async () => contractRead(state) }, privateStateProvider: {
+      forContract() { return this; },
       get: async () => structuredClone(privateState),
       set: async (_id: string, state: CoinStorePrivateState) => { privateState = structuredClone(state); },
     } },

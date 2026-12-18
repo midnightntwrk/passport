@@ -1,5 +1,6 @@
 // Keyed cross-contract conformance. With PASSPORT_GRANT_PROOF_SERVER the same
 // transactions are also proved and applied by ledger-v9 with proof checks on.
+import { contractRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -8,9 +9,9 @@ import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import * as rt from '@midnight-ntwrk/compact-runtime';
 import * as ledger from '@midnightntwrk/ledger-v9';
-import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import { encodeContractKeyLocation, hashVerifierKey } from '@midnightntwrk/midnight-js-types';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { nodeZkConfigRegistry } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import * as Account from '../../contracts/managed/account/contract/index.js';
 import * as Registry from '../../contracts/managed/probe-grant-authentication/contract/index.js';
 import { CustodyAccount } from '../wallet/account.js';
@@ -68,7 +69,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   const account = new Account.Contract(makeWitnesses());
   const trustedNetwork = { network: configuration, observeNetwork: async () => configuration };
   const providers = {
-    publicDataProvider: { queryContractState: async (address: string) => states.get(address) },
+    publicDataProvider: { queryContractState: async (address: string) => states.has(address) ? contractRead(states.get(address)!) : null },
     zkConfigProvider: { getVerifierKey: (id: string) => readFile(new URL('account/keys/' + id + '.verifier', managed)) },
   };
   async function passport(owner: JubjubDevice) {
@@ -250,7 +251,10 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     const roots = [root(firstResolver), root(last)];
     const batch = [await prepare(target, name, firstResolver), await prepare(target, name, last, 1n)];
     const beforeBatch = statesBefore();
-    await assert.rejects(executeBatch(roots, [batch[0], batch[0]]), k256 ? /prepared call/ : /invalid authentication challenge scalar/);
+    // Replaying the JubJub witness under the next nonce changes the
+    // challenge. It may still be in range, in which case the signature fails.
+    await assert.rejects(executeBatch(roots, [batch[0], batch[0]]),
+      k256 ? /prepared call/ : /invalid authentication (challenge scalar|signature)/);
     assert.deepEqual(statesBefore(), beforeBatch);
     const roundBeforeBatch = current().round;
     const batchTrace = await executeBatch(roots, batch);

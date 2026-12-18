@@ -25,7 +25,7 @@ const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 // constructor is reached reflectively only to replace network transport.
 function client(address: Uint8Array, ledgerState: () => unknown, callTx: object = {}): CustodyAccount {
   let privateState = emptyCoinStore();
-  const providers = { privateStateProvider: { get: async () => privateState, set: async (_id: string, state: typeof privateState) => { privateState = state; } } };
+  const providers = { privateStateProvider: { forContract() { return this; }, get: async () => privateState, set: async (_id: string, state: typeof privateState) => { privateState = state; } } };
   const account = Reflect.construct(CustodyAccount, [
     bytesToHex(address), address, providers, 'test', { callTx },
   ]) as CustodyAccount;

@@ -39,7 +39,7 @@ jobs:
       - name: Require a fresh evidence directory
         run: |
           test ! -e "$CI_EVIDENCE_DIR" && test ! -L "$CI_EVIDENCE_DIR"
-          echo "COMPACT_DIR=$RUNNER_TEMP/reference-compact-0.35.0" >> "$GITHUB_ENV"
+          echo "COMPACT_DIR=$RUNNER_TEMP/reference-compact-0.37.0" >> "$GITHUB_ENV"
       - name: Record initial provenance
         run: node scripts/ci-evidence.mjs initial started
       - name: Verify regression runner failure handling

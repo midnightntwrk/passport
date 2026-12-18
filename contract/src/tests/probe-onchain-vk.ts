@@ -8,6 +8,7 @@
  *
  *   WALLET_SEED=... npx tsx src/tests/probe-onchain-vk.ts <out-dir>
  */
+import { queryContractState } from '../wallet/sdk-state.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { setupWallet, deployAccount } from '../node/setup.js';
@@ -24,7 +25,7 @@ async function main() {
   const account = await deployAccount(ctx, K256Device.generate(), generateEncKeyPair());
   console.log(`account @ ${account.address}`);
 
-  const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
+  const state = await queryContractState(ctx.providers.publicDataProvider, account.address);
   if (!state) throw new Error('contract state not found on the indexer');
 
   const keysDir = path.join(zkConfigPath, 'keys');

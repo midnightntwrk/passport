@@ -16,13 +16,14 @@ signature approving that exact installation. Proving receives those approvals.
 
 ## Contract and compatibility
 
-The account constructor appends `initial_bootstrap_mode: Uint<8>` and
-`initial_bootstrap_network: Bytes<32>` to the existing five arguments. Both
-values are sealed. Mode 0 requires a zero network domain and retains the
+The third constructor argument is the [birth recovery key hash](README.md#signed-and-pending-recovery).
+Arguments six and seven seal `initial_bootstrap_mode: Uint<8>` and
+`initial_bootstrap_network: Bytes<32>`. The eighth seals the account network
+context. Mode 0 requires a zero network domain and retains the
 legacy per-arm commitment recipes. Mode 1 requires a nonzero commitment and
 network domain, and uses `activate_initial_passkey`. Unknown modes and
 cross-mode activation fail. The reference wallet supports both modes on
-schema 8. It provides no in-place migration or mode reset.
+schema 9. It provides no in-place migration or mode reset.
 
 [`account-bootstrap.compact`](contracts/account-bootstrap.compact) fixes format
 1, P-256 scheme 2, and WebAuthn profile 1. Its exact-length MIP-0021 tags and typed
@@ -77,7 +78,7 @@ maintenance signing key and private viewing state stay in the protected
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
 Resume verifies the saved deployment intent and derives the bootstrap mode
-from its initial state. It accepts only schema 8 and its 73-circuit roster.
+from its initial state. It accepts only schema 9 and its 73-circuit roster.
 Start a new deployment for any earlier pre-release checkpoint.
 The account seals a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
 
@@ -166,7 +167,7 @@ viewing and recovery material independent of the not-yet-created credential.
 The validation evidence includes neither an independent cryptographic review
 nor a formal soundness proof.
 
-Use the pinned dependencies and Compact 0.35.0 / ZKIR 3.1.0-rc.1 toolchain.
+Use the pinned dependencies and Compact 0.37.0 / ZKIR 3.2.0 toolchain.
 For offline checks, generate runtime outputs with `npm run ci:compile`, then
 run `npm run build` and `npm run test:signed-bootstrap-offline`.
 `npm run ci:reference` includes the new offline suite and existing regressions.

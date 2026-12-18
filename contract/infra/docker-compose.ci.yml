@@ -23,7 +23,7 @@ services:
       APP__INFRA__SPO_NODE__BLOCKFROST_ID: dummy-not-using-spo
       RUST_LOG: info
   proof-server:
-    image: midnightntwrk/proof-server:9.0.0-rc.8@sha256:2666c7bd7b4517f8ad135565387f98d14347a9ac715c6c466d4a8a852b545ecf
+    image: midnightntwrk/proof-server:9.0.2@sha256:787ef99db4b4706eb14d94ad389ca45f1c09bcdf740afecb01899bfbda63dc64
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     ports: ['127.0.0.1:6300:6300']

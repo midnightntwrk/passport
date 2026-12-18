@@ -4,8 +4,8 @@
 import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { versionString } from '@midnight-ntwrk/compact-runtime';
 import { strict as assert } from 'node:assert';
-import { createUnprovenDeployTxFromVerifierKeys } from '@midnight-ntwrk/midnight-js-contracts';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import { createUnprovenDeployTxFromVerifierKeys } from '@midnightntwrk/midnight-js-contracts';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
   ContractState, ContractOperationVersionedVerifierKey, MaintenanceUpdate,
   VerifierKeyInsert, sampleSigningKey, signData,
@@ -23,6 +23,7 @@ void runScenario('toolchain-offline', async () => {
   const accountProvider = new NodeZkConfigProvider(zkConfigPath);
   const zero32 = new Uint8Array(32);
   const signingKey = sampleSigningKey();
+  const config = { networkId: 'undeployed', ttlSeconds: 60 };
 
   step('SDK constructs account and scaffolding deployments from checked artifacts');
   assert.equal(await accountProvider.getArtifactRuntimeVersion(), versionString);
@@ -31,18 +32,18 @@ void runScenario('toolchain-offline', async () => {
     initialPrivateState: emptyCoinStore(),
     signingKey,
     args: [zero32, zero32, recoveryKeyHash(JubjubDevice.generate().pk), new Uint8Array(64), 60n, 0n, zero32, new Uint8Array(32).fill(1)],
-  }, encryptionPublicKey);
+  }, encryptionPublicKey, config);
   const state = ContractState.deserialize(account.public.initialContractState.serialize());
-  assert.equal(account.era, 'ledger9');
+  assert.equal(account.era, 'v9');
   assert.ok(account.private.unprovenTx.serialize().length > 0);
   const control = await createUnprovenDeployTxFromVerifierKeys(
     new NodeZkConfigProvider(controlZkConfigPath), coinPublicKey,
-    { compiledContract: compiledControlContract(), signingKey, initialPrivateState: {} }, encryptionPublicKey);
+    { compiledContract: compiledControlContract(), signingKey, initialPrivateState: {} }, encryptionPublicKey, config);
   const faucet = await createUnprovenDeployTxFromVerifierKeys(
     new NodeZkConfigProvider(faucetZkConfigPath), coinPublicKey,
-    { compiledContract: compiledFaucetContract(), signingKey, initialPrivateState: {} }, encryptionPublicKey);
+    { compiledContract: compiledFaucetContract(), signingKey, initialPrivateState: {} }, encryptionPublicKey, config);
   for (const deployment of [control, faucet]) {
-    assert.equal(deployment.era, 'ledger9');
+    assert.equal(deployment.era, 'v9');
     assert.ok(deployment.private.unprovenTx.serialize().length > 0);
   }
 

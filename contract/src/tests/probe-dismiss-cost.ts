@@ -433,7 +433,7 @@ async function dryRun(providersList: any[], fn: () => Promise<unknown>): Promise
       patched.add(holder);
       const real = holder.submitTx.bind(holder);
       holder.submitTx = async (tx: any) => {
-        captured = tx.tx;
+        captured = tx.deserialize({ v9: Transaction });
         phase = 'balanced';
         throw new Error(SENTINEL);
       };
