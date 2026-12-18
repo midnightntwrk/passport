@@ -11,12 +11,11 @@ import { randomBytes } from 'node:crypto';
 
 import { runScenario, step } from './runner.js';
 import { AccountSim } from './sim.js';
-import { pureCircuits, type JubjubPoint } from '../wallet/contract.js';
+import type { JubjubPoint } from '../wallet/contract.js';
 import {
   JubjubDevice, jubjubChallenges, JUBJUB_R,
   JubjubGrantee, K256Grantee, jubjubGrantChallenges, k256GrantChallenges,
   grantAuthArgs, openingOf, originHash, scopeArgs, scopeDigest, spendScope,
-  bytesToBigIntLE,
 } from '../wallet/signer.js';
 import {
   recoveryKey,
@@ -25,7 +24,6 @@ import {
   readArtefactSet,
   JUBJUB_IDENTITY,
   JUBJUB_ORDER_TWO,
-  recoverSubmitChallenge,
 } from '../wallet/recovery-gate.js';
 import {
   deriveShare,
@@ -305,39 +303,15 @@ await runScenario('recovery-sim', async () => {
     );
     assert(sim.ledger().pending_recovery === false, 'no rejected submission wrote pending state');
 
-    step('a weak birth key never opens the gate (§6 step 4, Backwards Compatibility)');
-    {
-      const weak = await AccountSim.create({
-        vetoWindowSeconds: WINDOW,
-        initialRecoveryPk: JUBJUB_IDENTITY,
-        initialWrap: new Uint8Array(64),
-      });
-      // The forgery against P = O: pick k, present R = k·G and s = k; the
-      // verification s·G == R + c·O holds for every challenge. Build raw
-      // arguments so the client constructor's zero-secret check cannot
-      // prevent this test from reaching the contract's recovery-key guard.
-      const successor = JubjubDevice.generate();
-      const nextRecoveryPk = recoveryKey(newRecoverySecret().field).pk;
-      const state = weak.ledger();
-      const now = BigInt(weak.now);
-      const rRecovery = 7n, rSuccessor = 11n;
-      const sigRRecovery = pureCircuits.compute_public_point_with_jubjub(rRecovery);
-      const sigRSuccessor = pureCircuits.compute_public_point_with_jubjub(rSuccessor);
-      const build = recoverSubmitChallenge(
-        weak.callContext(), JUBJUB_IDENTITY, successor.pk, nextRecoveryPk, state.device_epoch + 1n, now,
-      );
-      let grind = 0n;
-      let challenge: bigint;
-      while ((challenge = bytesToBigIntLE(build(sigRRecovery, sigRSuccessor, grind))) >= JUBJUB_R) grind++;
-      const sigSSuccessor = (rSuccessor + challenge * successor.sk) % JUBJUB_R;
-      await rejects(
-        () => weak.call('recover_submit', successor.pk, nextRecoveryPk, state.device_epoch, state.auth_nonce, now,
-          sigRRecovery, rRecovery, sigRSuccessor, sigSSuccessor, grind),
-        'recovery key is the identity',
-        'the forgery is refused at the gate: the stored key is checked before any signature is examined',
-      );
-      assert(weak.ledger().pending_recovery === false, 'the weak-key account wrote no pending state');
-    }
+    step('reject weak recovery keys and a zero veto window at birth');
+    const deploy = (initialRecoveryPk: JubjubPoint, vetoWindowSeconds = WINDOW) =>
+      AccountSim.createDormant({ initialRecoveryPk, vetoWindowSeconds, initialWrap: new Uint8Array(64) });
+    await rejects(() => deploy(JUBJUB_IDENTITY), 'recovery key is the identity',
+      'the constructor rejects an identity recovery key');
+    await rejects(() => deploy(JUBJUB_ORDER_TWO), TORSION_REFUSED,
+      'the constructor rejects a small-order recovery key');
+    await rejects(() => deploy(recoveryKey(birth.field).pk, 0n), 'veto window',
+      'the constructor rejects a zero veto window');
 
     step('delegation safety: the submission carries signatures, not secrets (REC-11)');
     const args = sim.recoverSubmitArgs(sField, good, goodNext, now);
@@ -441,6 +415,7 @@ await runScenario('recovery-sim', async () => {
     assert(l.devices.member(successorEntry), 'the sole retained entry is the authorised successor');
     assert(l.pending_recovery === false, 'pending record cleared');
     assert(l.recovery_phi_len === 0n, 'the published vector is retired with its secret');
+    assert(l.recovery_phi.size() === 0n, 'finalisation clears the old recovery vector slots');
     assert(eqPoint(l.recovery_pk, successorRecoveryPk), 'the recovery key rotated to the successor');
 
     step('the epoch bump revokes every prior device (AUTH-6)');

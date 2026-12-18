@@ -100,6 +100,7 @@ import {
   type GrantOpening,
   type PlainScope,
 } from './signer.js';
+import { validateCredential } from './credential-validation.js';
 import { deriveEncPublicKey, openInboxEntry, sealInboxEntry, type EncKeyPair } from './inbox.js';
 import {
   DurableChangeCoordinator,
@@ -339,6 +340,20 @@ export class DeviceCounterCursorError extends Error {
   }
 }
 
+function validateRecoveryConfiguration(recovery: RecoveryBirth): void {
+  validateCredential({ arm: 'jubjub', pk: recovery.recoveryPk });
+  if (typeof recovery.vetoWindowSeconds !== 'bigint' || recovery.vetoWindowSeconds <= 0n || recovery.vetoWindowSeconds > (1n << 64n) - 1n) {
+    throw new Error('invalid recovery veto window');
+  }
+}
+
+function validateBirthViewingKey(keys: EncKeyPair): void {
+  pureCircuits.require_viewing_key(keys.publicKey);
+  if (!equalBytes(deriveEncPublicKey(keys.secretKey), keys.publicKey)) {
+    throw new Error('viewing key pair does not match');
+  }
+}
+
 function txId(r: any): string {
   const id = r?.public?.txId ?? r?.public?.transactionHash;
   if (!id) throw new Error('contract call returned without a transaction id');
@@ -477,6 +492,9 @@ export class CustodyAccount {
     activate: (device: AnyDevice, salt: Uint8Array) => Promise<unknown>;
     finish: () => CustodyAccount;
   }> {
+    validateCredential(initialDevice);
+    validateBirthViewingKey(encKeys);
+    if (opts?.recovery) validateRecoveryConfiguration(opts.recovery);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const network = await verifiedFixedAccountNetwork(providers.publicDataProvider, opts?.network);
@@ -541,6 +559,8 @@ export class CustodyAccount {
     options: SignedBootstrapClientOptions & DeployOptions,
   ) {
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
+    validateBirthViewingKey(encKeys);
+    if (options.recovery) validateRecoveryConfiguration(options.recovery);
     const configuration = structuredClone(options.network);
     const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
     const boot = pureCircuits.derive_signed_boot_commitment(network, temporaryKey.Q, policy);
@@ -1373,6 +1393,7 @@ export class CustodyAccount {
     amount: bigint,
     recipient: Uint8Array,
   ): Promise<TxResult> {
+    if (amount <= 0n) throw new Error('withdrawal amount must be positive');
     const ctx = await this.callContext();
     const { counter, epoch } = await this.requireUseCounter(device);
     const auth = device.arm === 'jubjub'
@@ -1463,6 +1484,7 @@ export class CustodyAccount {
   }
 
   async rotateEncKey(device: AnyDevice, newKey: Uint8Array): Promise<TxResult> {
+    pureCircuits.require_viewing_key(newKey);
     const ctx = await this.callContext();
     const { counter, epoch } = await this.requireUseCounter(device);
     const auth = device.arm === 'jubjub'
@@ -1481,6 +1503,7 @@ export class CustodyAccount {
    * circuit; the challenge binds that entry.
    */
   async addDevice(device: AnyDevice, newDevice: AnyDevice): Promise<TxResult> {
+    validateCredential(newDevice);
     const l = await this.ledgerState();
     const newEntry = newDevice.entryAt(this.addressBytes, l.device_epoch, 0n);
     const r = await this.addDeviceEntry(device, newEntry);
@@ -1769,6 +1792,7 @@ export class CustodyAccount {
   /** The id of a grantee at this account for an origin and slot, on the
    *  grantee's own arm. */
   grantIdOf(grantee: AnyGrantee, originHash: Uint8Array, slot: bigint): Uint8Array {
+    validateCredential(grantee);
     return grantee.grantId(this.addressBytes, originHash, slot);
   }
 
@@ -1799,6 +1823,7 @@ export class CustodyAccount {
       if (target instanceof Uint8Array || typeof target.confirm !== 'function') {
         throw new Error('invalid_scope: contract payments require a grantee credential and explicit consent');
       }
+      validateCredential(target.grantee);
       grantId = contractPaymentGrantId(this.addressBytes, target, scope);
       const payer = await this.providers.publicDataProvider.queryContractState(this.address);
       await Promise.all([name, `withdraw_unshielded_to_contract_with_grant_${target.grantee.arm}`].map(id =>
@@ -2018,6 +2043,7 @@ export class CustodyAccount {
     recipient: Uint8Array,
     options?: GrantPreflightOptions,
   ): Promise<TxResult> {
+    if (amount <= 0n) throw new Error('withdrawal amount must be positive');
     const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), options);
     const g = checked.context;
     const auth = grantee.arm === 'jubjub'

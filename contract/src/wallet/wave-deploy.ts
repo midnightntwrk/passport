@@ -322,11 +322,15 @@ async function withDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T>
  * compact-runtime `ContractState`; the ledger's class reads the authority,
  * and the two bridge by serialisation.
  */
-async function onChainAuthorityCounter(providers: any, address: string): Promise<bigint> {
+async function onChainAuthority(providers: any, address: string) {
   const state: any = await providers.publicDataProvider.queryContractState(address);
   if (!state) throw new Error(`no contract state found at ${address}`);
   const ledgerState: ContractState = ContractState.deserialize(state.serialize());
-  return ledgerState.maintenanceAuthority.counter as bigint;
+  return ledgerState.maintenanceAuthority;
+}
+
+async function onChainAuthorityCounter(providers: any, address: string): Promise<bigint> {
+  return (await onChainAuthority(providers, address)).counter;
 }
 
 /** Blocks until the chain shows the counter a wave has advanced to. */
@@ -551,7 +555,12 @@ export async function deployAccountInWaves(
     await awaitAuthorityCounter(providers, address, counter + 1n);
   }
 
-  if (!retire) {
+  if (retire) {
+    const authority = await onChainAuthority(providers, address);
+    if (authority.committee.length !== 0 || authority.threshold !== 1) {
+      throw new Error('maintenance authority retirement was not observed');
+    }
+  } else {
     console.log('  authority left LIVE (retireAuthority: false)');
   }
 

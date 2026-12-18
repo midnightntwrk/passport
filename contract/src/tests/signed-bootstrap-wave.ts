@@ -33,7 +33,7 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
-    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    new Uint8Array(32).fill(1), generateEncKeyPair().publicKey, pureCircuits.compute_public_point_with_jubjub(1n),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
   if (schema === 4n || schema === 5n) {
@@ -229,7 +229,7 @@ test('B11: a duplicate rejection cannot conceal an unexpected deployed verifier'
 
 // The constructor, verifier loading, deployment identity, and SDK submission
 // pipeline are real. This transport records when private persistence occurs.
-function deploymentFixture(mode = 0n) {
+function deploymentFixture(mode = 0n, { ignoreRetirement = false } = {}) {
   const managed = new URL('../../contracts/managed/account/', import.meta.url);
   const compiled = CompiledContract.make('account', Contract).pipe(
     CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets(fileURLToPath(managed)));
@@ -267,8 +267,10 @@ function deploymentFixture(mode = 0n) {
               // setter takes the tagged artefact, as the actual ledger does.
               assert.equal(typeof update.operation, 'string');
               live.setOperation(update.operation, operation(new Uint8Array(readFileSync(new URL(`keys/${update.operation}.verifier`, managed)))));
+            } else {
+              assert.ok(update instanceof ReplaceAuthority);
+              if (!ignoreRetirement) live.maintenanceAuthority = update.authority;
             }
-            else { assert.ok(update instanceof ReplaceAuthority); live.maintenanceAuthority = update.authority; }
           }
         }
       }
@@ -276,7 +278,7 @@ function deploymentFixture(mode = 0n) {
     } },
   };
   const options = { firstArm: 'p256' as const, privateStateId: 'deployment-test-state', initialPrivateState: emptyCoinStore(),
-    args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    args: [new Uint8Array(32).fill(1), generateEncKeyPair().publicKey, pureCircuits.compute_public_point_with_jubjub(1n),
       new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode)), new Uint8Array(32).fill(1)] };
   return { providers, compiled, options, events, keys, states, existingKey, existingState, submissions, live: () => live };
 }
@@ -374,6 +376,16 @@ test('non-checkpointed deployment persists after wave 1 acceptance and before ma
   assert.notEqual(f.states.get(f.options.privateStateId), f.existingState);
   assert.deepEqual(f.live()!.operations().sort(), allCircuits().sort());
   assert.equal(f.live()!.maintenanceAuthority.committee.length, 0);
+  assert.equal(f.live()!.maintenanceAuthority.threshold, 1);
+});
+
+test('deployment rejects an advanced counter and complete roster if the authority remains live', async () => {
+  const f = deploymentFixture(0n, { ignoreRetirement: true });
+  await assert.rejects(deployAccountInWaves(f.providers, f.compiled, f.options),
+    /maintenance authority retirement was not observed/);
+  assert.deepEqual(f.live()!.operations().sort(), allCircuits().sort());
+  assert.ok(f.live()!.maintenanceAuthority.counter > 0n);
+  assert.equal(f.live()!.maintenanceAuthority.committee.length, 1);
 });
 
 test('checkpointed deployment persists recovery material before its pre-submission interruption', async () => {

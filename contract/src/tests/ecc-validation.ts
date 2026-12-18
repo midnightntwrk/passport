@@ -236,16 +236,16 @@ async function main() {
     if (rows.at(-1)!.accepted) assert.equal(s.L().unshielded_balances.lookup(zero()), 9n);
   }
 
-  // Storage alone need not invoke a curve operation: measure birth acceptance
-  // separately from whether the stored key can subsequently open recovery.
+  // The constructor applies the same liveness check as the recovery gate.
   for (const v of jubjub.filter(v => v.name !== 'noncanonical x=FQ')) {
-    let s: Sim;
+    let s!: Sim;
     const stored = await check('recovery/birth storage', v.name,
-      async () => { s = await Sim.create(undefined, v.pk); assert.deepEqual(s.L().recovery_pk, v.pk); }, true);
+      async () => { s = await Sim.create(undefined, v.pk); }, v.expected);
     if (!stored) continue;
+    assert.deepEqual(s.L().recovery_pk, v.pk);
     await s.activate();
     const challenge = recoverSubmitChallenge(s.context(), v.pk, successor.pk, freshRecovery, 1n, BigInt(s.now));
-    const a = schnorr(v.name === 'identity (0,1)' ? 0n : owner.sk,
+    const a = schnorr(owner.sk,
       (r, g) => challenge(r, c.compute_public_point_with_jubjub(7n), g));
     const b = schnorr(successor.sk, (r, g) => challenge(a.sig_r, r, g));
     assert.equal(a.grind_nonce, b.grind_nonce);
@@ -293,10 +293,10 @@ async function main() {
   const enc = await Sim.create(); await enc.activate();
   for (const [name, key] of [['zero', zero()], ['one', new Uint8Array([1, ...zero(31)])],
     ['valid X25519', generateEncKeyPair().publicKey]] as const) {
-    await check('encryption/rotate key', name, async () => {
-      await enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key));
-      assert.deepEqual(enc.L().enc_key, key);
-    }, true, enc);
+    const rotated = await check('encryption/rotate key', name,
+      () => enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key)),
+      name === 'valid X25519', enc);
+    if (rotated) assert.deepEqual(enc.L().enc_key, key);
     await check('encryption/seal inbox', name,
       () => sealInboxEntry(key, { nonce: zero(), color: zero(), value: 42n }), name === 'valid X25519');
   }
@@ -418,11 +418,10 @@ async function extendedChecks() {
   for (const u of us) for (const highBit of [0n, 1n << 255n]) {
     const key = Uint8Array.from({ length: 32 }, (_, i) => Number(((u | highBit) >> BigInt(8 * i)) & 255n));
     const name = Buffer.from(key).toString('hex');
-    await check('encryption/constructor low-order key', name, async () => {
-      const s = await Sim.create(undefined, owner.pk, key); assert.deepEqual(s.L().enc_key, key);
-    }, true);
+    await check('encryption/constructor low-order key', name,
+      () => Sim.create(undefined, owner.pk, key), false);
     await check('encryption/rotate low-order key', name,
-      () => enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key)), true, enc);
+      () => enc.authorised('rotate_enc_key', [key], jubjubChallenges.rotateEncKey(enc.context(), owner.pk, key)), false, enc);
     await check('encryption/seal low-order key', name,
       () => sealInboxEntry(key, { nonce: zero(), color: zero(), value: 42n }), false);
   }
