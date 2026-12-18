@@ -1,19 +1,20 @@
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
+import { checkRetiredOwner } from './recovery.js';
 import { compiledNative, nativeModule, nativeProviders, NativeContract, rt, contracts, sdk, ledgerApi } from './adapter.js';
-import { CustodyAccount } from '../../../contract/src/wallet/account.js';
-import { JubjubDevice, JubjubGrantee, K256Grantee, originHash, spendScope, openingOf, authArgs, grantAuthArgs, jubjubChallenges, k256Challenges, jubjubGrantChallenges, k256GrantChallenges } from '../../../contract/src/wallet/signer.js';
-import { p256Challenges, p256GrantChallenges } from '../../../contract/src/wallet/signer-p256.js';
-import { softwarePasskey, TEST_ORIGIN, sha256 } from '../../../contract/src/tests/p256-fixtures.js';
-import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../../../contract/src/wallet/inbox.js';
-import { makeWitnesses, coinId } from '../../../contract/src/wallet/witnesses.js';
-import { deployFaucet } from '../../../contract/src/node/setup.js';
-import { managedPath, zkConfigPath, userAddressBytes } from '../../../contract/src/node/wallet.js';
-import { userCoinPublicKey } from '../../../contract/src/tests/flow.js';
-import { candidateIndices } from '../../../contract/src/wallet/capture.js';
-import { recoveryKey } from '../../../contract/src/wallet/recovery-gate.js';
-import { newRecoverySecret } from '../../../contract/src/wallet/recovery.js';
-import * as Proxy from '../../../contract/contracts/managed/probe-grant-caller/contract/index.js';
+import { CustodyAccount } from '../artifacts/contract/src/wallet/account.js';
+import { JubjubDevice, JubjubGrantee, K256Grantee, originHash, spendScope, openingOf, authArgs, grantAuthArgs, jubjubChallenges, k256Challenges, jubjubGrantChallenges, k256GrantChallenges } from '../artifacts/contract/src/wallet/signer.js';
+import { p256Challenges, p256GrantChallenges } from '../artifacts/contract/src/wallet/signer-p256.js';
+import { softwarePasskey, TEST_ORIGIN, sha256 } from '../artifacts/contract/src/tests/p256-fixtures.js';
+import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../artifacts/contract/src/wallet/inbox.js';
+import { makeWitnesses } from '../artifacts/contract/src/wallet/witnesses.js';
+import { deployFaucet } from '../artifacts/contract/src/node/setup.js';
+import { managedPath, zkConfigPath, userAddressBytes } from '../artifacts/contract/src/node/wallet.js';
+import { userCoinPublicKey } from '../artifacts/contract/src/tests/flow.js';
+import { candidateIndices } from '../artifacts/contract/src/wallet/capture.js';
+import { recoveryKey } from '../artifacts/contract/src/wallet/recovery-gate.js';
+import { newRecoverySecret } from '../artifacts/contract/src/wallet/recovery.js';
+import * as Proxy from '../artifacts/contract/contracts/managed/probe-grant-caller/contract/index.js';
 const rnd = (n = 32) => new Uint8Array(randomBytes(n));
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export async function fundedSuite(h: any) {
@@ -92,14 +93,14 @@ export async function fundedSuite(h: any) {
     for (const device of devices)
         await memo(`shielded-${device.arm}`, async () => {
             const { coin, candidates } = await deposit();
-            await record(`withdraw_shielded_with_${device.arm}`, await tryCoin(account, coin, candidates, () => account.withdrawShielded(device, cpk, color, 100n, coinId(coin))));
+            await record(`withdraw_shielded_with_${device.arm}`, await tryCoin(account, coin, candidates, () => account.withdrawShielded(device, cpk, color, 100n)));
         });
     check('funded shielded device withdrawals under all three arms');
     async function composed(device: any, grant?: any) {
         const { coin, candidates } = await deposit();
         const result = await tryCoin(account, coin, candidates, async () => {
             await pointAt(account);
-            const held = await account.heldCoin(color, coinId(coin));
+            const held = await account.heldCoin(color);
             let args: any[], name: string;
             if (grant) {
                 const g = await account.grantContext(grant.id), enc = await account.encKey(), entry = rnd(192);
@@ -124,7 +125,7 @@ export async function fundedSuite(h: any) {
         assert.ok(opened);
         assert.deepEqual(opened, result.sent);
         const { candidates: receivedCandidates } = await candidateIndices(result.txId);
-        await record('receiver onward spend', await tryCoin(receiver, result.sent, receivedCandidates, () => receiver.withdrawShielded(receiverDevice, cpk, color, 100n, coinId(result.sent))));
+        await record('receiver onward spend', await tryCoin(receiver, result.sent, receivedCandidates, () => receiver.withdrawShielded(receiverDevice, cpk, color, 100n)));
         await pointAt(account);
     }
     for (const device of devices)
@@ -143,7 +144,7 @@ export async function fundedSuite(h: any) {
             await record(`withdraw_unshielded_with_grant_${signer.arm}`, await account.withdrawUnshieldedWithGrant(signer, opening, color, 1n, recipient));
             opening.spentPrev += 1n;
             const { coin, candidates } = await deposit();
-            await record(`withdraw_shielded_with_grant_${signer.arm}`, await tryCoin(account, coin, candidates, () => account.withdrawShieldedWithGrant(signer, opening, cpk, color, 100n, rnd(192), undefined, { coinId: coinId(coin) })));
+            await record(`withdraw_shielded_with_grant_${signer.arm}`, await tryCoin(account, coin, candidates, () => account.withdrawShieldedWithGrant(signer, opening, cpk, color, 100n, rnd(192))));
             opening.spentPrev += 100n;
             await composed(undefined, { signer, id, opening });
             opening.spentPrev += 100n;
@@ -243,12 +244,16 @@ async function recoverySuite(h: any) {
     for (let i = 0; i < 9; i++)
         await sleep(15000);
     const before = await account.ledgerState();
+    const oldOwner = devices[0];
+    assert.equal(oldOwner.arm, 'k256');
+    const oldCounter = await account.resolveUseCounter(oldOwner);
     await record('recover_finalise', await account.recoverFinalise());
     const after = await account.ledgerState();
     assert.equal(after.device_epoch, before.device_epoch + 1n);
     assert.equal(after.device_count, 1n);
     assert.equal(after.pending_recovery, false);
-    await negative('old owner after recovery', () => account.addDevice(devices[0], JubjubDevice.generate()), /enrolled|device|counter|entry/i);
+    assert.ok(after.devices.member(successor.entryAt(account.addressBytes, after.device_epoch, 0n)));
+    await checkRetiredOwner(account, oldOwner, oldCounter, negative);
     account.registerDevice(successor.pk);
     await record('successor controls recovered account', await account.appendInbox(successor, rnd(192)));
     check('recovery publication/cancel under every arm, real veto wait, epoch change and successor control');

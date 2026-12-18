@@ -1,16 +1,17 @@
 # Account custody in Minocrab
 
-See [19 October rebase compatibility](REBASE-2026-10-19.md) for the current shared-client hash allowance and the boundary of the historical evidence.
-
 An independent Rust/Minocrab implementation of all **52 state-changing
-entrypoints** of the current **`spec_version = 3` account custody reference** at
+entrypoints** of the historical **`spec_version = 3` account custody reference** at
 passport commit [`0d7bb0bc`](https://github.com/midnightntwrk/passport/tree/0d7bb0bc834f2d45d9fe2d84c4d022a30d648423/contract).
 It reproduces the 25-field ledger and constructor, JubJub/k256/P256 device
 and grant authorisation, caller-bound grants, recovery publication/submission/
 veto/finalisation, shielded and unshielded custody, and encrypted inbox.
 The Rust contract is written independently; it does not translate Compact IR.
 The unchanged Compact contract and its signers provide the comparison oracle.
-No files in the live `contract/` tree are changed.
+The [localnet harness](localnet/README.md#prepare-the-pinned-client) extracts
+its client from the same commit. It does not import the working tree's wallet.
+The [19 October compatibility note](REBASE-2026-10-19.md) describes the earlier
+shared-client check. The recorded results cover schema 3 only.
 
 The reference is compiled with **Compact 0.35.0** and runtime **0.20.0**.
 Both implementations are checked, costed, proved, and cryptographically verified
