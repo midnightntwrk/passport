@@ -64,6 +64,7 @@ import {
 } from './witnesses.js';
 import {
   recoveryKey,
+  recoveryKeyHash,
   signRecoverSubmit,
   recoverSubmitArgs,
   recoverSubmitChallenge,
@@ -184,8 +185,8 @@ export interface RecoverHoldingsOptions extends Omit<ScanHoldingsOptions, 'addre
   apply?: boolean;
 }
 
-/** The recovery artefacts an account is born with (recovery MIP section 8):
- *  the recovery public key P = s·G, the wrap, and the veto window. */
+/** The recovery artefacts an account is born with (recovery MIP section 8).
+ *  The deployer hashes P = s·G locally before passing it to the SDK. */
 export interface RecoveryBirth {
   recoveryPk: JubjubPoint;
   wrap: Uint8Array;
@@ -307,7 +308,7 @@ export interface DirectSpendOutcome extends SpendOutcome {
 
 /** The reference wallet deliberately permits same-account key reuse under
  * the draft amendment. Accepted MIP-0033 GR-2 requires authorisers to refuse it. */
-export const GRANT_PROFILE = 'Passport schema 8 (draft amendment to MIP-0033 GR-2)';
+export const GRANT_PROFILE = 'Passport schema 9 (draft amendment to MIP-0033 GR-2)';
 
 // An owner can enrol a grant key before or after consent. Scanning current
 // device commitments cannot guarantee that a key has only one role.
@@ -576,7 +577,7 @@ export class CustodyAccount {
       // by maintenance update (see wave-deploy.ts).
       const address = await deployAccountInWaves(providers, compiledContract, {
         firstArm: initialDevice.arm,
-        args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
+        args: [boot, encKeys.publicKey, recoveryKeyHash(birth.recoveryPk), birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
           network.domain],
         privateStateId,
         initialPrivateState,
@@ -624,7 +625,7 @@ export class CustodyAccount {
       const birth = options.recovery ?? { recoveryPk: JubjubDevice.generate().pk, wrap: new Uint8Array(64), vetoWindowSeconds: 3n * 24n * 3600n };
       let record: SignedBootstrapRecord;
       const address = await deployAccountInWaves(providers, compiledContract, {
-        firstArm: 'p256', args: [boot, encKeys.publicKey, birth.recoveryPk, birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
+        firstArm: 'p256', args: [boot, encKeys.publicKey, recoveryKeyHash(birth.recoveryPk), birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
         privateStateId, initialPrivateState, retireAuthority: options.retireAuthority,
         onPrepared: async checkpoint => {
           record = createSignedBootstrapRecord(network, addressToBytes(checkpoint.address), boot, temporaryKey.Q, policy);
@@ -1321,8 +1322,8 @@ export class CustodyAccount {
         });
         this.advanceCounter(device, counter, epoch);
         const after = viewingSnapshot(this.address, await this.ledgerState());
-        assertViewingSnapshot({ ...snapshot, recoveryPk: prepared.recoveryPk, recoverySession: prepared.sessionNonce,
-          phi: prepared.phi, recoveryWrap: wrap, recoveryVersion: 1n }, after);
+        assertViewingSnapshot({ ...snapshot, recoveryKeyHash: recoveryKeyHash(prepared.recoveryPk), recoverySession: prepared.sessionNonce,
+          phi: prepared.phi, recoveryWrap: wrap }, after);
         const current = await this.readCoinStore();
         if (viewingRecoveryStatus(after, current.encSecretKeyHex).localKey !== 'current') {
           throw new ViewingRecoveryError('viewing-key-mismatch', 'local viewing key changed during session publication');
@@ -1768,7 +1769,7 @@ export class CustodyAccount {
     return result;
   }
 
-  /** Verify the current credential and rolling entry. Schema 8 requires an
+  /** Verify the current credential and rolling entry. Schema 9 requires an
    * explicit enrolment even for ID 0 because a credential can occur twice. */
   async removeDevice(device: EnrolledDevice, target: EnrolledDevice, search: DeviceCounterSearchOptions = {}): Promise<TxResult> {
     checkedDeviceId(device.deviceId);
@@ -1946,8 +1947,8 @@ export class CustodyAccount {
   /** Submit a recovery (recovery MIP section 6 steps 1 to 4) through the
    *  signature gate. The recovery secret signs the submission challenge
    *  here and is not retained (REC-6); the successor device co-signs it.
-   *  Neither scalar reaches the proof (REC-11), so the call may be proved
-   *  by a delegated prover. The successor is a JubJub device; the contract
+   *  The prover receives the public keys and signatures, but neither
+   *  signing scalar (REC-11). The successor is a JubJub device. The contract
    *  precomputes its entry at the post-bump epoch. */
   async recoverSubmit(
     recoverySecret: bigint | Uint8Array,
@@ -1956,15 +1957,19 @@ export class CustodyAccount {
     nowUpperSeconds: bigint,
   ): Promise<TxResult> {
     const l = await this.ledgerState();
-    if (successorRecoveryPk.x === l.recovery_pk.x && successorRecoveryPk.y === l.recovery_pk.y) {
+    const recovery = recoveryKey(recoverySecret);
+    if (!equalBytes(recoveryKeyHash(recovery.pk), l.recovery_key_hash)) {
+      throw new Error('recovery key mismatch');
+    }
+    if (equalBytes(recoveryKeyHash(successorRecoveryPk), l.recovery_key_hash)) {
       throw new Error('successor recovery key equals the key being consumed; sample a fresh recovery secret (recovery MIP section 5)');
     }
     const ctx = { contractAddress: this.addressBytes, authNonce: l.recovery_revision, snapshot: l };
     const auth = signRecoverSubmit(
-      recoveryKey(recoverySecret),
+      recovery,
       successor,
       recoverSubmitChallenge(
-        ctx, l.recovery_pk, successor.pk, successorRecoveryPk, l.device_epoch + 1n, nowUpperSeconds,
+        ctx, recovery.pk, successor.pk, successorRecoveryPk, l.device_epoch + 1n, nowUpperSeconds,
       ),
       {
         successorRecoveryPk,

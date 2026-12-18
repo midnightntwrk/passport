@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { JUBJUB_R } from '../wallet/signer.js';
-import { recoveryKey } from '../wallet/recovery-gate.js';
+import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { deriveShare, fieldToBytes, FQ, sealWrap, split } from '../wallet/recovery.js';
 import {
   ViewingRecoveryError, openCurrentViewingKey, reconstructCurrentViewingKey, reconstructRecoverySecret,
@@ -23,10 +23,10 @@ function fixture() {
   const keys = generateEncKeyPair(), secret = fieldToBytes(11n), session = bytes(9);
   const shares = [17n, 19n, 23n].map((guardian, i) => ({ index: i + 1, sigma: deriveShare(session, bytes(0xa1), guardian) }));
   const snapshot: ViewingRecoverySnapshot = {
-    address, encKey: keys.publicKey, recoveryPk: recoveryKey(secret).pk, recoverySession: session,
-    recoveryWrap: sealWrap(secret, bytes(0xa1), keys.secretKey), recoveryVersion: 1n,
+    address, encKey: keys.publicKey, recoveryKeyHash: recoveryKeyHash(recoveryKey(secret).pk), recoverySession: session,
+    recoveryWrap: sealWrap(secret, bytes(0xa1), keys.secretKey), recoveryVersion: 2n,
     phi: split(11n, shares, 1), deviceEpoch: 2n, pendingRecovery: false,
-    pendingEntry: bytes(0), pendingRecoveryPk: { x: 0n, y: 1n }, pendingNotBefore: 0n,
+    pendingEntry: bytes(0), pendingRecoveryKeyHash: bytes(0), pendingNotBefore: 0n,
   };
   return { keys, secret, shares, snapshot, input: { n: 3, t: 1, shares: [shares[0], shares[2]] } };
 }
@@ -46,7 +46,7 @@ test('an authentic old wrap after encryption rotation is stale rather than recov
 
 test('a signing-public-key alias cannot bypass exact-secret wrap authentication', () => {
   const f = fixture(), alias = fieldToBytes(11n + JUBJUB_R);
-  assert.deepEqual(recoveryKey(alias).pk, f.snapshot.recoveryPk);
+  assert.deepEqual(recoveryKeyHash(recoveryKey(alias).pk), f.snapshot.recoveryKeyHash);
   assert.throws(() => openCurrentViewingKey(alias, f.snapshot), code('invalid-wrap'));
 });
 
@@ -142,7 +142,7 @@ test('changed session, public vector, or wrap bytes invalidate old freshness obs
     ['session', { ...f.snapshot, recoverySession: bytes(8) }],
     ['phi', { ...f.snapshot, phi: [f.snapshot.phi[0] + 1n, f.snapshot.phi[1]] }],
     ['wrap padding', { ...f.snapshot, recoveryWrap: new Uint8Array([...f.snapshot.recoveryWrap.slice(0, 63), 1]) }],
-    ['authority', { ...f.snapshot, recoveryPk: recoveryKey(12n).pk }],
+    ['authority', { ...f.snapshot, recoveryKeyHash: recoveryKeyHash(recoveryKey(12n).pk) }],
   ] as const) await t.test(name, () => {
     assert.equal(viewingRecoveryStatus(changed, null, marker).wrap, 'unknown');
     assert.equal(sameViewingSnapshot(f.snapshot, changed), false);
@@ -155,7 +155,7 @@ test('pending recovery fields and device epoch are part of snapshot stability', 
   for (const [name, changed] of [
     ['epoch', { ...f.snapshot, deviceEpoch: 3n }], ['pending flag', { ...f.snapshot, pendingRecovery: true }],
     ['pending entry', { ...f.snapshot, pendingEntry: bytes(1) }],
-    ['pending authority', { ...f.snapshot, pendingRecoveryPk: recoveryKey(13n).pk }],
+    ['pending authority', { ...f.snapshot, pendingRecoveryKeyHash: recoveryKeyHash(recoveryKey(13n).pk) }],
     ['deadline', { ...f.snapshot, pendingNotBefore: 100n }],
   ] as const) await t.test(name, () => assert.throws(() => assertViewingSnapshot(f.snapshot, changed), code('chain-changed')));
 });
@@ -185,13 +185,18 @@ test('vault records enforce exact scope, canonical encodings, and key-pair corre
 
 test('ledger snapshot copies caller arrays and refuses unsupported or malformed ledger fields', () => {
   const f = fixture();
-  const ledger: any = { enc_key: f.snapshot.encKey, recovery_pk: f.snapshot.recoveryPk, recovery_session: f.snapshot.recoverySession,
-    recovery_wrap: f.snapshot.recoveryWrap, recovery_version: 1n, recovery_phi_len: 2n,
+  const ledger: any = { enc_key: f.snapshot.encKey, recovery_key_hash: f.snapshot.recoveryKeyHash, recovery_session: f.snapshot.recoverySession,
+    recovery_wrap: f.snapshot.recoveryWrap, recovery_version: 2n, recovery_phi_len: 2n,
     recovery_phi: { lookup: (i: bigint) => f.snapshot.phi[Number(i) - 1] }, device_epoch: 2n,
-    pending_recovery: false, pending_entry: bytes(0), pending_recovery_pk: { x: 0n, y: 1n }, pending_not_before: 0n };
+    pending_recovery: false, pending_entry: bytes(0), pending_recovery_key_hash: bytes(0), pending_not_before: 0n };
   const actual = viewingSnapshot(address, ledger); assert.deepEqual(actual, f.snapshot);
   ledger.enc_key[0] ^= 1; assert.notDeepEqual(actual.encKey, ledger.enc_key);
-  assert.throws(() => viewingSnapshot(address, { ...ledger, recovery_version: 2n }), code('unsupported-version'));
+  for (const recovery_version of [1n, 3n]) {
+    assert.throws(() => viewingSnapshot(address, { ...ledger, recovery_version }), code('unsupported-version'));
+  }
+  for (const key of ['recovery_key_hash', 'pending_recovery_key_hash']) {
+    assert.throws(() => viewingSnapshot(address, { ...ledger, [key]: new Uint8Array(31) }), code('invalid-input'));
+  }
   assert.throws(() => viewingSnapshot(address, { ...ledger, recovery_phi_len: 5n }), code('invalid-input'));
   assert.throws(() => viewingSnapshot(address, { ...ledger, pending_recovery: 'false' }), code('invalid-input'));
   assert.throws(() => viewingSnapshot(address, { ...ledger, device_epoch: -1n }), code('invalid-input'));

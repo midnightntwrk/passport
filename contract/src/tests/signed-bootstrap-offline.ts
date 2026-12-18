@@ -97,10 +97,10 @@ async function refuses(f: Fixture, args: unknown[], reason?: RegExp) {
 const replace = (args: unknown[], index: number, value: unknown) => args.map((x, i) => i === index ? value : x);
 const snapshotPreserved = (sim: AccountSim) => {
   const l = sim.ledger();
-  return { mode: l.bootstrap_mode, network: l.bootstrap_network, enc: l.enc_key, recovery: l.recovery_pk,
+  return { mode: l.bootstrap_mode, network: l.bootstrap_network, enc: l.enc_key, recovery: l.recovery_key_hash,
     wrap: l.recovery_wrap, version: l.recovery_version, session: l.recovery_session, phi: [...l.recovery_phi],
     phiLength: l.recovery_phi_len, veto: l.veto_window, pending: l.pending_recovery, pendingEntry: l.pending_entry,
-    pendingKey: l.pending_recovery_pk, pendingTime: l.pending_not_before, balances: [...l.unshielded_balances],
+    pendingKey: l.pending_recovery_key_hash, pendingTime: l.pending_not_before, balances: [...l.unshielded_balances],
     inbox: [...l.inbox], inboxCount: l.inbox_count, grants: [...l.grants], grantGeneration: l.grant_generation };
 };
 
@@ -140,7 +140,7 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
 
 test('B01/B07/B08: deploy first, deposit before activation, install exactly one target and preserve unrelated state', async () => {
   const f = await dormant();
-  assert.equal(f.sim.ledger().spec_version, 8n);
+  assert.equal(f.sim.ledger().spec_version, 9n);
   assert.equal(f.sim.ledger().next_device_id, 0n);
   assert.equal(f.sim.ledger().booted, false);
   assert.equal(f.sim.ledger().devices.size(), 0n);

@@ -8,7 +8,7 @@
 // runs in the simulator (recovery-sim.ts); the end-to-end flow runs on a
 // node (recovery-conformance.ts).
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import { runScenario, step } from './runner.js';
 import { AccountSim } from './sim.js';
@@ -17,7 +17,8 @@ import { deviceAtId, JubjubDevice, jubjubChallenges, JUBJUB_R, type CallContext 
 import {
   recoveryKey,
   recoveryScalar,
-  matchesRecoveryPk,
+  recoveryKeyHash,
+  matchesRecoveryKeyHash,
   eqPoint,
   recoverSubmitChallenge,
   signRecoverSubmit,
@@ -129,21 +130,22 @@ await runScenario('recovery-offline', async () => {
   );
 
   step('trial assignment when the roster record is lost (§6 step 1)');
-  const commitment = recoveryKey(s.field).pk;
+  const pk = recoveryKey(s.field).pk;
+  const commitment = recoveryKeyHash(pk);
   const bare = [shares[4].sigma, shares[0].sigma, shares[2].sigma]; // shuffled, unindexed
   const hit = reconstructByTrial(phi, bare, t, guardians.length, (candidate) =>
-    matchesRecoveryPk(candidate, commitment),
+    matchesRecoveryKeyHash(candidate, commitment),
   );
   assert(hit !== null && hit.secret === s.field, 'indices recovered by trial against the recovery key');
   const junk = [1n, 2n, 3n];
   assert(
-    reconstructByTrial(phi, junk, t, guardians.length, (candidate) => matchesRecoveryPk(candidate, commitment)) === null,
+    reconstructByTrial(phi, junk, t, guardians.length, (candidate) => matchesRecoveryKeyHash(candidate, commitment)) === null,
     'trial assignment fails cleanly on garbage shares',
   );
 
   step('gate key (§2): P = s·G, deterministic, binding, reduced into r_J');
-  assert(eqPoint(commitment, recoveryKey(s.bytes).pk), 'the key is the same from the field element and its canonical bytes');
-  assert(!eqPoint(commitment, recoveryKey(newRecoverySecret().field).pk), 'distinct secrets give distinct keys');
+  assert(eqPoint(pk, recoveryKey(s.bytes).pk), 'the key is the same from the field element and its canonical bytes');
+  assert(!eqPoint(pk, recoveryKey(newRecoverySecret().field).pk), 'distinct secrets give distinct keys');
   assert(recoveryScalar(FQ - 1n) < JUBJUB_R, 'a secret above r_J is reduced into the scalar field');
   assert(eqPoint(recoveryKey(FQ - 1n).pk, recoveryKey(recoveryScalar(FQ - 1n)).pk), 'the reduction is what the key is computed over');
   let zero = false;
@@ -158,21 +160,25 @@ await runScenario('recovery-offline', async () => {
   {
     const fakeLedger = {
       recovery_version: 2n,
-      recovery_pk: commitment,
+      recovery_key_hash: commitment,
       recovery_session: sid,
       recovery_phi_len: 3n,
       recovery_phi: { lookup: (k: bigint) => phi[Number(k) - 1] },
       recovery_wrap: new Uint8Array(64),
     };
-    let refused = '';
-    try {
-      readArtefactSet(fakeLedger);
-    } catch (e) {
-      refused = String(e);
+    for (const changes of [{ recovery_version: 1n }, { recovery_version: 3n },
+      { recovery_key_hash: new Uint8Array(32) }, { recovery_key_hash: new Uint8Array(31) }]) {
+      let refused = false;
+      try {
+        readArtefactSet({ ...fakeLedger, ...changes });
+      } catch {
+        refused = true;
+      }
+      assert(refused, 'the v2 reader refuses unsupported versions and invalid hashes');
     }
-    assert(refused.includes('not implemented'), 'a v2 artefact set is refused rather than best-effort parsed');
-    const v1 = readArtefactSet({ ...fakeLedger, recovery_version: 1n });
-    assert(v1.phi.length === 3 && v1.phi[0] === phi[0] && v1.phi[2] === phi[2], 'the v1 reader returns the shares in slot order');
+    const v2 = readArtefactSet(fakeLedger);
+    assert(v2.phi.length === 3 && v2.phi[0] === phi[0] && v2.phi[2] === phi[2], 'the v2 reader returns the shares in slot order');
+    assert(eqBytes(v2.recoveryKeyHash, commitment), 'the reader returns the public hash');
   }
 
   step('wrap container v1 (§8)');
@@ -213,20 +219,33 @@ await runScenario('recovery-offline', async () => {
       'v1 share derivation matches the Rust fork',
     );
 
-    // The recover-gate challenge over fixed fixtures: the vector the MIP
-    // quotes (section 6 step 4), so an independent contract or signer can
-    // check its preimage layout without a node. Points are small multiples
-    // of the generator; the address is 0x22 repeated.
+    step('independent SHA-256 vectors for the v2 commitment and recovery signatures');
+    // Encode the v2 transcript independently of the Compact hash helpers.
     const G = (k: bigint) => pureCircuits.compute_public_point_with_jubjub(k);
     const vecAddr = { bytes: new Uint8Array(32).fill(0x22) };
+    const sha = (...parts: Uint8Array[]) => createHash('sha256').update(Buffer.concat(parts)).digest();
+    const tag = (value: string) => {
+      const bytes = Buffer.alloc(64);
+      bytes.write(value, 'ascii');
+      return sha(bytes);
+    };
+    const point = (k: bigint) => Buffer.concat([fieldToBytes(G(k).x), fieldToBytes(G(k).y)]);
+    const hash = (k: bigint) => sha(tag('midnight:account:recovery:key:jubjub:v1'), point(k));
+    const current = recoveryKeyHash(G(1n)), next = recoveryKeyHash(G(5n));
+    assert(eqBytes(current, hash(1n)) && eqBytes(next, hash(5n)), 'hash binds the scheme and both canonical coordinates');
+    assert(Buffer.from(current).toString('hex') === '4be9ea705950effe35980374950c32063e058ca09c0eb11ed991d57db6c9c902',
+      'JubJub recovery commitment vector for G');
+    const bindings = Buffer.alloc(28);
+    bindings.writeUInt32LE(1);
+    bindings.writeBigUInt64LE(7n, 4);
+    bindings.writeBigUInt64LE(1_800_000_000n, 12);
     const vecChallenge = pureCircuits.challenge_recover_submit(
-      vecAddr, G(1n), G(2n), G(3n), G(4n), G(5n), 1n, 7n, 1_800_000_000n, 0n,
+      vecAddr, current, G(2n), G(3n), G(4n), next, 1n, 7n, 1_800_000_000n, 0n,
     );
-    assert(
-      Buffer.from(vecChallenge).toString('hex') ===
-        '16ebd49d1f2b69139f06c46587eacd4f0bbdb7fb203113503143f624b65afae2',
-      'recover-gate challenge vector (P=1G, R_P=2G, Q=3G, R_Q=4G, P\'=5G, epoch 1, nonce 7, bound 1800000000, grind 0)',
-    );
+    assert(eqBytes(vecChallenge, sha(tag('midnight:account:recovery:submit:v2'), vecAddr.bytes,
+      hash(1n), point(2n), point(3n), point(4n), hash(5n), bindings)), 'v2 challenge binds both hashes in order');
+    assert(Buffer.from(vecChallenge).toString('hex') === 'a294b2cf9528c84d60a131c4b1aa6de12853f54457685457b935e84487a0a882',
+      'v2 recovery challenge vector');
     assert(
       Buffer.from(pureCircuits.challenge_recover_cancel_with_jubjub(vecAddr, G(2n), G(1n), 7n, 0n)).toString('hex') ===
         'b44a176275e796dc11313d2d6c7ce80859e5cda5f5e37c738ae97b46745be14b',
@@ -236,11 +255,11 @@ await runScenario('recovery-offline', async () => {
 
   step('challenge domain separation for the new operations (AUTH-3)');
   const device = deviceAtId(JubjubDevice.generate(), 0n);
-  const sim = await AccountSim.create({ initialRecoveryPk: commitment, initialWrap: wrap, vetoWindowSeconds: 1n });
+  const sim = await AccountSim.create({ initialRecoveryPk: pk, initialWrap: wrap, vetoWindowSeconds: 1n });
   const ctx: CallContext = { snapshot: sim.ledger(), contractAddress: addr, authNonce: 0n };
   const phiTuple = [phi[0], phi[1], phi[2], 0n] as const;
   const publishBuilder = jubjubChallenges.publishRecoverySession(
-    ctx, device.pk, commitment, sid, phiTuple, 3n, wrap,
+    ctx, device.pk, pk, sid, phiTuple, 3n, wrap,
   );
   const cancelBuilder = jubjubChallenges.recoverCancel(ctx, device.pk);
   const auth = device.sign(publishBuilder, 0n);
@@ -252,7 +271,7 @@ await runScenario('recovery-offline', async () => {
   assert(
     !eqBytes(
       publishBuilder(auth.sig_r, auth.grind_nonce),
-      jubjubChallenges.publishRecoverySession(ctx, device.pk, commitment, sid, phiTuple, 3n, otherWrap)(
+      jubjubChallenges.publishRecoverySession(ctx, device.pk, pk, sid, phiTuple, 3n, otherWrap)(
         auth.sig_r, auth.grind_nonce,
       ),
     ),
@@ -261,7 +280,7 @@ await runScenario('recovery-offline', async () => {
   assert(
     !eqBytes(
       publishBuilder(auth.sig_r, auth.grind_nonce),
-      jubjubChallenges.publishRecoverySession(ctx, device.pk, commitment, sid, [phiTuple[0], phiTuple[1], phiTuple[2], 1n], 3n, wrap)(
+      jubjubChallenges.publishRecoverySession(ctx, device.pk, pk, sid, [phiTuple[0], phiTuple[1], phiTuple[2], 1n], 3n, wrap)(
         auth.sig_r, auth.grind_nonce,
       ),
     ),
@@ -272,25 +291,25 @@ await runScenario('recovery-offline', async () => {
   {
     const successor = JubjubDevice.generate();
     const nextPk = recoveryKey(newRecoverySecret().field).pk;
-    const build = recoverSubmitChallenge(ctx, commitment, successor.pk, nextPk, 1n, 1_800_000_000n);
+    const build = recoverSubmitChallenge(ctx, pk, successor.pk, nextPk, 1n, 1_800_000_000n);
     const r1 = JubjubDevice.generate().pk;
     const r2 = JubjubDevice.generate().pk;
     const base = build(r1, r2, 0n);
     assert(!eqBytes(base, publishBuilder(r1, 0n)) && !eqBytes(base, cancelBuilder(r1, 0n)), 'submit tag separates from publish and cancel');
     assert(!eqBytes(base, build(r2, r1, 0n)), 'the two nonce points are bound in order');
-    assert(!eqBytes(base, recoverSubmitChallenge(ctx, commitment, successor.pk, nextPk, 1n, 1_800_000_001n)(r1, r2, 0n)), 'the wall-clock bound is bound');
-    assert(!eqBytes(base, recoverSubmitChallenge(ctx, commitment, successor.pk, nextPk, 2n, 1_800_000_000n)(r1, r2, 0n)), 'the post-bump epoch is bound');
-    assert(!eqBytes(base, recoverSubmitChallenge({ ...ctx, authNonce: 1n }, commitment, successor.pk, nextPk, 1n, 1_800_000_000n)(r1, r2, 0n)), 'the authorisation nonce is bound');
-    assert(!eqBytes(base, recoverSubmitChallenge(ctx, commitment, JubjubDevice.generate().pk, nextPk, 1n, 1_800_000_000n)(r1, r2, 0n)), 'the successor key is bound');
-    assert(!eqBytes(base, recoverSubmitChallenge(ctx, commitment, successor.pk, recoveryKey(newRecoverySecret().field).pk, 1n, 1_800_000_000n)(r1, r2, 0n)), "the successor recovery key P' is bound");
+    assert(!eqBytes(base, recoverSubmitChallenge(ctx, pk, successor.pk, nextPk, 1n, 1_800_000_001n)(r1, r2, 0n)), 'the wall-clock bound is bound');
+    assert(!eqBytes(base, recoverSubmitChallenge(ctx, pk, successor.pk, nextPk, 2n, 1_800_000_000n)(r1, r2, 0n)), 'the post-bump epoch is bound');
+    assert(!eqBytes(base, recoverSubmitChallenge({ ...ctx, authNonce: 1n }, pk, successor.pk, nextPk, 1n, 1_800_000_000n)(r1, r2, 0n)), 'the authorisation nonce is bound');
+    assert(!eqBytes(base, recoverSubmitChallenge(ctx, pk, JubjubDevice.generate().pk, nextPk, 1n, 1_800_000_000n)(r1, r2, 0n)), 'the successor key is bound');
+    assert(!eqBytes(base, recoverSubmitChallenge(ctx, pk, successor.pk, recoveryKey(newRecoverySecret().field).pk, 1n, 1_800_000_000n)(r1, r2, 0n)), "the successor recovery key P' is bound");
     assert(!eqBytes(base, recoverSubmitChallenge(ctx, nextPk, successor.pk, nextPk, 1n, 1_800_000_000n)(r1, r2, 0n)), 'the stored recovery key is bound');
 
-    step('signing a submission discloses signatures only (REC-6, REC-11)');
+    step('a submission hands the prover the opening and signatures without the signing secrets (REC-6, REC-11)');
     const auth2 = signRecoverSubmit(recoveryKey(s.field), successor, build, {
       successorRecoveryPk: nextPk, expectedEpoch: 0n, expectedNonce: 0n, nowUpper: 1_800_000_000n,
     });
     const args = recoverSubmitArgs(auth2);
-    assert(args.length === 10, 'ten circuit arguments');
+    assert(args.length === 11 && eqPoint(auth2.recovery_pk, pk), 'the prover receives the correct opening');
     assert(!args.includes(s.field) && !args.includes(recoveryScalar(s.field)) && !args.includes(successor.sk), 'no scalar secret among the arguments');
     assert(auth2.sig_s_recovery < JUBJUB_R && auth2.sig_s_successor < JUBJUB_R, 'both response scalars are canonical');
     assert(bytesBelowOrder(build(auth2.sig_r_recovery, auth2.sig_r_successor, auth2.grind_nonce)), 'the ground challenge reads below r_J');

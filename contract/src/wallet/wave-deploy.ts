@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (73 circuits in schema 8):
+// deploys in budgeted waves (73 circuits in schema 9):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -145,7 +145,7 @@ export function accountExecutable(
   const ids = new Set<string>(executable.getProvableCircuitIds());
   const roster = allCircuits();
   if (ids.size !== roster.length || roster.some(id => !ids.has(id))) {
-    throw new Error('account_not_capable: schema 8 account bundle required');
+    throw new Error('account_not_capable: schema 9 account bundle required');
   }
   return executable;
 }

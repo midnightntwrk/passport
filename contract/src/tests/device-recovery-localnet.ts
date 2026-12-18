@@ -1,4 +1,4 @@
-// Live schema 8 regression. Only the local development network is supported.
+// Live schema 9 regression. Only the local development network is supported.
 // Receipt checks run against the indexer and the node. Invalid calls are
 // rejected during wallet preflight or circuit construction, before submission.
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ import {
   deriveShare, guardianSecretFromPrf, newRecoverySecret, newSessionNonce, reconstruct, sealWrap, split,
 } from '../wallet/recovery.js';
 import {
-  readArtefactSet, recoveryKey, recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit,
+  readArtefactSet, recoveryKey, recoveryKeyHash, recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit,
 } from '../wallet/recovery-gate.js';
 import {
   deviceAtId, deviceEnrolmentEntry, JubjubDevice, JubjubGrantee, jubjubChallenges,
@@ -73,7 +73,9 @@ await runScenario('device-recovery-localnet', async () => {
     assert.deepEqual(Buffer.from(installed.operation(circuit)!.verifierKey), Buffer.from(key), circuit);
     verifierHashes[circuit] = digest(key);
   }
-  assert.equal((await account.ledgerState()).spec_version, 8n);
+  const initial = readAccountLedger(deployed.data);
+  assert.equal(initial.spec_version, 9n);
+  assert.deepEqual(initial.recovery_key_hash, recoveryKeyHash(recoveryKey(birth.field).pk));
   console.log('  verified', roster.length, 'installed verifiers at', account.address);
 
   const receipts: unknown[] = [], refusals: unknown[] = [];
@@ -120,8 +122,9 @@ await runScenario('device-recovery-localnet', async () => {
 
   function sign(state: Ledger, secret: bigint, nowUpper = now() + 900n) {
     const ctx = { contractAddress: account.addressBytes, authNonce: state.recovery_revision, snapshot: state };
-    return signRecoverSubmit(recoveryKey(secret), successor,
-      recoverSubmitChallenge(ctx, state.recovery_pk, successor.pk, nextRecovery, state.device_epoch + 1n, nowUpper),
+    const signer = recoveryKey(secret);
+    return signRecoverSubmit(signer, successor,
+      recoverSubmitChallenge(ctx, signer.pk, successor.pk, nextRecovery, state.device_epoch + 1n, nowUpper),
       { successorRecoveryPk: nextRecovery, expectedEpoch: state.device_epoch,
         expectedNonce: state.recovery_revision, nowUpper });
   }
@@ -145,6 +148,7 @@ await runScenario('device-recovery-localnet', async () => {
     wrap: sealWrap(recovery.bytes, account.addressBytes, viewing.secretKey),
   }));
   assert.ok(published.recovery_revision > changed.recovery_revision);
+  assert.deepEqual(published.recovery_key_hash, recoveryKeyHash(recoveryKey(recovery.field).pk));
   await refused('previous recovery session', () => submit(beforeSession), /stale recovery revision/);
 
   step('co-sign now and retain the original bundle through unrelated owner actions');
@@ -195,6 +199,8 @@ await runScenario('device-recovery-localnet', async () => {
   assert.equal(removed.view_revision, published.view_revision);
   const pending = await record('submit retained recovery', await submit(approval));
   assert.ok(pending.pending_recovery);
+  assert.deepEqual(pending.pending_recovery_key_hash, recoveryKeyHash(nextRecovery));
+  assert.deepEqual(pending.recovery_key_hash, published.recovery_key_hash);
   assert.equal(pending.pending_not_before, approval.now_upper + windowSeconds);
   assert.ok(pending.recovery_revision > removed.recovery_revision);
   await refused('early finalisation', () => account.recoverFinalise(), /veto window still open/);
@@ -202,6 +208,8 @@ await runScenario('device-recovery-localnet', async () => {
   assert.ok(!vetoed.pending_recovery && vetoed.pending_not_before === 0n);
   assert.equal(vetoed.device_epoch, published.device_epoch);
   assert.ok(vetoed.recovery_revision > pending.recovery_revision);
+  assert.deepEqual(vetoed.pending_recovery_key_hash, new Uint8Array(32));
+  assert.deepEqual(vetoed.recovery_key_hash, published.recovery_key_hash);
   await refused('replay after veto', () => submit(approval), /stale recovery revision/);
 
   step('a fresh recovery can finalise after its signed window');
@@ -212,6 +220,8 @@ await runScenario('device-recovery-localnet', async () => {
   const recovered = await record('finalise', await account.recoverFinalise());
   assert.equal(recovered.device_epoch, published.device_epoch + 1n);
   assert.ok(recovered.recovery_revision > second.recovery_revision);
+  assert.deepEqual(recovered.pending_recovery_key_hash, new Uint8Array(32));
+  assert.deepEqual(recovered.recovery_key_hash, recoveryKeyHash(nextRecovery));
   assert.equal(recovered.device_count, 1n);
   assert.ok(!recovered.pending_recovery && recovered.grant_issuers.isEmpty());
   assert.deepEqual(recovered.devices.lookup(0n), successor.entryAt(account.addressBytes, recovered.device_epoch, 0n));
@@ -253,7 +263,7 @@ await runScenario('device-recovery-localnet', async () => {
 
   const source = (path: string) => readFileSync(new URL(path, import.meta.url));
   const info = JSON.parse(source('../../contracts/managed/account/compiler/contract-info.json').toString());
-  writeEvidence({ testId: 'schema-8', name: 'device-recovery-localnet', verdict: 'PASS',
+  writeEvidence({ testId: 'schema-9', name: 'device-recovery-localnet', verdict: 'PASS',
     description: 'Retain recovery across device activity, veto and recover, then append with each owner scheme after a viewing-key change.',
     note: 'Each receipt includes the account state at the indexed transaction block. Its hash matches the local node. Refusals are local.',
     details: { gitCommit, dirty: gitStatus === null ? null : gitStatus !== '', finality,

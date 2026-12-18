@@ -21,7 +21,7 @@ import { deviceAtId,
   jubjubChallenges, jubjubGrantChallenges, scopeArgs, scopeDigest, spendScope,
 } from '../wallet/signer.js';
 import { FQ } from '../wallet/recovery.js';
-import { recoverSubmitChallenge } from '../wallet/recovery-gate.js';
+import { recoverSubmitChallenge, recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { generateEncKeyPair, sealInboxEntry, openInboxEntry } from '../wallet/inbox.js';
 
@@ -66,7 +66,7 @@ class Sim {
   static async create(boot = owner.bootCommitment(salt), recovery = owner.pk, enc = generateEncKeyPair().publicKey) {
     const s = new Sim();
     const init = await s.contract.initialState(createConstructorContext(s.privateState, s.coinPk),
-      boot, enc, recovery, zero(64), 60n, 0n, zero(), new Uint8Array(32).fill(1));
+      boot, enc, recoveryKeyHash(recovery), zero(64), 60n, 0n, zero(), new Uint8Array(32).fill(1));
     s.state = init.currentContractState.data;
     return s;
   }
@@ -244,7 +244,7 @@ async function main() {
   for (const v of jubjub.filter(v => v.name !== 'noncanonical x=FQ')) {
     let s: Sim;
     const stored = await check('recovery/birth storage', v.name,
-      async () => { s = await Sim.create(undefined, v.pk); assert.deepEqual(s.L().recovery_pk, v.pk); }, true);
+      async () => { s = await Sim.create(undefined, v.pk); assert.deepEqual(s.L().recovery_key_hash, recoveryKeyHash(v.pk)); }, true);
     if (!stored) continue;
     await s.activate();
     const challenge = recoverSubmitChallenge(s.context(), v.pk, successor.pk, freshRecovery, 1n, BigInt(s.now));
@@ -254,7 +254,7 @@ async function main() {
     assert.equal(a.grind_nonce, b.grind_nonce);
     await check('recovery/submit stored key', v.name,
       () => s.call('recover_submit', successor.pk, freshRecovery, 0n, 0n, BigInt(s.now),
-        a.sig_r, a.sig_s, b.sig_r, b.sig_s, a.grind_nonce), v.expected, s);
+        a.sig_r, a.sig_s, b.sig_r, b.sig_s, a.grind_nonce, v.pk), v.expected, s);
   }
 
   // Bind each raw R into the challenge and compute the response deliberately;
@@ -289,7 +289,7 @@ async function main() {
       assert.equal(a.grind_nonce, b.grind_nonce);
       await check(`recovery/${field}`, v.name,
         () => s.call('recover_submit', nextDevice, nextRecovery, 0n, 0n, BigInt(s.now),
-          a.sig_r, a.sig_s, b.sig_r, b.sig_s, a.grind_nonce), v.expected, s);
+          a.sig_r, a.sig_s, b.sig_r, b.sig_s, a.grind_nonce, owner.pk), v.expected, s);
     }
   }
 
@@ -347,7 +347,7 @@ async function extendedChecks() {
     const a = schnorr(owner.sk, (r, g) => build(r, rs, g), rr, nr);
     const b = schnorr(successor.sk, (r, g) => build(rr, r, g), rs, ns);
     assert.equal(a.grind_nonce, b.grind_nonce);
-    const args = [successor.pk, freshRecovery, 0n, 0n, BigInt(s.now), rr, a.sig_s, rs, b.sig_s, a.grind_nonce];
+    const args = [successor.pk, freshRecovery, 0n, 0n, BigInt(s.now), rr, a.sig_s, rs, b.sig_s, a.grind_nonce, owner.pk];
     await check('signature/recovery announcement', `recovery nonce=${nr}, successor nonce=${ns}`,
       () => s.call('recover_submit', ...args.slice(0, 6), (a.sig_s + 1n) % JUBJUB_R, ...args.slice(7)), false, s);
     await check('signature/recovery announcement', `recovery nonce=${nr}, successor nonce=${ns}`,

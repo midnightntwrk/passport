@@ -1,10 +1,9 @@
 // The recovery gate, client half (recovery MIP §2, §6, REC-11).
 //
-// The gate commitment is a public key P = s·G on JubJub, and the recover
-// circuit verifies a Schnorr signature under it plus a co-signature by the
-// successor device key over the same challenge. Nothing here ever hands
-// `s` or the successor scalar to a proof: the two signatures are the only
-// private inputs recover_submit takes, so the proof may be delegated.
+// The ledger holds a scheme-specific hash of P = s·G. A submission opens
+// the commitment with P and proves both Schnorr signatures over one
+// challenge. A delegated prover sees the points and signatures, but
+// neither signing scalar. Use a trusted prover to keep the points private.
 //
 // The recovery key reuses the JubJub device signer: same curve, same
 // grinding rule (the challenge hash must read below the subgroup order for
@@ -38,11 +37,16 @@ export function eqPoint(a: JubjubPoint, b: JubjubPoint): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
-/** Candidate verification for reconstruction and trial assignment (§6
- *  steps 1 and 2): does this candidate secret open the stored key? */
-export function matchesRecoveryPk(candidate: bigint, stored: JubjubPoint): boolean {
+/** Shared by the deployer and BUSS readers. Only the hash goes on chain. */
+export function recoveryKeyHash(pk: JubjubPoint): Uint8Array {
+  return pureCircuits.recovery_key_hash_with_jubjub(pk);
+}
+
+/** Does the reconstructed candidate open the on-chain commitment? */
+export function matchesRecoveryKeyHash(candidate: bigint, stored: Uint8Array): boolean {
   try {
-    return eqPoint(recoveryKey(candidate).pk, stored);
+    const digest = recoveryKeyHash(recoveryKey(candidate).pk);
+    return stored instanceof Uint8Array && stored.length === digest.length && digest.every((b, i) => b === stored[i]);
   } catch {
     return false;
   }
@@ -68,12 +72,13 @@ export interface RecoverSubmitAuthorisation {
   sig_r_successor: JubjubPoint;
   sig_s_successor: bigint;
   grind_nonce: bigint;
+  recovery_pk: JubjubPoint;
 }
 
 export function recoverSubmitArgs(a: RecoverSubmitAuthorisation): unknown[] {
   return [
     a.successor_pk, a.successor_recovery_pk, a.expected_epoch, a.expected_nonce, a.now_upper,
-    a.sig_r_recovery, a.sig_s_recovery, a.sig_r_successor, a.sig_s_successor, a.grind_nonce,
+    a.sig_r_recovery, a.sig_s_recovery, a.sig_r_successor, a.sig_s_successor, a.grind_nonce, a.recovery_pk,
   ];
 }
 
@@ -128,6 +133,7 @@ export function signRecoverSubmit(
     sig_r_successor: sigRSuccessor,
     sig_s_successor: sSuccessor,
     grind_nonce: grindNonce,
+    recovery_pk: recovery.pk,
   };
 }
 
@@ -140,20 +146,22 @@ export function recoverSubmitChallenge(
   postEpoch: bigint,
   nowUpper: bigint,
 ): RecoverSubmitChallengeBuilder {
+  const currentHash = recoveryKeyHash(recoveryPk);
+  const successorHash = recoveryKeyHash(successorRecoveryPk);
   return (sigRRecovery, sigRSuccessor, grind) =>
     pureCircuits.challenge_recover_submit(
-      approvalDomain(ctx, 'view'), recoveryPk, sigRRecovery, successorPk, sigRSuccessor,
-      successorRecoveryPk, postEpoch, ctx.authNonce, nowUpper, grind,
+      approvalDomain(ctx, 'view'), currentHash, sigRRecovery, successorPk, sigRSuccessor,
+      successorHash, postEpoch, ctx.authNonce, nowUpper, grind,
     );
 }
 
 // ── The artefact set, read with its version checked (§10) ──────────────────
 
-export const ARTEFACT_SET_VERSION = 1n;
+export const ARTEFACT_SET_VERSION = 2n;
 
 export interface ArtefactSet {
   version: bigint;
-  recoveryPk: JubjubPoint;
+  recoveryKeyHash: Uint8Array;
   sessionId: Uint8Array;
   /** The published public shares, in slot order 1..phi_len. */
   phi: bigint[];
@@ -164,7 +172,7 @@ export interface ArtefactSet {
  *  drill can hand it a ledger it made up. */
 export type ArtefactLedger = Pick<
   Ledger,
-  'recovery_version' | 'recovery_pk' | 'recovery_session' | 'recovery_phi_len' | 'recovery_wrap'
+  'recovery_version' | 'recovery_key_hash' | 'recovery_session' | 'recovery_phi_len' | 'recovery_wrap'
 > & { recovery_phi: { lookup(key: bigint): bigint } };
 
 /**
@@ -180,11 +188,15 @@ export function readArtefactSet(l: ArtefactLedger): ArtefactSet {
       `(implements v${ARTEFACT_SET_VERSION}); refusing a best-effort parse (recovery MIP section 10)`,
     );
   }
+  const hash = l.recovery_key_hash;
+  if (!(hash instanceof Uint8Array) || hash.length !== 32 || hash.every(b => b === 0)) {
+    throw new Error('invalid recovery key hash');
+  }
   const phi: bigint[] = [];
   for (let k = 1n; k <= l.recovery_phi_len; k++) phi.push(l.recovery_phi.lookup(k));
   return {
     version: l.recovery_version,
-    recoveryPk: l.recovery_pk,
+    recoveryKeyHash: hash.slice(),
     sessionId: l.recovery_session,
     phi,
     wrap: l.recovery_wrap,

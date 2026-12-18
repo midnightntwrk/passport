@@ -6,7 +6,7 @@ This README describes the implementation, its validation, and known limitations.
 The canonical MIPs define the standards. This repository supplies a reference
 implementation, tests, and dated evidence, including known deviations.
 
-**Schema 8 uses a draft grant policy.** The wallet implements
+**Schema 9 uses a draft grant policy.** The wallet implements
 the [local proposal for same-account key reuse](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
 [Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
 require an authoriser to refuse a grantee key it knows is a device key on
@@ -28,7 +28,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Schema 8 accounts can commit to
+**Signed first-passkey bootstrap.** Schema 9 accounts can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -48,13 +48,15 @@ Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 8`**. The deployment roster has **73 on-chain circuits**.
-Schema 8 assigns an independent signing nonce to every enrolment on all
+The constructor sets **`spec_version = 9`**. The deployment roster has **73 on-chain circuits**.
+Schema 9 assigns an independent signing nonce to every enrolment on all
 three owner arms. See [device IDs](#device-ids).
-**The reference wallet supports schema 8 only.** Connection checks the live
+**The reference wallet supports schema 9 only.** Connection checks the live
 layout and version before accessing private state. Deployment and resume use
-the schema 8 roster. For an earlier pre-release account or checkpoint, deploy
-a fresh account and set up its recovery, devices and grants again. The wallet
+the schema 9 roster. For an earlier pre-release account or checkpoint, deploy
+a fresh account and set up its recovery, devices and grants again.
+Use a new recovery secret. Hashing a previously published key cannot
+remove it from chain history. The wallet
 provides no migration of balances, grants or addresses.
 
 See [withdrawing from an earlier account](#withdrawing-from-an-earlier-account)
@@ -70,7 +72,7 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 8 and the recognised payment verifier keys on both sides. It also
+schema 9 and the recognised payment verifier keys on both sides. It also
 reads the recipient ledger and rechecks its round before proving. A matching
 deposit verifier alone cannot establish a supported ledger layout. Before
 requesting approval, the wallet checks that the accounts are distinct
@@ -146,7 +148,7 @@ settlement under concurrent payers still need separate evidence. Run
 regressions alongside the new offline cases.
 
 Run `npm run test:unshielded-contract-keyed` after a keyed build to test payments
-between two schema 8 accounts. The proving provider needs the payer's proving keys.
+between two schema 9 accounts. The proving provider needs the payer's proving keys.
 
 For public reads, use `readAccountLedger(state.data)` to check the layout and
 `spec_version` before reading fields. For example,
@@ -197,7 +199,7 @@ supports owner withdrawals. Check the bundle against the actual deployment.
 2. Withdraw to a wallet you control using `withdrawUnshielded` for each
    asset and `withdrawShielded` for each held coin. Reconcile any remaining
    change. Verify receipt and the remaining balances before retiring access.
-3. Deploy and verify a fresh schema 8 account on the same network. Set up
+3. Deploy and verify a fresh schema 9 account on the same network. Set up
    recovery, then fund it from the receiving wallet with `depositUnshielded`
    or `depositShielded`. Recreate only the devices and grants you still need.
 
@@ -409,6 +411,19 @@ Supply `opts.recovery` at deployment or publish a usable recovery session
 while a trusted device is available. The default deployment discards the
 generated birth secret.
 
+**Schema 9 publishes a 32-byte hash of the recovery verification key.**
+The wallet hashes the birth point before deployment. A guardian session
+publishes a new hash, and submission proves that the reconstructed point
+opens the current hash. A veto clears the pending hash. Finalisation
+promotes it without asking for the point again. See the
+[encoding and compatibility notes](../docs/mps-mip/mips/mip-xxxx-account-recovery.md#schema-9-recovery-key-commitments).
+
+Keep recovery keys separate from keys used elsewhere. A delegated prover
+can see the private circuit inputs, including the recovery points and
+signatures. Prove locally if the prover must not see them. Hashing limits
+public exposure. The signature and proof systems still rely on elliptic
+curves and provide no end-to-end post-quantum guarantee.
+
 **Ordinary use does not cancel a signed recovery.** A co-signed
 `recover_submit` can still land after a withdrawal, grant operation, device
 addition, removal or credential rotation. An enrolled owner can still
@@ -492,7 +507,7 @@ when the delegate rotates keys.
 
 | Event | What the dApp should do |
 |---|---|
-| The owner replaces an enrolled device | In schema 8, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
+| The owner replaces an enrolled device | In schema 9, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
@@ -532,7 +547,7 @@ belong to upstream submission/numbering, not a locally invented number.
 
 The [draft register](../docs/mps-mip/README.md) tracks canonical links.
 Implementation and evidence are distinct from publication, independent review,
-and Path to Active acceptance. The wallet checks for schema 8 before
+and Path to Active acceptance. The wallet checks for schema 9 before
 collecting a grant signature or submitting a pre-signed issuance. Every
 grant scope includes `caller_commit`, even for unrestricted grants.
 
@@ -839,13 +854,13 @@ whole-wallet recovery.
 
 ## Known issues and remaining validation
 
-1. **Revocation covers one enrolment.** Schema 8 removes the ID and
+1. **Revocation covers one enrolment.** Schema 9 removes the ID and
    disables grants issued by that ID. The same key can remain enrolled
    under another ID. See [device IDs](#device-ids) and the historical
    schema-6 behaviour in erratum 8.
 2. **Key validity at enrolment differs from validity at use.** Opaque device
    entries/grant IDs can commit unusable keys. The constructor can store an
-   invalid birth recovery key that is refused later. Weak signer-key guards,
+   unusable birth hash that cannot open the gate. Weak signer-key guards,
    runtime decoding, and native proof constraints are different layers;
    the [ECC review](../research/passport-ecc-validation.md) maps them.
    JubJub's `[8]pk != O` rejects small-order keys but does not itself prove
@@ -1035,12 +1050,12 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:custody-shielded`, `test:custody-discovery`, `test:custody-payments`, `test:leak-audit` | MIP-0012 Testing 1–5, 7–8; historical receipts in `evidence/cust-*.json`. |
 | `test:custody-unshielded` | MIP-0012 Testing 6; distinguish its NIGHT funding from non-native grant tests. |
 | `test:grants-offline`, `test:grants-conformance`, `test:grants-unshielded` | [E1](GRANTS-E1.md), [E2](GRANTS-E2.md), [E3](GRANTS-E3.md), and `evidence/grants-e4-*.json`; later additions are in [GRANTS-COMPLETION.md](GRANTS-COMPLETION.md). `GRANTS_E2_GROUPS` and `GRANTS_E4_GROUPS` truncate their own scenario sequences; they do not select recovery scenarios. |
-| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 8 grant issuance, rejection of archived accounts and immediate caller checks. |
+| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 9 grant issuance, rejection of archived accounts and immediate caller checks. |
 | `test:p256-offline`, `test:p256`, `test:p256-browser`, `verify:p256-browser` | Fixed WebAuthn profile, proving samples, interactive real-browser experiment and recorded-assertion verification; [profile and evidence](WEBAUTHN.md). |
 | `test:ledger-flex-offline`, `test:ledger-flex-grant` | Captured Ledger signature checks and an interactive localnet grant spend/revocation experiment; [setup and evidence boundaries](WEBAUTHN.md#ledger-flex-grant-experiment). |
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
-| `test:device-recovery-localnet` | Check all schema 8 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
+| `test:device-recovery-localnet` | Check all schema 9 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
 | `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
 
 FROST committee signing is outside these account suites. General browser
@@ -1069,7 +1084,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. Schema 8 supports mode 0.
+   envelope/policy fields where required. Schema 9 supports mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.
@@ -1126,7 +1141,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    clean key-generation run. The explicit future-epoch, differing-counter,
    pending-device-enrolment and all-scheme retirement matrix remains broader
    than that run. Individual device removal remains separate (erratum 8).
-8. **Historical behaviour through schema 6.** See [schema 8](#device-ids) for the current enrolment and issuer rules.
+8. **Historical behaviour through schema 6.** See [schema 9](#device-ids) for the current enrolment and issuer rules.
 
    **MIP-0013 §6 removal removes an entry, not a device, so revocation does
    not revoke.** The device set holds single-use entries and carries no

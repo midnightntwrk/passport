@@ -68,7 +68,7 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   const owner = softwarePasskey(), delegate = softwarePasskey();
   const initial = deviceAtId(owner.device, 0n);
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), initial, generateEncKeyPair());
-  assert.equal((await account.ledgerState()).spec_version, 8n);
+  assert.equal((await account.ledgerState()).spec_version, 9n);
   const snapshot = async () => {
     const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
     assert.ok(state);
