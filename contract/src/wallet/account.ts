@@ -1609,7 +1609,7 @@ export class CustodyAccount {
   }
 
   private async removeTarget(device: EnrolledDevice, target: bigint, state: Ledger): Promise<TxResult> {
-    if (typeof target !== 'bigint' || target < 0n || target > 0xffffn) throw new RangeError('device id must be a Uint16');
+    checkedDeviceId(target);
     const callerId = checkedDeviceId(device.deviceId);
     if (target === callerId) throw new Error('cannot remove the authorising device');
     if (!state.devices.member(target)) throw new Error('unknown device entry');
@@ -1728,16 +1728,14 @@ export class CustodyAccount {
     return { txId: txId(r) };
   }
 
+  /** Submit the ID signed in device_removal_intent. The target's rolling
+   *  entry may have changed since signing, even if its key is unchanged. */
   async removeDeviceByIdWithAuth(targetId: bigint, a: Authorisation): Promise<TxResult> {
+    checkedDeviceId(targetId);
     const name = `remove_device_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name, targetId, ...authArgs(a)));
     this.forgetDeviceId(targetId);
     return { txId: txId(r) };
-  }
-
-  /** The supplied signature must cover device_removal_intent(targetId). */
-  async removeDeviceEntryWithAuth(entry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    return this.removeDeviceByIdWithAuth(deviceIdForEntry(await this.ledgerState(), entry), a);
   }
 
   // ── Recovery (recovery MIP): the session, the gate, the veto ─────────────

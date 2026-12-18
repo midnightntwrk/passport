@@ -57,6 +57,9 @@ the schema 8 roster. For an earlier pre-release account or checkpoint, deploy
 a fresh account and set up its recovery, devices and grants again. The wallet
 provides no migration of balances, grants or addresses.
 
+See [withdrawing from an earlier account](#withdrawing-from-an-earlier-account)
+before retiring a funded deployment.
+
 Five circuits are shared, and each owner arm has its own authorisation path. The roster includes three
 `issue_auth_grant_with_<arm>` entry points and the Jubjub and k256 `authenticate_with_grant_<arm>`
 entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
@@ -182,6 +185,26 @@ scope, replay and post-revocation refusal checks passed, leaving 95 of the
 record the exact profile and build. This is a live grant-key result;
 hardware device-key operations remain a separate test.
 
+### Withdrawing from an earlier account
+
+Keep the old account's matching wallet, contract bundle, recovery material
+and private coin store available. For
+example, the [schema 6 client](https://github.com/midnightntwrk/passport/blob/606d51c78ccfa41e46580da9b6b27255cb66d588/contract/src/wallet/account.ts)
+supports owner withdrawals. Check the bundle against the actual deployment.
+
+1. Use that client to connect to the old account on its original network.
+   Verify owner access or complete recovery with the original setup.
+2. Withdraw to a wallet you control using `withdrawUnshielded` for each
+   asset and `withdrawShielded` for each held coin. Reconcile any remaining
+   change. Verify receipt and the remaining balances before retiring access.
+3. Deploy and verify a fresh schema 8 account on the same network. Set up
+   recovery, then fund it from the receiving wallet with `depositUnshielded`
+   or `depositShielded`. Recreate only the devices and grants you still need.
+
+Direct account payments across these versions are unsupported. This procedure
+requires working authorisation and network support for the original deployment.
+Creating a new account cannot unlock an inaccessible one.
+
 ### Device IDs
 
 A device ID names one enrolment within one account and recovery epoch. The public
@@ -246,6 +269,14 @@ clears all proposals. To check the target credential before removal, pass its bo
 device to `removeDevice(owner, target)`. To remove a lost device, use
 `removeDeviceById(owner, id)` with a different live signer. Only the target ID
 is needed. The caller cannot remove itself.
+
+For a pre-signed removal, keep the target ID with the approval. Sign
+`pureCircuits.device_removal_intent(targetId)` through the caller's
+`removeDevice` challenge and submit with
+`removeDeviceByIdWithAuth(targetId, auth)`. The wallet no longer exposes
+`removeDeviceEntryWithAuth`. A rolling entry can change on any spend.
+If you start with a current entry, `removeDeviceEntry(owner, entry)`
+resolves its ID before signing.
 
 **Concurrent rotation.** A phone can sign `removeDeviceById(phone, laptopId)`
 once. Even if the laptop rotates its key twice and issues a grant before the

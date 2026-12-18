@@ -12,6 +12,7 @@ import {
   authArgs, deviceAtId, deviceEnrolmentEntry, jubjubChallenges, openingOf, spendScope,
 } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
+import { pureCircuits } from '../wallet/contract.js';
 import { AccountSim } from './sim.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
 import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
@@ -372,29 +373,63 @@ test('the same key in two slots has independent hints and supports rotation and 
   assert.deepEqual(sim.ledger().devices.lookup(0n), sim.device.entryAt(sim.address, 0n, 2n));
 });
 
-test('the wallet submits the original removal after the target rotates twice', async t => {
+test('a separate submitter uses the signed ID after the target spends and rotates', async t => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(32n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const laptop = await sim.enrolDevice();
-  const phoneSign = t.mock.method(sim.device, 'sign');
-  const account = client(sim.address, () => sim.ledger(), {
-    async remove_device_with_jubjub(...args: unknown[]) {
-      assert.equal(phoneSign.mock.callCount(), 1);
-      const other = simulationClient(sim);
-      const next = K256Device.generate();
-      await other.proposeRotation(laptop, next);
-      const rotated = await other.confirmRotation(deviceAtId(next, laptop.deviceId));
-      const last = deviceAtId(JubjubDevice.generate(), laptop.deviceId);
-      await other.proposeRotation(rotated.device, last);
-      await other.confirmRotation(last);
-      const result = await sim.call('remove_device_with_jubjub', ...args);
-      return { public: { txId: 'removal' }, private: { result } };
-    },
-  });
-  await account.removeDeviceById(sim.device, laptop.deviceId);
-  assert.equal(phoneSign.mock.callCount(), 1);
-  assert.equal(sim.ledger().devices.member(laptop.deviceId), false);
-  assert.equal(sim.ledger().device_nonces.lookup(0n), 2n);
+  const account = simulationClient(sim), phone = sim.device;
+  const { device: laptop, deviceId: targetId } = await account.addDevice(phone, JubjubDevice.generate());
+  const original = sim.ledger().devices.lookup(targetId);
+  const sign = t.mock.method(phone, 'sign');
+  const ctx = await account.callContext(phone);
+  const intent = pureCircuits.device_removal_intent(targetId);
+  const auth = phone.sign(jubjubChallenges.removeDevice(ctx, phone.pk, intent), await account.resolveUseCounter(phone));
+
+  const color = new Uint8Array(32);
+  await sim.call('deposit_unshielded', color, 2n);
+  await account.withdrawUnshielded(laptop, color, 1n, new Uint8Array(32).fill(7));
+  assert.notDeepEqual(sim.ledger().devices.lookup(targetId), original);
+  const next = deviceAtId(K256Device.generate(), targetId);
+  await account.proposeRotation(laptop, next);
+  await account.confirmRotation(next);
+
+  const submitter = simulationClient(sim);
+  t.mock.method(submitter, 'ledgerState', () => { throw new Error('submission must not resolve a rolling entry'); });
+  // @ts-expect-error Even an untyped client cannot supply stale bytes in place of an ID.
+  await assert.rejects(submitter.removeDeviceByIdWithAuth(original, auth), /Uint16/);
+  await submitter.removeDeviceByIdWithAuth(targetId, auth);
+  assert.equal(sign.mock.callCount(), 1);
+  assert.equal(sim.ledger().devices.member(targetId), false);
+  assert.equal(sim.ledger().device_nonces.lookup(phone.deviceId), ctx.authNonce + 1n);
 });
+
+for (const source of ['ID', 'current entry']) {
+  test(`a removal by ${source} signs once and survives two target rotations`, async t => {
+    const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(32n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+    const laptop = await sim.enrolDevice();
+    const phoneSign = t.mock.method(sim.device, 'sign');
+    const account = client(sim.address, () => sim.ledger(), {
+      async remove_device_with_jubjub(...args: unknown[]) {
+        assert.equal(phoneSign.mock.callCount(), 1);
+        const other = simulationClient(sim);
+        const next = K256Device.generate();
+        await other.proposeRotation(laptop, next);
+        const rotated = await other.confirmRotation(deviceAtId(next, laptop.deviceId));
+        const last = deviceAtId(JubjubDevice.generate(), laptop.deviceId);
+        await other.proposeRotation(rotated.device, last);
+        await other.confirmRotation(last);
+        const result = await sim.call('remove_device_with_jubjub', ...args);
+        return { public: { txId: 'removal' }, private: { result } };
+      },
+    });
+    if (source === 'ID') {
+      await account.removeDeviceById(sim.device, laptop.deviceId);
+    } else {
+      await account.removeDeviceEntry(sim.device, sim.ledger().devices.lookup(laptop.deviceId));
+    }
+    assert.equal(phoneSign.mock.callCount(), 1);
+    assert.equal(sim.ledger().devices.member(laptop.deviceId), false);
+    assert.equal(sim.ledger().device_nonces.lookup(0n), 2n);
+  });
+}
 
 test('removing a shared credential requires an explicit target ID, including zero', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(28n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
