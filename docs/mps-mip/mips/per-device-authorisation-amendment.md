@@ -1,6 +1,6 @@
 # Independent authorisation counters for Passport devices
 
-**Local amendment draft for review · 2026/12/17**
+**Local amendment draft for review · 2026/12/18**
 
 A phone should be able to approve removal of a laptop once. If the laptop rotates
 its key before the removal executes, the phone's signature should still authorise
@@ -481,12 +481,25 @@ existing key checks, proof of successor possession, time bound, and veto
 window. A stale submission cannot be replayed after cancellation, even
 with the same recovery key and epoch. A cancellation for attempt X cannot
 veto a later attempt Y. Checking the revision never requires inspecting or
-validating the pending payload to cancel it. Ordinary device use and device
-credential rotation leave recovery signatures valid. A viewing-key change before
-submission requires a fresh check of the backup. A change after submission
-cannot restart the window or prevent cancellation or finalisation.
+validating the pending payload to cancel it.
+
+**Owner activity does not cancel recovery.** A co-signed submission remains
+usable through `now_upper` inclusive after spending, grant management, device
+enrolment, removal or credential rotation. This lets recovery proceed even
+if a compromised device keeps acting. Publishing a new session or rotating
+the viewing key invalidates an unsubmitted approval. Check the backup again
+after a viewing-key change.
+
+Once submission succeeds, ordinary activity and viewing-key changes leave
+the pending attempt and its deadline intact. To veto it, a live device must
+explicitly cancel that attempt. Clients should monitor pending recovery and
+confirm cancellation before `now_upper + veto_window`. At that time anyone
+may finalise. If both operations compete, the first to execute wins.
 A revision check does not prove that a wrap decrypts to the current viewing
 key. Wallets must still check backup continuity under REC-7 and REC-10.
+
+The [schema 8 localnet run](../../../contract/evidence/device-recovery/README.md)
+exercised submission after device activity, veto and fresh recovery.
 
 **Atomic finalisation.** Increment the device epoch, clear every prior
 enrolment, pending rotation and issuer link, and install only the authorised successor at
@@ -609,7 +622,7 @@ compare the entire state before and after the call, including `round`.
 | Account-wide revocation | Have A and B each issue both grant kinds. A revokes all grants. All four fail. B can issue a fresh grant while enrolled. |
 | Pending revocation | A signs revocation of a grant issued by B. Rotate B, use the grant, and execute A's original approval. Exercise both grant kinds. |
 | Same grant ID | Have a different owner revoke and reissue while A's revocation is pending. Use equal owner nonces. Test reissue with and without a change of kind. Reject old uses, sign-ins, revocations, and stale issuance approvals. Check revoke-all with pending issues. |
-| Recovery | Cancel X and submit Y. Reject replay of X and the cancellation of X against Y. Test two signers preparing cancellations, session replacement, competing viewing-key changes, and deposits during the veto window. |
+| Recovery | Sign X, spend, add, rotate and remove a device, then submit X unchanged. Cancel X and submit Y. Reject replay of X and the cancellation of X against Y. Test two signers preparing cancellations, session replacement, competing viewing-key changes, and deposits during the veto window. |
 | Epoch reset | Recover before activation and after adding devices and grants during the window. Reuse the same key and numeric IDs. Reject all prior approvals and grant uses. |
 | Signing profiles | Independently reproduce all payloads with Jubjub, both k1 envelopes, and each supported r1 JSON profile. Vary network, account, epoch, policy, operation, witness, and version individually. Reject legacy signatures in the new profile and vice versa. |
 | Boundaries and settlement | Exercise maxima for every counter, rollback, composed calls, and stale transactions on a node. Demonstrate a successful rebuilt removal with the original approval. Record artefact hashes, exact compiler, runtime, bundled ZKIR, verifier sizes, and node receipts. |

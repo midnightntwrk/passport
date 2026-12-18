@@ -371,10 +371,34 @@ generation and expiry. Grants issued by other IDs remain usable, including
 those held by the removed key. Existing sessions and viewing keys have separate
 lifecycles. See [device removal](GRANT-AUTHENTICATION.md#removing-a-device).
 
-**Recovery setup.** The client default without `opts.recovery` discards the generated birth
-secret. Installed recovery circuits therefore do not by themselves mean an
-account has a usable recovery setup; deployers must supply their recovery
-configuration or publish a usable session while a device remains available.
+### Signed and pending recovery
+
+Supply `opts.recovery` at deployment or publish a usable recovery session
+while a trusted device is available. The default deployment discards the
+generated birth secret.
+
+**Using the account does not cancel a signed recovery.** A co-signed
+`recover_submit` can still land after a withdrawal, grant operation, device
+addition, removal or credential rotation. Otherwise a compromised device
+could keep forcing the recovery signers to start over. The account checks
+the epoch, `recovery_revision` and `view_revision` independently of device
+nonces. The submission deadline is inclusive (`block_time <= now_upper`).
+
+- **Before submission**, publishing a new recovery session or rotating
+  the account encryption key invalidates the old approval. Check that the
+  backup can restore the current viewing key. Submission, cancellation
+  and finalisation each advance the recovery revision as well.
+- **Once pending**, use `recoverCancel(trustedDevice)` to veto the attempt.
+  Neither ordinary activity nor rotating the encryption key clears it.
+  Monitor `pending_recovery` and confirm the veto on-chain before
+  `pending_not_before = now_upper + veto_window`. From that time anyone can
+  finalise, even if the owner is still using the account. A veto that lands
+  first prevents replay of that same bundle.
+
+See the [MIP-0022 amendment](../docs/mps-mip/mips/per-device-authorisation-amendment.md#5-recovery-viewing-keys-and-cancellation)
+and the [schema 8 localnet receipts](evidence/device-recovery/README.md).
+
+### Grant execution and client checks
 
 Ordinary grantees live in the `grants` map. Authentication grants live in `auth_grants`. Withdrawal checks bind the grantee,
 operation, object, scope openings, nonce, expiry, and quantitative bounds.
@@ -946,6 +970,12 @@ npm run test:p256-grant-refusals
 npm run test:recovery
 ```
 
+For `npm run test:device-recovery-localnet`, follow the
+[separate setup and verification steps](evidence/device-recovery/README.md#reproducing-the-run).
+The Compact 0.37.0 run used proof server 9.0.2. The pinned 9.0.0-rc.8
+failed to prove viewing-key rotation and recovery submission with those
+artifacts. The reference toolchain pins are unchanged.
+
 Wait for node/indexer readiness before testing. Run node suites sequentially:
 they share funding-wallet state and proving resources. If changing Compose
 project names, set the container overrides used by the suites, such as
@@ -976,6 +1006,7 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:ledger-flex-offline`, `test:ledger-flex-grant` | Captured Ledger signature checks and an interactive localnet grant spend/revocation experiment; [setup and evidence boundaries](WEBAUTHN.md#ledger-flex-grant-experiment). |
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
+| `test:device-recovery-localnet` | Deploy schema 8, check every verifier, submit a recovery signed before device activity, veto it and finalise a fresh attempt. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
 | `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
 
 FROST committee signing is outside these account suites. General browser
