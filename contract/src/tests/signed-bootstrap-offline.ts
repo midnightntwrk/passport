@@ -165,6 +165,15 @@ test('B01/B07/B08: deploy first, deposit before activation, install exactly one 
   assert.equal(f.sim.ledger().device_nonces.lookup(0n), 1n);
 });
 
+test('signed bootstrap refuses a stray nonce even when the device set is empty', async () => {
+  const f = await dormant(), a = await approve(f);
+  // Model an inconsistent pre-activation ledger. Ordinary calls cannot create it.
+  f.sim.setCounter('device_nonce', 1n);
+  assert.ok(f.sim.ledger().devices.isEmpty());
+  assert.ok(f.sim.ledger().device_nonces.member(0n));
+  await refuses(f, a.args, /bootstrap requires an empty nonce map/);
+});
+
 test('B02/B03: modified public keys, policies, nonce points and signatures fail without state changes', async () => {
   const f = await dormant(), a = await approve(f);
   for (const [index, value] of [

@@ -5,14 +5,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ContractState } from '@midnightntwrk/ledger-v9';
+import { gitProvenance } from '../../scripts/git-provenance.mjs';
 import { compiledAccountContract, deployFaucet, setupWallet } from '../node/setup.js';
 import { CONFIG, userAddressBytes } from '../node/wallet.js';
 import { CustodyAccount, type TxResult } from '../wallet/account.js';
 import { hasLiveGrantIssuer, readAccountLedger } from '../wallet/account-ledger.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { pureCircuits, type Ledger } from '../wallet/contract.js';
-import { generateEncKeyPair } from '../wallet/inbox.js';
+import { generateEncKeyPair, openInboxEntry, sealInboxEntry } from '../wallet/inbox.js';
 import {
   deriveShare, guardianSecretFromPrf, newRecoverySecret, newSessionNonce, reconstruct, sealWrap, split,
 } from '../wallet/recovery.js';
@@ -21,30 +23,36 @@ import {
 } from '../wallet/recovery-gate.js';
 import {
   deviceAtId, deviceEnrolmentEntry, JubjubDevice, JubjubGrantee, jubjubChallenges,
-  K256Device, openingOf, originHash, spendScope,
+  K256Device, k256Challenges, openingOf, originHash, spendScope,
 } from '../wallet/signer.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { serialiseError, writeEvidence } from './evidence.js';
-import { runScenario, sleep, step } from './runner.js';
+import { softwarePasskey } from './p256-fixtures.js';
+import { runScenario, sleep, step, waitForLedger } from './runner.js';
 
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const windowSeconds = 30n;
 
-async function blockHash(height: number) {
+async function rpc(method: string, params: unknown[] = []) {
   const response = await fetch(CONFIG.node, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'chain_getBlockHash', params: [height] }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(10_000),
   });
   assert.ok(response.ok);
   const body = await response.json();
   assert.equal(body.error, undefined);
-  return body.result.replace(/^0x/, '');
+  return body.result;
+}
+
+async function blockHash(height: number): Promise<string> {
+  return (await rpc('chain_getBlockHash', [height])).replace(/^0x/, '');
 }
 
 await runScenario('device-recovery-localnet', async () => {
   assert.equal(CONFIG.networkId, 'undeployed');
+  const { gitCommit, gitStatus } = gitProvenance(fileURLToPath(new URL('../../', import.meta.url)));
   const zkir = process.env.ZKIR_BIN && execFileSync(process.env.ZKIR_BIN, ['--version'], { encoding: 'utf8' }).trim();
   const ctx = await setupWallet();
   const owner = deviceAtId(JubjubDevice.generate(), 0n);
@@ -69,12 +77,14 @@ await runScenario('device-recovery-localnet', async () => {
   console.log('  verified', roster.length, 'installed verifiers at', account.address);
 
   const receipts: unknown[] = [], refusals: unknown[] = [];
+  const blocks = new Map<number, string>();
   async function record(action: string, { txId }: TxResult) {
     const position = await queryTxPosition(txId);
     assert.equal(position.error, undefined);
     assert.equal(position.status, 'SUCCESS', action);
     const tx = position.raw as { hash: string; block: { hash: string; height: number } };
     assert.equal(tx.block.hash.replace(/^0x/, ''), await blockHash(tx.block.height), action);
+    blocks.set(tx.block.height, tx.block.hash.replace(/^0x/, ''));
     const blockState = await ctx.providers.publicDataProvider.queryContractState(account.address,
       { type: 'blockHash', blockHash: tx.block.hash });
     assert.ok(blockState, `missing account at height ${tx.block.height}`);
@@ -82,7 +92,8 @@ await runScenario('device-recovery-localnet', async () => {
     receipts.push({ action, txId, hash: tx.hash, block: tx.block, status: position.status,
       deviceNonces: Object.fromEntries(state.device_nonces), pendingRotations: state.pending_rotations.size(),
       round: state.round, epoch: state.device_epoch, recoveryRevision: state.recovery_revision,
-      viewRevision: state.view_revision, pending: state.pending_recovery, notBefore: state.pending_not_before });
+      viewRevision: state.view_revision, pending: state.pending_recovery, notBefore: state.pending_not_before,
+      inboxCount: state.inbox_count });
     console.log('  verified block', tx.block.height, action);
     return state;
   }
@@ -207,17 +218,52 @@ await runScenario('device-recovery-localnet', async () => {
   const final = await record('successor withdrawal', await account.withdrawUnshielded(successor, color, 1n, recipient));
   assert.equal(final.unshielded_balances.lookup(color), 7n);
 
+  step('change the viewing key and prove owner inbox appends on all three arms');
+  const laptop = await account.addDevice(successor, K256Device.generate());
+  await record('enrol k256 for inbox', laptop);
+  const passkey = await account.addDevice(successor, softwarePasskey().device);
+  await record('enrol software passkey for inbox', passkey);
+  // Synthetic descriptions exercise encryption and append only. They claim no funds.
+  const sample = { color: new Uint8Array(color), nonce: new Uint8Array(randomBytes(32)), value: 1n };
+  const oldEntry = sealInboxEntry(viewing.publicKey, sample);
+  const oldContext = await account.callContext(laptop.device);
+  const oldApproval = laptop.device.sign(k256Challenges.appendInbox(oldContext, laptop.device.pk, oldEntry),
+    await account.resolveUseCounter(laptop.device));
+  const freshView = generateEncKeyPair();
+  const latest = await record('rotate viewing key before append', await account.rotateEncKey(successor, freshView.publicKey));
+  assert.ok(latest.view_revision > oldContext.snapshot.view_revision);
+  assert.equal(latest.device_nonces.lookup(laptop.deviceId), oldContext.authNonce);
+  await refused('previous inbox viewing revision', () => account.appendInboxWithAuth(oldEntry, oldApproval), /invalid signature/);
+  let index = latest.inbox_count;
+  for (const signer of [successor, laptop.device, passkey.device]) {
+    const entry = sealInboxEntry(freshView.publicKey, sample);
+    const stored = await record(`append inbox with ${signer.arm}`,
+      await account.appendInbox(signer, entry, freshView.publicKey));
+    assert.equal(stored.inbox_count, index + 1n);
+    assert.deepEqual(openInboxEntry(freshView.secretKey, stored.inbox.lookup(index)), sample);
+    index++;
+  }
+
+  const finality = await waitForLedger(async () => {
+    const hash = await rpc('chain_getFinalizedHead');
+    const height = Number.parseInt((await rpc('chain_getHeader', [hash])).number, 16);
+    return { height, hash };
+  }, 'all recorded transactions finalised', head => head.height >= Math.max(...blocks.keys()));
+  for (const [height, hash] of blocks) assert.equal(await blockHash(height), hash, `finalised block ${height}`);
+
   const source = (path: string) => readFileSync(new URL(path, import.meta.url));
   const info = JSON.parse(source('../../contracts/managed/account/compiler/contract-info.json').toString());
   writeEvidence({ testId: 'schema-8', name: 'device-recovery-localnet', verdict: 'PASS',
-    description: 'Submit an unchanged recovery after device activity, veto, then finalise a newly signed recovery.',
+    description: 'Retain recovery across device activity, veto and recover, then append with each owner scheme after a viewing-key change.',
     note: 'Each receipt includes the account state at the indexed transaction block. Its hash matches the local node. Refusals are local.',
-    details: { account: account.address, genesisHash: await blockHash(0), verifierHashes, receipts, refusals,
+    details: { gitCommit, dirty: gitStatus === null ? null : gitStatus !== '', finality,
+      account: account.address, genesisHash: await blockHash(0), verifierHashes, receipts, refusals,
       approval: { epoch: approval.expected_epoch, revision: approval.expected_nonce, view: published.view_revision,
         nowUpper: approval.now_upper, windowSeconds }, matches: page.matches,
       compiler: info['compiler-version'], compilerCommit: info['compiler-commit'], language: info['language-version'],
       runtime: info['runtime-version'], zkir, nodejs: process.version,
       finalBalance: final.unshielded_balances.lookup(color), maintenanceCommitteeSize: installed.maintenanceAuthority.committee.length,
-      accountSource: digest(source('../../contracts/account.compact')), testSource: digest(source('./device-recovery-localnet.ts')),
+      accountSource: digest(source('../../contracts/account.compact')), p256Source: digest(source('../../contracts/account-p256.compact')),
+      testSource: digest(source('./device-recovery-localnet.ts')),
       manifest: digest(source('../../contracts/managed/account/compiler/contract-manifest.json')) } });
 });

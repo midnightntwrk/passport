@@ -485,7 +485,8 @@ export class CustodyAccount {
           }
           await providers.privateStateProvider.set(privateStateId, next);
         },
-        seal: async change => sealInboxEntry(await this.encKey(), change),
+        viewingKey: () => this.encKey(),
+        seal: async (change, key) => sealInboxEntry(key, change),
         findInboxEntry: async entry => {
           const state = await this.ledgerState();
           const expected = bytesToHex(entry);
@@ -1419,8 +1420,12 @@ export class CustodyAccount {
   }
 
   private prepareChangeBackfill(device: EnrolledDevice): PrepareBackfill {
-    return async entry => {
+    return async (entry, viewingKey) => {
       const ctx = await this.callContext(device);
+      // A newer signing snapshot must never bless an older ciphertext.
+      if (bytesToHex(ctx.snapshot.enc_key) !== bytesToHex(viewingKey)) {
+        throw new Error('Viewing key changed before inbox signing. Reconcile the captured change again.');
+      }
       const { counter } = await this.requireUseCounter(device, {}, ctx.snapshot);
       const auth = device.arm === 'jubjub'
         ? device.sign(jubjubChallenges.appendInbox(ctx, device.pk, entry), counter)
@@ -1594,8 +1599,13 @@ export class CustodyAccount {
     }, device);
   }
 
-  async appendInbox(device: EnrolledDevice, entry: Uint8Array): Promise<TxResult> {
+  /** Opaque entries must already be sealed for the intended reader. For coin
+   * entries, supply the key used to seal so a rotation before signing is detected. */
+  async appendInbox(device: EnrolledDevice, entry: Uint8Array, sealedTo?: Uint8Array): Promise<TxResult> {
     const ctx = await this.callContext(device);
+    if (sealedTo && bytesToHex(ctx.snapshot.enc_key) !== bytesToHex(sealedTo)) {
+      throw new Error('Viewing key changed before inbox signing. Seal the entry again.');
+    }
     const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.appendInbox(ctx, device.pk, entry), counter)

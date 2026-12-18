@@ -156,7 +156,7 @@ export async function captureChange(
   console.log(`  change mt_index candidates = [${candidates.join(', ')}]`);
   await account.putCoin({ ...change, mtIndex: candidates[0] });
   const entry = sealInboxEntry(encKeys.publicKey, change);
-  const { txId } = await account.appendInbox(device, entry);
+  const { txId } = await account.appendInbox(device, entry, encKeys.publicKey);
   console.log(`  inbox backfill tx = ${txId}`);
   return { depositTx: txId, candidates, position };
 }

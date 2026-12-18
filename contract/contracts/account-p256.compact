@@ -244,7 +244,7 @@ export circuit withdraw_shielded_to_contract_with_p256(
 }
 
 export circuit append_inbox_with_p256(entry: Bytes<192>, auth: P256Auth): [] {
-  require_authorised_with_p256(auth, challenge_append_inbox_with_p256(approval_domain(0, 0, 0), auth.pk, entry, device_nonce(auth.device_id)));
+  require_authorised_with_p256(auth, challenge_append_inbox_with_p256(approval_domain(0, 0, view_revision), auth.pk, entry, device_nonce(auth.device_id)));
   do_append_inbox(entry);
 }
 

@@ -327,6 +327,15 @@ advances the grant's own nonce. The account still advances `round` to order
 state changes and assign each grant a unique `issued_at` at issuance.
 An owner signature never includes the current account round.
 
+**Cancelling an unused approval.** Owner approvals have no general expiry.
+A transaction can expire while the signature inside it remains usable.
+To invalidate a pending approval, complete another owner operation from
+the **same ID** at that nonce before the pending one lands. Signing alone
+does nothing. A different owner can remove the ID, and completed recovery
+retires all approvals in the previous epoch. There is no dedicated nonce
+bump. Activity on another enrolment leaves the signature usable while its
+operation-specific conditions still hold.
+
 A stale transaction may need rebuilding and proving again. Retain the
 approval only while the caller, epoch, nonce, target and operation-specific
 versions still match. A device remains an owner until removal executes.
@@ -334,7 +343,9 @@ It can act first, including removing the phone. Signing a removal reserves
 neither ordering nor priority on the network.
 
 For manual signing, use `await account.callContext(device)` to read the nonce
-and signing inputs together. Supply the selected ID as `device_id` for Rust
+and signing inputs together. Signing requires a ledger snapshot. A raw
+account address alone cannot replace the schema 8 domain.
+Supply the selected ID as `device_id` for Rust
 `sign` requests and as `device.device_id` when `derive_grant` includes a
 device. Specify 0 for the initial device. Both requests take
 `network_context`, `device_epoch` and the selected ID's `auth_nonce`
@@ -371,16 +382,31 @@ generation and expiry. Grants issued by other IDs remain usable, including
 those held by the removed key. Existing sessions and viewing keys have separate
 lifecycles. See [device removal](GRANT-AUTHENTICATION.md#removing-a-device).
 
+### Pending inbox entries
+
+An owner signs `append_inbox` against the current `view_revision`. If
+another device rotates the **account viewing key**, re-seal the change
+description and sign the new entry. Rotating another device's **signing
+credential** leaves the approval usable.
+
+The contract stores opaque bytes. It cannot check which reader can open
+them. When sealing a coin manually, pass the same public key to both
+`sealInboxEntry(key, coin)` and `account.appendInbox(device, entry, key)`.
+That lets the wallet catch a key change between sealing and signing.
+For journalled owner change, `reconcileChanges(device)` can re-seal an
+unsent or definitively rejected entry. It preserves an unresolved
+submission until its outcome is known and never repeats the original spend.
+
 ### Signed and pending recovery
 
 Supply `opts.recovery` at deployment or publish a usable recovery session
 while a trusted device is available. The default deployment discards the
 generated birth secret.
 
-**Using the account does not cancel a signed recovery.** A co-signed
+**Ordinary use does not cancel a signed recovery.** A co-signed
 `recover_submit` can still land after a withdrawal, grant operation, device
-addition, removal or credential rotation. Otherwise a compromised device
-could keep forcing the recovery signers to start over. The account checks
+addition, removal or credential rotation. An enrolled owner can still
+invalidate an approval or veto a pending recovery. The account checks
 the epoch, `recovery_revision` and `view_revision` independently of device
 nonces. The submission deadline is inclusive (`block_time <= now_upper`).
 
@@ -388,6 +414,8 @@ nonces. The submission deadline is inclusive (`block_time <= now_upper`).
   the account encryption key invalidates the old approval. Check that the
   backup can restore the current viewing key. Submission, cancellation
   and finalisation each advance the recovery revision as well.
+  The circuit's `expected_nonce` and the submitter's `authNonce` both
+  carry `recovery_revision` for this operation.
 - **Once pending**, use `recoverCancel(trustedDevice)` to veto the attempt.
   Neither ordinary activity nor rotating the encryption key clears it.
   Monitor `pending_recovery` and confirm the veto on-chain before

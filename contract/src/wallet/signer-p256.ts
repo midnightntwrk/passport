@@ -66,7 +66,7 @@ export const p256Challenges = {
   withdrawShieldedToContract: (c: CallContext, pk: P256PublicKey, recipient: Uint8Array, color: Uint8Array, amount: bigint, coin: QualifiedCoin) =>
     pureCircuits.challenge_withdraw_shielded_to_contract_with_p256(approvalDomain(c), pk, { bytes: recipient }, color, amount, coin, c.authNonce),
   appendInbox: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>
-    pureCircuits.challenge_append_inbox_with_p256(approvalDomain(c), pk, entry, c.authNonce),
+    pureCircuits.challenge_append_inbox_with_p256(approvalDomain(c, 'view'), pk, entry, c.authNonce),
   rotateEncKey: (c: CallContext, pk: P256PublicKey, key: Uint8Array) =>
     pureCircuits.challenge_rotate_enc_key_with_p256(approvalDomain(c, 'view'), pk, key, c.authNonce),
   addDevice: (c: CallContext, pk: P256PublicKey, entry: Uint8Array) =>

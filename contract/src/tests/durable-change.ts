@@ -50,7 +50,7 @@ class FaultStore implements ChangeJournalStore {
 
 function fixture(options: { mode?: 'owner' | 'grant'; exact?: boolean } = {}) {
   const mode = options.mode ?? 'owner', expectedChange = options.exact ? null : change;
-  const keyPair = generateEncKeyPair();
+  let keyPair = generateEncKeyPair();
   const grantEntry = sealInboxEntry(keyPair.publicKey, change);
   const store = new FaultStore();
   let state = withCoin(withCoin(emptyCoinStore(keyPair.secretKey),
@@ -93,10 +93,11 @@ function fixture(options: { mode?: 'owner' | 'grant'; exact?: boolean } = {}) {
       state = jsonCopy(next);
       if (failure === 'after') throw interrupted();
     },
-    seal: async coin => {
+    viewingKey: async () => keyPair.publicKey,
+    seal: async (coin, key) => {
       observations.seal++;
       assert.equal(coinId(coin), coinId(change));
-      return sealInboxEntry(keyPair.publicKey, coin);
+      return sealInboxEntry(key, coin);
     },
     findInboxEntry: async entry => inbox.some(candidate => bytesToHex(candidate) === bytesToHex(entry)),
     verifyInboxEntry: async (entry, coin) => {
@@ -155,6 +156,7 @@ function fixture(options: { mode?: 'owner' | 'grant'; exact?: boolean } = {}) {
   };
   const client = () => new DurableChangeCoordinator(scope, store, hooks);
   return { store, observations, hooks, intent, prepare, backfill, client, inbox,
+    rotateViewingKey: () => { keyPair = generateEncKeyPair(); return keyPair; },
     state: () => jsonCopy(state),
     deposit: () => { state = withCoin(state, { nonce: bytes(5), color: colour, value: 11n, mtIndex: 19n }); },
     run: () => client().execute(intent, prepare, backfill),
@@ -252,6 +254,56 @@ test('lost owner append acknowledgement finds the exact existing entry without d
   assert.equal((await f.client().list())[0].stage, 'complete');
   assert.equal(f.observations.backfillSubmit, 1);
   assert.equal(f.inbox.length, 1);
+});
+
+test('rotation waits for a definitive refusal before re-sealing owner change', async () => {
+  const f = fixture();
+  f.observations.nextBackfillStatus = 'unknown';
+  await f.run();
+  const original = (await f.client().list())[0].recovery;
+  const next = f.rotateViewingKey();
+  await f.client().reconcile(f.backfill);
+  assert.deepEqual((await f.client().list())[0].recovery, original);
+  assert.equal(f.observations.backfillPrepare, 1);
+  f.observations.backfillStatus = 'rejected';
+  f.observations.nextBackfillStatus = 'succeeded';
+  await f.client().reconcile(f.backfill);
+  const result = (await f.client().list())[0];
+  assert.equal(result.stage, 'complete');
+  assert.notEqual(result.recovery.entryHex, original.entryHex);
+  assert.equal(result.recovery.sealedToHex, bytesToHex(next.publicKey));
+  assert.deepEqual(openInboxEntry(next.secretKey, f.inbox[0]), change);
+  assert.equal(f.observations.submit, 1);
+  assert.equal(f.observations.backfillSubmit, 2);
+});
+
+test('rotation never duplicates an owner append that already landed', async () => {
+  const f = fixture();
+  f.observations.backfillResponseLost = true;
+  await assert.rejects(f.run, /backfill response lost/);
+  f.rotateViewingKey();
+  await f.client().reconcile(f.backfill);
+  const { recovery } = (await f.client().list())[0];
+  assert.equal(recovery.recorded, true);
+  assert.equal(recovery.status, 'unverified');
+  assert.equal(f.observations.seal, 1);
+  assert.equal(f.observations.backfillSubmit, 1);
+});
+
+test('a previously observed owner append waits for the inbox to catch up before completion', async () => {
+  const f = fixture();
+  f.observations.onBackfillSubmit = () => { f.observations.viewingKeyAvailable = false; };
+  await f.run();
+  const recorded = f.inbox.pop()!;
+  f.observations.viewingKeyAvailable = true;
+  await f.client().reconcile(f.backfill);
+  const [pending] = await f.client().list();
+  assert.equal(pending.recovery.recorded, true);
+  assert.equal(pending.recovery.status, 'unverified');
+  f.inbox.push(recorded);
+  const [confirmed] = await f.client().reconcile(f.backfill);
+  assert.equal(confirmed.stage, 'complete');
+  assert.equal(f.observations.backfillSubmit, 1);
 });
 
 test('an unknown owner append outcome is never rebuilt or blindly retried', async () => {

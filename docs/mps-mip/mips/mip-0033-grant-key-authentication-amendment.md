@@ -155,6 +155,11 @@ a signed issuance. The Jubjub and P-256 fixtures publish the full preimage and c
 Both arms issue authentication grants in the [reference lifecycle test](../../../contract/src/tests/auth-grant-lifecycle.ts).
 [Signed k256 issuance](grant-authentication-issuance-vector.json) · [Jubjub and P-256 owner challenges](grant-authentication-hashcheck/owner-hash-vectors.json)
 
+These issuance vectors predate schema 8 and exercise the inner challenge
+using the raw account address. For a schema 8 owner signature apply the
+[owner domain and ID bindings](per-device-authorisation-amendment.md#schema-8-implementation-in-passport-300)
+before grinding or signing. Grant authentication itself keeps its own domain.
+
 Add `auth_grants: Map<Bytes<32>, AuthGrant>` to the ACC. Each entry holds the following fields.
 
 | Field | Type | Value at issue |

@@ -40,6 +40,7 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 
 import { runScenario, step } from './runner.js';
+import { AccountSim } from './sim.js';
 import { pureCircuits } from '../wallet/contract.js';
 import {
   deviceAtId, type EnrolledDevice, JubjubDevice,
@@ -188,7 +189,9 @@ function entryChecks(arm: string, device: EnrolledDevice, other: EnrolledDevice)
 }
 
 await runScenario('unit-offline', async () => {
-  const ctx: CallContext = { snapshot: null, contractAddress: new Uint8Array(randomBytes(32)), authNonce: 0n };
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(5n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const ctx = sim.callContext();
   const color = new Uint8Array(32);
   const recipient = new Uint8Array(randomBytes(32));
 
@@ -318,7 +321,7 @@ await runScenario('unit-offline', async () => {
       Buffer.from(pureCircuits.derive_grant_id_with_k256({ bytes: addr }, kDevice.pk, K256_ENVELOPE_NONE, color, 10n))),
     '[k256] independent grant fixture matches a valid key');
     assert(Buffer.from(k256AddDeviceChallengeFixture(addr, kDevice.pk, color, 7n)).equals(
-      Buffer.from(k256Challenges.addDevice({ snapshot: null, contractAddress: addr, authNonce: 7n }, kDevice.pk, color))),
+      Buffer.from(pureCircuits.challenge_add_device_with_k256({ bytes: addr }, kDevice.pk, color, 7n))),
     '[k256] independent add-device challenge fixture matches a valid key');
   }
 

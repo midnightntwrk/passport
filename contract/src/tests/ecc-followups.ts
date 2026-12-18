@@ -22,7 +22,8 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const addr = bytes(32, 31), otherAddr = bytes(32, 32);
 const owner = deviceAtId(new JubjubDevice(5n), 0n), grantee = new JubjubGrantee(5n), successor = deviceAtId(new JubjubDevice(11n), 0n);
 const nextRecovery = new JubjubDevice(13n).pk;
-const ctx = { snapshot: null, contractAddress: addr, authNonce: 0n };
+const initial = await AccountSim.create({ initialRecoveryPk: nextRecovery, initialWrap: bytes(64), vetoWindowSeconds: 1n });
+const ctx = { snapshot: initial.ledger(), contractAddress: addr, authNonce: 0n };
 const pk = owner.pk, R = c.compute_public_point_with_jubjub(7n);
 const mod = (n: bigint) => (n % JUBJUB_R + JUBJUB_R) % JUBJUB_R;
 function inverse(n: bigint) {

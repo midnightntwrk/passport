@@ -103,7 +103,11 @@ test('account issuance matches the published policy, scope, three owner challeng
   const U = BigInt(owner.auth_nonce);
   const challenge = pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, U);
   assert.equal(bytesToHex(challenge), issuance.issuance.challenge);
-  const sig = await signAuthenticationIssue(device, { snapshot: null, contractAddress: account, authNonce: U }, id, digest, BigInt(owner.use_counter));
+  // This published vector signs the inner hash directly. The wallet must
+  // never silently use that format in place of a schema 8 approval.
+  assert.throws(() => signAuthenticationIssue(device,
+    { snapshot: null, contractAddress: account, authNonce: U }, id, digest, BigInt(owner.use_counter)), /ledger snapshot/);
+  const sig = device.sign(challenge, BigInt(owner.use_counter));
   assert.equal(sig.arm, 'k256');
   if (sig.arm !== 'k256') assert.fail('wrong signing arm');
   assert.equal(sig.sig.r, scalar(issuance.issuance.r_le));

@@ -46,6 +46,12 @@ increments only that enrolment's signing nonce. Removal deletes its nonce.
 The opaque entry retains its separate private `use_counter`. Recovery
 changes the epoch even when it restores the same key.
 
+An owner approval has no general time limit. To invalidate a retained
+approval, a different operation from the same ID must consume its nonce
+first, the ID must be removed, or recovery must complete. Changes to the
+specific versions signed below also invalidate it. Expiry of the outer
+transaction alone leaves a signature available for a rebuilt transaction.
+
 **Two-step rotation.** Each arm exposes two circuits. The current and
 replacement credentials can use different arms. The replacement client
 only needs to send the inner entry to the proposing client.
@@ -96,9 +102,29 @@ view). The operation hash includes the caller's signing nonce. The existing
 grinding, k1 envelope hashing or WebAuthn. ID 0 uses the operation hash
 directly and includes the same schema 8 domain.
 
+Schema 8 retains the following three schema 7 encodings, including their
+`v7` tags. Only the inner approval domain was versioned to `v8`.
+For each row compute Compact `persistentHash` over the tuple in order.
+Each tag is ASCII right-padded with zeroes to 32 bytes, `id` is a
+little-endian `Uint<16>`, and `inner` is exactly 32 bytes.
+
+| Helper | Tuple | ID 0 |
+|---|---|---|
+| `bind_device_entry` | `("passport:device:entry:v7", id, inner)` | Return the inner entry unchanged |
+| `bind_device_challenge` | `("passport:device:approval:v7", id, inner)` | Return the inner challenge unchanged |
+| `device_removal_intent` | `("passport:device:remove:v7", id)` | Hash the tuple, including zero |
+
+Activation and recovery install the directly derived entry at ID 0. The
+identity mapping preserves that representation. Every other ID wraps
+the entry and challenge, so enrolling the same credential twice still
+produces distinct commitments and signatures. For target ID 0, removal
+always signs the hashed intent. The [schema 8 known-answer vectors](schema-8-device-signing-vectors.json)
+cover the viewing domain and all three helpers at IDs 0 and 4660.
+
 | Operation | Cursor | Revision | View |
 |---|---|---|---|
-| Remove by ID, withdraw, append inbox | 0 | 0 | 0 |
+| Remove by ID, withdraw | 0 | 0 | 0 |
+| Owner inbox append | 0 | 0 | Viewing revision |
 | Propose, cancel or confirm rotation of caller's ID | 0 | 0 | 0 |
 | Add device | Next device ID | 0 | 0 |
 | Issue ordinary grant, including caller-bound | Grant generation | Prior issuance round | Viewing revision for read access, otherwise 0 |
@@ -339,7 +365,7 @@ payload definitions.
 | 2 | `withdraw_unshielded_to_contract` | color, u128(amount), contract address |
 | 3 | `withdraw_shielded` | recipient coin public key, color, u128(amount), qualified coin |
 | 4 | `withdraw_shielded_to_contract` | contract address, color, u128(amount), qualified coin |
-| 5 | Owner-authorised `append_inbox` | 192-byte entry |
+| 5 | Owner-authorised `append_inbox` | u64(view_revision), 192-byte entry |
 | 6 | `rotate_enc_key` | u64(view_revision), new 32-byte encryption key |
 | 7 | `add_device` | u16(expected new ID), new credential digest |
 | 8 | `propose_rotation` | replacement credential digest or 32 zero bytes to cancel |
@@ -356,7 +382,10 @@ payload definitions.
 - Color, each public key for receiving coins, grant ID, and each digest
   are 32 bytes. The qualified coin is the actual `held_coin` witness
   result in order, with 32-byte nonce, color, u128(value), and u64(mt_index).
-  Distinguish owner append from any permissionless inbox operation.
+  Owner append binds the viewing revision under which the entry was
+  prepared. After a viewing-key rotation clients must refresh the payload
+  for the new key before signing again. The contract cannot authenticate
+  the ciphertext. Permissionless deposits are unchanged.
 - Issuance fields are `u32(grant_generation) || grant_id || u64(prior)`
   from §4. The read binding is `u64(view_revision)` for a read scope
   and `u64(0)` otherwise. Codes 2 and 11 use the
@@ -483,12 +512,12 @@ with the same recovery key and epoch. A cancellation for attempt X cannot
 veto a later attempt Y. Checking the revision never requires inspecting or
 validating the pending payload to cancel it.
 
-**Owner activity does not cancel recovery.** A co-signed submission remains
+**Ordinary activity does not cancel recovery.** A co-signed submission remains
 usable through `now_upper` inclusive after spending, grant management, device
-enrolment, removal or credential rotation. This lets recovery proceed even
-if a compromised device keeps acting. Publishing a new session or rotating
-the viewing key invalidates an unsubmitted approval. Check the backup again
-after a viewing-key change.
+enrolment, removal or credential rotation. An enrolled device can still
+invalidate an unsubmitted approval by publishing a new session or rotating
+the viewing key, even repeatedly. Check the backup again after a viewing-key
+change.
 
 Once submission succeeds, ordinary activity and viewing-key changes leave
 the pending attempt and its deadline intact. To veto it, a live device must
@@ -623,6 +652,7 @@ compare the entire state before and after the call, including `round`.
 | Pending revocation | A signs revocation of a grant issued by B. Rotate B, use the grant, and execute A's original approval. Exercise both grant kinds. |
 | Same grant ID | Have a different owner revoke and reissue while A's revocation is pending. Use equal owner nonces. Test reissue with and without a change of kind. Reject old uses, sign-ins, revocations, and stale issuance approvals. Check revoke-all with pending issues. |
 | Recovery | Sign X, spend, add, rotate and remove a device, then submit X unchanged. Cancel X and submit Y. Reject replay of X and the cancellation of X against Y. Test two signers preparing cancellations, session replacement, competing viewing-key changes, and deposits during the veto window. |
+| Owner inbox | Sign an append, rotate another device's credential and accept it. Rotate the account viewing key and reject an earlier append without changing state. Accept a freshly sealed and signed entry. |
 | Epoch reset | Recover before activation and after adding devices and grants during the window. Reuse the same key and numeric IDs. Reject all prior approvals and grant uses. |
 | Signing profiles | Independently reproduce all payloads with Jubjub, both k1 envelopes, and each supported r1 JSON profile. Vary network, account, epoch, policy, operation, witness, and version individually. Reject legacy signatures in the new profile and vice versa. |
 | Boundaries and settlement | Exercise maxima for every counter, rollback, composed calls, and stale transactions on a node. Demonstrate a successful rebuilt removal with the original approval. Record artefact hashes, exact compiler, runtime, bundled ZKIR, verifier sizes, and node receipts. |

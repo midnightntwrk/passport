@@ -208,6 +208,11 @@ recipe is for reproducing the fixtures. The P256 rows give the exact signed JSON
 authenticator bytes. These are offline signing fixtures for comparison with independent implementations in #224.
 [Machine-readable signing vectors](unshielded-contract-signing-vectors.json)
 
+The `device` and `issue_grant_v3` rows predate schema 8. They test the
+inner hash with a raw address. To sign for a schema 8 account, use the
+[owner domain and ID bindings](per-device-authorisation-amendment.md#schema-8-implementation-in-passport-300).
+The `grant` rows still use the account address directly.
+
 ## 3. Delegation and versioning (MIP-0033)
 
 **Permission and consent.** Add `midnight:account:withdraw_unshielded_to_contract`, mapped only

@@ -987,7 +987,8 @@ circuit device_nonce(device_id: Uint<16>): Uint<64> {
   return device_nonces.lookup(id);
 }
 
-// A grant ID has at most one record in the current epoch and generation.
+// At each call boundary every retained issuer link has exactly one record
+// across grants and auth_grants. Reissue replaces both together.
 // Revocation retains its issuance round. Use and issuer removal do not
 // change this version. Recovery and revoke-all clear the issuer map.
 circuit grant_revision(grant_id: Bytes<32>): Uint<64> {
@@ -1371,7 +1372,7 @@ export circuit append_inbox_with_jubjub(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_append_inbox_with_jubjub(
-    approval_domain(0, 0, 0), sig_r, pk, entry, device_nonce(device_id), grind_nonce
+    approval_domain(0, 0, view_revision), sig_r, pk, entry, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
   do_append_inbox(entry);
@@ -1386,7 +1387,7 @@ export circuit append_inbox_with_k256(
   device_id: Uint<16>,
 ): [] {
   const challenge = challenge_append_inbox_with_k256(
-    approval_domain(0, 0, 0), pk, entry, device_nonce(device_id)
+    approval_domain(0, 0, view_revision), pk, entry, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
   do_append_inbox(entry);

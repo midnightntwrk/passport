@@ -4,8 +4,8 @@ export interface CallContext {
   contractAddress: Uint8Array;
   /** The enrolment's signing nonce, or the recovery revision for recover_submit. */
   authNonce: bigint;
-  /** A single ledger read. Only standalone inner-hash vectors pass null. */
-  snapshot: Ledger | null;
+  /** The same ledger read that supplied the nonce and operation revisions. */
+  snapshot: Ledger;
 }
 
 export function checkedDeviceId(id: bigint | undefined): bigint {
@@ -25,6 +25,7 @@ export function deviceCallContext(contractAddress: Uint8Array, snapshot: Ledger,
 
 function grantRevision(state: Ledger, id: Uint8Array): bigint {
   if (!state.grant_issuers.member(id)) return 0n;
+  // Each retained issuer link names exactly one record, including after revocation.
   if (state.auth_grants.member(id)) return state.auth_grants.lookup(id).issued_at;
   return state.grants.lookup(id).issued_at;
 }
@@ -37,7 +38,7 @@ export function approvalDomain(ctx: CallContext, ...args: Binding) {
   const [binding, grantId, read] = args;
   const account = { bytes: ctx.contractAddress };
   const s = ctx.snapshot;
-  if (s === null) return account;
+  if (!s) throw new Error('A ledger snapshot is required for schema 8 approvals');
   const cursor = binding === 'add' ? s.next_device_id
     : binding === 'all' || binding === 'grant' ? s.grant_generation : 0n;
   const revision = binding === 'grant' ? grantRevision(s, grantId)

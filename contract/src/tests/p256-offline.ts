@@ -90,7 +90,7 @@ assert.throws(() => probe.webauthn_verify(fresh, f.policy, wrongRP, parseES256Si
 // Independent challenge recipe: endian conversion, domain, account and nonce.
 const pad = (s: string, n: number) => { const b = Buffer.alloc(n); b.write(s); return b; };
 const le = (n: bigint, bytes: number) => Uint8Array.from({ length: bytes }, (_, i) => Number((n >> BigInt(8 * i)) & 255n));
-const ctx = { snapshot: null, contractAddress: rnd(), authNonce: 19n }, entry = rnd();
+const ctx = { contractAddress: rnd(), authNonce: 19n }, entry = rnd();
 const bootSalt = rnd();
 assert.deepEqual(f.device.bootCommitment(bootSalt), sha256(Buffer.concat([
   pad('midnight:account:boot:r1:v2', 32), bootSalt, le(f.pk.x, 32), le(f.pk.y, 32),
@@ -100,7 +100,7 @@ assert.deepEqual(deviceAtId(f.device, 0n).entryAt(ctx.contractAddress, 7n, 11n),
   pad('midnight:account:device:r1:v2', 32), ctx.contractAddress, le(f.pk.x, 32), le(f.pk.y, 32),
   f.policy.rp_id_hash, f.policy.origin, le(7n, 4), le(11n, 8),
 ])));
-assert.deepEqual(p256Challenges.addDevice(ctx, f.pk, entry), sha256(Buffer.concat([
+assert.deepEqual(c.challenge_add_device_with_p256({ bytes: ctx.contractAddress }, f.pk, entry, ctx.authNonce), sha256(Buffer.concat([
   sha256(pad('midnight:account:auth:r1:v1:add_device', 64)), ctx.contractAddress,
   le(f.pk.x, 32), le(f.pk.y, 32), entry, le(ctx.authNonce, 8),
 ])));

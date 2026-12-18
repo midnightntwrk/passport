@@ -193,7 +193,7 @@ export const jubjubChallenges = {
   appendInbox:
     (ctx: CallContext, pk: JubjubPoint, entry: Uint8Array): ChallengeBuilder =>
     (sigR, grind) =>
-      pureCircuits.challenge_append_inbox_with_jubjub(approvalDomain(ctx), sigR, pk, entry, ctx.authNonce, grind),
+      pureCircuits.challenge_append_inbox_with_jubjub(approvalDomain(ctx, 'view'), sigR, pk, entry, ctx.authNonce, grind),
 
   rotateEncKey:
     (ctx: CallContext, pk: JubjubPoint, newKey: Uint8Array): ChallengeBuilder =>
@@ -414,7 +414,7 @@ export const k256Challenges = {
     ),
 
   appendInbox: (ctx: CallContext, pk: Secp256k1Point, entry: Uint8Array): Uint8Array =>
-    pureCircuits.challenge_append_inbox_with_k256(approvalDomain(ctx), pk, entry, ctx.authNonce),
+    pureCircuits.challenge_append_inbox_with_k256(approvalDomain(ctx, 'view'), pk, entry, ctx.authNonce),
 
   rotateEncKey: (ctx: CallContext, pk: Secp256k1Point, newKey: Uint8Array): Uint8Array =>
     pureCircuits.challenge_rotate_enc_key_with_k256(approvalDomain(ctx, 'view'), pk, newKey, ctx.authNonce),

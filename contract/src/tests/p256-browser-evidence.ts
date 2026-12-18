@@ -4,7 +4,6 @@
 import { strict as assert } from 'node:assert';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { p256Challenges } from '../wallet/signer-p256.js';
 import { pureCircuits } from '../wallet/contract.js';
 import { WEBAUTHN_PROFILE } from '../wallet/webauthn.js';
 
@@ -39,9 +38,8 @@ function domain(state: typeof evidence.before) {
     bytes(state.network), { bytes: account }, BigInt(state.epoch), 0n, 0n, BigInt(state.viewRevision),
   ).bytes;
 }
-const challenge = p256Challenges.rotateEncKey({
-  snapshot: null, contractAddress: domain(evidence.before), authNonce: BigInt(evidence.before.authNonce),
-}, pk, bytes(evidence.after.encKey));
+const challenge = pureCircuits.challenge_rotate_enc_key_with_p256(
+  { bytes: domain(evidence.before) }, pk, bytes(evidence.after.encKey), BigInt(evidence.before.authNonce));
 assert.equal(Buffer.from(challenge).toString('hex'), approved[0].challenge);
 
 let verified = 0;
@@ -75,9 +73,8 @@ for (const a of evidence.assertions) {
   assert.equal(verify('sha256', changed, key, bytes(a.signature)), false);
   if (a.purpose === 'cancel') {
     const cancel = evidence.progress.operation;
-    const expected = p256Challenges.rotateEncKey({
-      snapshot: null, contractAddress: domain(evidence.after), authNonce: BigInt(cancel.authNonce),
-    }, pk, bytes(cancel.newKey));
+    const expected = pureCircuits.challenge_rotate_enc_key_with_p256(
+      { bytes: domain(evidence.after) }, pk, bytes(cancel.newKey), BigInt(cancel.authNonce));
     assert.equal(Buffer.from(expected).toString('hex'), a.challenge);
   }
   verified++;
