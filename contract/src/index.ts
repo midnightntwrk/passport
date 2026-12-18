@@ -44,7 +44,7 @@ export {
 } from './wallet/inbox.js';
 export type { EncKeyPair, PlainCoin } from './wallet/inbox.js';
 
-export { CustodyAccount, GRANT_PROFILE } from './wallet/account.js';
+export { CustodyAccount, DEVICE_ROTATION_WARNING, GRANT_PROFILE } from './wallet/account.js';
 export {
   AUTHENTICATE, authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt,
   decodeAuthenticationReceipt, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant,
@@ -58,6 +58,8 @@ export type { PreparedGrantAuthentication } from './wallet/authentication-module
 export type { GrantAuthenticationWitness } from './wallet/witnesses.js';
 export type {
   TxResult, DeviceEnrolmentResult, EnrolledDeviceResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions,
+  DeviceEnrolmentOptions, PendingDeviceEnrolment, DeviceRotationOptions,
+  DeviceIdSearchOptions, DeviceIdMatch, DeviceIdSearchResult,
   DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions,
 } from './wallet/account.js';
 

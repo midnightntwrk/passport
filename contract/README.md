@@ -215,7 +215,7 @@ stops at 65,536. At that point additions fail and existing devices can still act
 rotate or be removed. Recovery clears all enrolments, advances the epoch and
 starts allocation again. Store the account and epoch with any saved ID.
 
-Owner calls, counter discovery and the low-level device methods `sign`,
+Owner calls, single-ID counter discovery and the low-level device methods `sign`,
 `signedDigest` and `entryAt` require an `EnrolledDevice`. Select ID 0
 explicitly for a fixed initial credential or a recovery successor.
 Signed-passkey onboarding returns a bound device.
@@ -223,11 +223,12 @@ Use the returned signer after each addition or rotation.
 
 ```ts
 const owner = deviceAtId(initial, 0n)
-const phone = await account.addDevice(owner, phoneKey)
+const phone = await account.addDevice(owner, phoneKey, { beforeSubmit: savePendingEnrolment })
 await account.withdrawUnshielded(phone.device, color, amount, recipient)
-const proposal = await account.proposeRotation(phone.device, replacementKey)
+const consent = { confirm: showRotationPrompt }
+const proposal = await account.proposeRotation(phone.device, replacementKey, consent)
 // Once the proposal is visible on the replacement client
-const rotated = await account.confirmRotation(deviceAtId(replacementKey, proposal.deviceId))
+const rotated = await account.confirmRotation(deviceAtId(replacementKey, proposal.deviceId), consent)
 await account.withdrawUnshielded(rotated.device, color, amount, recipient)
 await account.removeDeviceById(owner, phone.deviceId)
 ```
@@ -235,8 +236,8 @@ await account.removeDeviceById(owner, phone.deviceId)
 `addDevice` and `confirmRotation` return `{ txId, deviceId, device }` and leave
 the supplied credential unchanged. The original can already represent another
 enrolment. An unbound credential fails before signing or searching ID 0.
-`addDeviceEntry` accepts a commitment and returns only `{ txId, deviceId }`.
-Save the ID with its account and epoch. On reconnect, use
+`addDeviceEntry` and `addDeviceWithAuth` take an inner commitment and return
+`{ txId, deviceId }`. Save the ID with its network, account and epoch. On reconnect, use
 `deviceAtId(credential, savedId)` with the current credential.
 
 **Addition** takes one approval from an existing owner. Neither `addDevice`
@@ -244,9 +245,41 @@ nor `addDeviceEntry` proves possession of the new key. The existing owner
 stays enrolled. Test the added credential before relying on it for backup
 or removing another owner.
 
+**Save the ID before submitting.** An addition can settle even if its receipt
+never reaches the wallet. Pass `{ beforeSubmit: savePendingEnrolment }` to
+`addDevice` or `addDeviceEntry`. The wallet waits for this callback to save
+`{ networkContext, account, epoch, deviceId }` from the signing snapshot.
+All four fields are strings. If the callback rejects, submission stops.
+For `addDeviceWithAuth`, save the network, account, `device_epoch` and
+`next_device_id` from the external signer's snapshot before sending the
+approval. The returned ID comes from that call's execution result. A later
+ledger read may already include other additions.
+
+The saved ID is provisional. If the receipt is lost, check settlement and
+verify the credential at the saved ID and epoch before retrying. If the ID
+is missing, [search for every matching enrolment](#recovering-a-lost-device-id).
+
 **Rotation** takes two transactions and keeps the ID, grants and signing
 nonce sequence. Each step can use any of the three signature schemes. See the
 [circuit sizes](../experiments/acc-profile/README.md#schema-8-device-rotation-on-17-december-2026).
+
+**Stolen key?** Rotation preserves even the grants issued with that key.
+From a trusted owner, remove the compromised ID and re-add the device with a
+fresh key. To cut off grants immediately, call `revokeAllGrants(trusted)`
+(`revoke_all_grants`) first. This revokes spending and sign-in grants from
+**every issuer**. An enrolled key can issue new grants until removed or
+replaced. Revoke all grants immediately after removing the exposed IDs,
+even if you already did so before removal. If no trusted owner remains, use
+account recovery if configured. Handle viewing keys and existing sessions
+[separately](GRANT-AUTHENTICATION.md#removing-a-device).
+
+`proposeRotation`, `proposeRotationEntry` and `confirmRotation` pass
+`{ account, deviceId, warning }` to the UI callback before signing.
+In the example, `showRotationPrompt` displays those details and returns
+`true` only on approval. Without a callback the wallet logs the warning.
+When signing externally, display `DEVICE_ROTATION_WARNING` before approval.
+
+For a routine replacement, both clients use the same ID.
 
 1. The current credential signs `proposeRotation`. It remains the owner and
    can still act, overwrite the proposal or call `cancelRotation`. Cancellation
@@ -508,6 +541,36 @@ for these input checks.
 fresh temporary directory by default and prints the path. Set `EVIDENCE_DIR`
 to choose a destination explicitly; historical receipts are not the default.
 
+### Recovering a lost device ID
+
+Use the original credential and signing profile. `findDeviceIds` needs no ID
+or signature. It checks every live ID below `next_device_id` in one ledger
+snapshot, skipping removed IDs and pending replacements.
+
+```ts
+const page = await account.findDeviceIds(phoneKey, { fromCounter: 0n, maxCounters: 256 })
+for (const { deviceId, highestCounter, hasIssuedGrants } of page.matches) {
+  showEnrolment(page.epoch, deviceId, highestCounter, hasIssuedGrants)
+}
+```
+
+Each result gives the highest matching private counter in this page.
+`hasIssuedGrants` means the ledger still links a spending or sign-in grant
+to this issuer. Individual revocation retains the link. Reissue may change
+it, and revoke-all and recovery erase it. A missing link cannot prove the
+device never issued a grant or tell you which grants its key holds.
+
+The wallet caches a checked counter hint for every match and never selects
+an ID. Show all matches to the user before calling `deviceAtId(phoneKey, chosenId)`.
+Use a different trusted owner to remove an unwanted copy by ID.
+
+The range `fromCounter` through `toCounter` is inclusive. Pages default to
+256 counters and accept 1 to 4096. Large rosters shorten the range to keep
+each page within 65,536 entry comparisons. Continue with `fromCounter` set
+to `page.nextCounter` until the desired range is covered. At the end of
+Uint64, `nextCounter` is `null`. Restart if the epoch changes. A bounded
+search can miss a copy at a higher counter, even if it finds another copy.
+
 ### Device reconnection and counter discovery
 
 The high-level client's counter hints are scoped to the account, device epoch,
@@ -568,7 +631,7 @@ from zero in that case. No multi-page search proves permanent absence.
 `removeDeviceById(owner, id)` only needs the owner's counter.
 `removeDevice(owner, target, { cursor })` also checks the target's current
 credential and supports continuation for that target. Bind each signer to
-its ID before discovery. A cursor belongs to one credential, ID and epoch.
+its ID before single-ID discovery. A cursor belongs to one credential, ID and epoch.
 `registerDevice(device)` records the full profile where the epoch is known.
 The legacy `registerDevice(publicKey)` form remains supported by invalidating
 only matching public-key hints, allowing a fresh counter-zero lookup without

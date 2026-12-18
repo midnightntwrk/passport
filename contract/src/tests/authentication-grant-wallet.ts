@@ -315,8 +315,12 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   const otherAsGrantee = new JubjubGrantee(otherKey.sk);
   const fromInitial = await fresh.issueAuthenticationGrant(sim.device, { ...request, grantee: otherAsGrantee }, trusted);
   assert.equal(sim.ledger().grant_issuers.lookup(hexToBytes(fromInitial.grant_id)), 0n);
+  assert.deepEqual((await fresh.findDeviceIds(otherKey, { maxCounters: 4 })).matches,
+    [{ deviceId, highestCounter: 1n, hasIssuedGrants: false }]);
   const novel = new JubjubGrantee(43n);
   const receipt = await fresh.issueAuthenticationGrant(other, { ...request, grantee: novel }, trusted);
+  assert.deepEqual((await fresh.findDeviceIds(otherKey, { maxCounters: 4 })).matches,
+    [{ deviceId, highestCounter: 2n, hasIssuedGrants: true }]);
   const id = hexToBytes(receipt.grant_id);
   const record = sim.ledger().auth_grants.lookup(id);
   assert.equal(record.issued_at, sim.ledger().round);

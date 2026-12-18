@@ -82,7 +82,7 @@ import {
   k256Challenges,
   p256Challenges,
   authArgs,
-  deviceAtId, deviceEnrolmentEntry, checkedDeviceId, type EnrolledDevice,
+  deviceAtId, deviceEnrolmentEntry, deviceInnerEntry, checkedDeviceId, type EnrolledDevice,
   jubjubGrantChallenges,
   k256GrantChallenges,
   p256GrantChallenges,
@@ -263,6 +263,31 @@ export interface DeviceEnrolmentResult extends TxResult {
   deviceId: bigint;
 }
 
+/** JSON-safe allocation observed before submission. It is not a receipt. */
+export interface PendingDeviceEnrolment {
+  readonly networkContext: string;
+  readonly account: string;
+  readonly epoch: string;
+  readonly deviceId: string;
+}
+
+export interface DeviceEnrolmentOptions {
+  /** Save the observed allocation durably. A rejection prevents submission. */
+  beforeSubmit?: (pending: PendingDeviceEnrolment) => void | Promise<void>;
+}
+
+export const DEVICE_ROTATION_WARNING =
+  'Rotation keeps existing spending and sign-in grants, including those issued with a stolen key. '
+  + 'Use a trusted device to remove the compromised enrolment and re-add the device with a fresh key, '
+  + 'or call revokeAllGrants (revoke_all_grants) first to revoke grants from every issuer. '
+  + 'A stolen key can issue new grants until removed or replaced. Once all enrolments are secure, '
+  + 'revoke all grants to catch any issued in the meantime.';
+
+export interface DeviceRotationOptions {
+  /** Show the warning before signing. Without a UI callback the SDK logs it. */
+  confirm?: (notice: { account: string; deviceId: bigint; warning: string }) => boolean | Promise<boolean>;
+}
+
 export interface EnrolledDeviceResult<D extends AnyDevice> extends DeviceEnrolmentResult {
   /** Use this signer for the assigned ID. The input credential remains unchanged. */
   readonly device: EnrolledDevice<D>;
@@ -293,6 +318,30 @@ const KEY_REUSE_WARNING = `${GRANT_PROFILE} permits key reuse. `
 /** Maximum membership probes in one discovery page, including hints. */
 const COUNTER_PAGE_LIMIT = 4096;
 const MAX_USE_COUNTER = (1n << 64n) - 1n;
+// Enough for one counter across the full Uint16 roster. Never drop an ID
+// to stay within the budget, even when the caller asks for a large page.
+const DEVICE_ID_PROBE_LIMIT = 65536;
+
+export interface DeviceIdSearchOptions {
+  fromCounter?: bigint;
+  /** Up to 4096 counters, default 256. A large roster shortens the page. */
+  maxCounters?: number;
+}
+
+export interface DeviceIdMatch {
+  deviceId: bigint;
+  highestCounter: bigint;
+  /** At least one retained issuer link, possibly for a revoked grant. */
+  hasIssuedGrants: boolean;
+}
+
+export interface DeviceIdSearchResult {
+  epoch: bigint;
+  fromCounter: bigint;
+  toCounter: bigint;
+  nextCounter: bigint | null;
+  matches: DeviceIdMatch[];
+}
 
 /** Serialisable, untrusted position hint. Membership is always rechecked. */
 export interface DeviceCounterHint {
@@ -875,6 +924,56 @@ export class CustodyAccount {
   }
 
   // ── Device roster (MIP-0013 S11) ──────────────────────────────────────────
+
+  /** Check every live ID over one inclusive counter page. Cache a position
+   *  for each match, without choosing an enrolment or prompting a signer. */
+  async findDeviceIds(credential: AnyDevice, options: DeviceIdSearchOptions = {}): Promise<DeviceIdSearchResult> {
+    const { fromCounter = 0n, maxCounters = 256 } = options;
+    if (typeof fromCounter !== 'bigint' || fromCounter < 0n || fromCounter > MAX_USE_COUNTER) {
+      throw new RangeError('fromCounter must be a Uint64');
+    }
+    if (!Number.isSafeInteger(maxCounters) || maxCounters < 1 || maxCounters > COUNTER_PAGE_LIMIT) {
+      throw new RangeError('maxCounters must be an integer from 1 through 4096');
+    }
+    const state = await this.ledgerState();
+    const epoch = state.device_epoch;
+    // The live map enumerates every occupied ID below next_device_id and
+    // skips holes left by removals. Pending replacements cannot match.
+    const remaining = new Map<bigint, Uint8Array>();
+    const nextId = state.next_device_id;
+    for (const [id, entry] of state.devices) {
+      if (id >= nextId) throw new Error('device ID outside the allocated range');
+      remaining.set(id, entry);
+    }
+    const count = Math.min(maxCounters, Math.floor(DEVICE_ID_PROBE_LIMIT / Math.max(1, remaining.size)));
+    const end = fromCounter + BigInt(count - 1);
+    const toCounter = end < MAX_USE_COUNTER ? end : MAX_USE_COUNTER;
+    const found = new Map<bigint, DeviceIdMatch>();
+    // Searching downwards makes the first match for each ID the highest.
+    for (let n = toCounter; n >= fromCounter && remaining.size > 0; n--) {
+      const inner = deviceInnerEntry(credential, this.addressBytes, epoch, n);
+      for (const [deviceId, entry] of remaining) {
+        if (!equalBytes(entry, pureCircuits.bind_device_entry(deviceId, inner))) continue;
+        found.set(deviceId, { deviceId, highestCounter: n, hasIssuedGrants: false });
+        remaining.delete(deviceId);
+      }
+    }
+    if (found.size) {
+      for (const [, issuer] of state.grant_issuers) {
+        const match = found.get(issuer);
+        if (match) match.hasIssuedGrants = true;
+      }
+    }
+    const matches = [...found.values()].sort((a, b) => Number(a.deviceId - b.deviceId));
+    this.syncCounterEpoch(epoch);
+    for (const { deviceId, highestCounter } of matches) {
+      const device = deviceAtId(credential, deviceId);
+      this.counters.set(counterKey(this.addressBytes, device, epoch),
+        counterHint(this.addressBytes, device, epoch, highestCounter));
+    }
+    const nextCounter = toCounter === MAX_USE_COUNTER ? null : toCounter + 1n;
+    return { epoch, fromCounter, toCounter, nextCounter, matches };
+  }
 
   /**
    * The device's current use counter: a checked roster hint, or one bounded
@@ -1518,21 +1617,24 @@ export class CustodyAccount {
   }
 
   /** Enrol a credential without mutating it. Use the returned device to sign. */
-  async addDevice<D extends AnyDevice>(device: EnrolledDevice, newDevice: D): Promise<EnrolledDeviceResult<D>> {
+  async addDevice<D extends AnyDevice>(device: EnrolledDevice, newDevice: D,
+    options?: DeviceEnrolmentOptions): Promise<EnrolledDeviceResult<D>> {
     const state = await this.ledgerState();
     const entry = deviceEnrolmentEntry(newDevice, this.addressBytes, state.device_epoch);
-    const result = await this.enrolDevice(device, entry, state);
+    const result = await this.enrolDevice(device, entry, state, options);
     const enrolled = deviceAtId(newDevice, result.deviceId);
     this.registerDevice(enrolled, state.device_epoch);
     return { ...result, device: enrolled };
   }
 
   /** Cross-client enrolment takes the inner entry at the current epoch. */
-  async addDeviceEntry(device: EnrolledDevice, newEntry: Uint8Array): Promise<DeviceEnrolmentResult> {
-    return this.enrolDevice(device, new Uint8Array(newEntry), await this.ledgerState());
+  async addDeviceEntry(device: EnrolledDevice, newEntry: Uint8Array,
+    options?: DeviceEnrolmentOptions): Promise<DeviceEnrolmentResult> {
+    return this.enrolDevice(device, new Uint8Array(newEntry), await this.ledgerState(), options);
   }
 
-  private async enrolDevice(device: EnrolledDevice, newEntry: Uint8Array, state: Ledger): Promise<DeviceEnrolmentResult> {
+  private async enrolDevice(device: EnrolledDevice, newEntry: Uint8Array, state: Ledger,
+    options?: DeviceEnrolmentOptions): Promise<DeviceEnrolmentResult> {
     const deviceId = state.next_device_id;
     if (deviceId > 0xffffn) throw new RangeError('device IDs exhausted');
     // The approval binds the observed allocation cursor, even if another device adds first.
@@ -1541,22 +1643,40 @@ export class CustodyAccount {
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.addDevice(ctx, device.pk, newEntry), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).addDevice(ctx, device.pk, newEntry), counter);
-    const r = await this.addDeviceWithAuth(newEntry, auth);
+    await options?.beforeSubmit?.({
+      networkContext: bytesToHex(state.network_context), account: this.address,
+      epoch: state.device_epoch.toString(), deviceId: deviceId.toString(),
+    });
+    const r = await this.submitDeviceEnrolment(newEntry, auth, deviceId);
     this.advanceCounter(device, counter, epoch);
-    return { ...r, deviceId };
+    return r;
   }
 
-  /** Propose or overwrite a replacement. The current owner remains live. */
-  async proposeRotation(device: EnrolledDevice, replacement: AnyDevice): Promise<DeviceEnrolmentResult> {
+  private async warnBeforeRotation(deviceId: bigint, options?: DeviceRotationOptions): Promise<void> {
+    if (!options?.confirm) {
+      console.warn(DEVICE_ROTATION_WARNING);
+      return;
+    }
+    if (await options.confirm({ account: this.address, deviceId, warning: DEVICE_ROTATION_WARNING }) !== true) {
+      throw new Error('user_rejected: device rotation declined');
+    }
+  }
+
+  /** Rotation preserves grants, including those issued with a stolen key.
+   *  Remove and re-add with a fresh key, or call revokeAllGrants first.
+   *  Secure every exposed ID and revoke any grants issued in the meantime. */
+  async proposeRotation(device: EnrolledDevice, replacement: AnyDevice,
+    options?: DeviceRotationOptions): Promise<DeviceEnrolmentResult> {
     const state = await this.ledgerState();
     const entry = deviceEnrolmentEntry(replacement, this.addressBytes, state.device_epoch);
-    return this.submitRotationProposal(device, entry, state);
+    return this.submitRotationProposal(device, entry, state, options);
   }
 
   /** Cross-client handoff sends only the inner entry at the live epoch, counter zero. */
-  async proposeRotationEntry(device: EnrolledDevice, entry: Uint8Array): Promise<DeviceEnrolmentResult> {
+  async proposeRotationEntry(device: EnrolledDevice, entry: Uint8Array,
+    options?: DeviceRotationOptions): Promise<DeviceEnrolmentResult> {
     const copy = new Uint8Array(entry);
-    return this.submitRotationProposal(device, copy, await this.ledgerState());
+    return this.submitRotationProposal(device, copy, await this.ledgerState(), options);
   }
 
   async cancelRotation(device: EnrolledDevice): Promise<TxResult> {
@@ -1564,7 +1684,7 @@ export class CustodyAccount {
   }
 
   private async submitRotationProposal(device: EnrolledDevice, candidate: Uint8Array | undefined,
-    state: Ledger): Promise<DeviceEnrolmentResult> {
+    state: Ledger, options?: DeviceRotationOptions): Promise<DeviceEnrolmentResult> {
     const deviceId = checkedDeviceId(device.deviceId);
     const ctx = deviceCallContext(this.addressBytes, state, deviceId);
     if (candidate === undefined) {
@@ -1574,6 +1694,7 @@ export class CustodyAccount {
     }
     const entry = candidate ?? new Uint8Array(32);
     const { counter, epoch } = await this.requireUseCounter(device, {}, state);
+    if (candidate !== undefined) await this.warnBeforeRotation(deviceId, options);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.proposeRotation(ctx, device.pk, entry), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).proposeRotation(ctx, device.pk, entry), counter);
@@ -1582,8 +1703,9 @@ export class CustodyAccount {
     return { ...result, deviceId };
   }
 
-  /** Confirm from the replacement client. Check the pending entry before prompting. */
-  async confirmRotation<D extends AnyDevice>(replacement: EnrolledDevice<D>): Promise<EnrolledDeviceResult<D>> {
+  /** Confirm a routine replacement without revoking grants issued by this ID. */
+  async confirmRotation<D extends AnyDevice>(replacement: EnrolledDevice<D>,
+    options?: DeviceRotationOptions): Promise<EnrolledDeviceResult<D>> {
     const deviceId = checkedDeviceId(replacement.deviceId);
     const state = await this.ledgerState();
     this.syncCounterEpoch(state.device_epoch);
@@ -1593,6 +1715,7 @@ export class CustodyAccount {
     if (!equalBytes(pending, replacement.entryAt(this.addressBytes, state.device_epoch, 0n))) {
       throw new Error('rotation credential mismatch');
     }
+    await this.warnBeforeRotation(deviceId, options);
     const auth = replacement.arm === 'jubjub'
       ? replacement.sign(jubjubChallenges.confirmRotation(ctx, replacement.pk, pending), 0n)
       : await replacement.sign((replacement.arm === 'p256' ? p256Challenges : k256Challenges)
@@ -1708,19 +1831,35 @@ export class CustodyAccount {
     return { txId: txId(r) };
   }
 
-  async addDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
-    const name = `add_device_with_${a.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
-    return { txId: txId(r) };
+  /** Save the signing snapshot's next_device_id before submitting. The
+   *  wallet's own view may lag behind an external signer. */
+  async addDeviceWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<DeviceEnrolmentResult> {
+    return this.submitDeviceEnrolment(new Uint8Array(newEntry), a);
   }
 
-  /** An all-zero entry is a signed cancellation. */
+  private async submitDeviceEnrolment(newEntry: Uint8Array, a: Authorisation,
+    signedId?: bigint): Promise<DeviceEnrolmentResult> {
+    const name = `add_device_with_${a.arm}`;
+    const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
+    const receipt = txId(r);
+    // External approvals carry no readable allocation. Only this call's
+    // successor advances its signed cursor by exactly one.
+    if (signedId === undefined && !r.public.nextContractState) {
+      throw new Error(`Missing enrolment state for transaction ${receipt}. Check findDeviceIds before retrying.`);
+    }
+    const deviceId = signedId ?? checkedDeviceId(readAccountLedger(r.public.nextContractState).next_device_id - 1n);
+    return { txId: receipt, deviceId };
+  }
+
+  /** Show DEVICE_ROTATION_WARNING before signing a proposal. An all-zero
+   *  entry is a signed cancellation. */
   async proposeRotationWithAuth(newEntry: Uint8Array, a: Authorisation): Promise<TxResult> {
     const name = `propose_rotation_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name, newEntry, ...authArgs(a)));
     return { txId: txId(r) };
   }
 
+  /** Show DEVICE_ROTATION_WARNING before signing the confirmation. */
   async confirmRotationWithAuth(a: Authorisation): Promise<TxResult> {
     const name = `confirm_rotation_with_${a.arm}`;
     const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(a)));
@@ -2053,7 +2192,8 @@ export class CustodyAccount {
     return r;
   }
 
-  /** Revoke every grant: bumps `grant_generation` and clears the map. */
+  /** Revoke all spending and sign-in grants across every issuer. Enrolled
+   *  devices retain owner authority and can issue new grants. */
   async revokeAllGrants(device: EnrolledDevice): Promise<TxResult> {
     const ctx = await this.callContext(device);
     const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);

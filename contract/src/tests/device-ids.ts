@@ -290,6 +290,26 @@ test('rotation preserves grants and removing the issuer invalidates only its own
   await auth.spend();
 });
 
+test('one owner can revoke both grant kinds from every issuer, but other owners can issue again', async () => {
+  const sim = await create(), other = await sim.enrolDevice();
+  const spending = grant(sim, 0n), signIn = grant(sim, 1n);
+  await spending.issueSpend(sim.device);
+  await signIn.issueAuth(sim.device);
+  await grant(sim, 2n).issueSpend(other);
+  await grant(sim, 3n).issueAuth(other);
+  const before = sim.ledger();
+  assert.equal(before.grants.size(), 2n);
+  assert.equal(before.auth_grants.size(), 2n);
+  assert.equal(before.grant_issuers.size(), 4n);
+  await sim.authorised('revoke_all_grants', (ctx, d) => jubjubChallenges.revokeAllGrants(ctx, d.pk), [], sim.device);
+  const after = sim.ledger();
+  assert.equal(after.grant_generation, before.grant_generation + 1n);
+  assert.ok(after.grants.isEmpty() && after.auth_grants.isEmpty() && after.grant_issuers.isEmpty());
+  await signIn.issueAuth(other);
+  assert.equal(sim.ledger().grant_issuers.lookup(signIn.id), other.deviceId);
+  await signIn.authenticate();
+});
+
 test('a signed removal survives repeated target rotations and cannot be replayed', async () => {
   const sim = await create();
   const target = await sim.enrolDevice();

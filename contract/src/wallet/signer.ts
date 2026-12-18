@@ -481,11 +481,16 @@ export function deviceAtId<D extends AnyDevice>(device: D, deviceId: bigint): En
 /** Inner commitment for an addition or rotation proposal. The contract
  *  supplies the enrolment ID. No credential signs during this handoff. */
 export function deviceEnrolmentEntry(device: AnyDevice, address: Uint8Array, epoch: bigint): Uint8Array {
+  return deviceInnerEntry(device, address, epoch, 0n);
+}
+
+/** Derive once per counter when comparing a credential with multiple IDs. */
+export function deviceInnerEntry(device: AnyDevice, address: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
   const account = { bytes: address };
   switch (device.arm) {
-    case 'jubjub': return pureCircuits.derive_device_entry_with_jubjub(account, device.pk, epoch, 0n);
-    case 'k256': return pureCircuits.derive_device_entry_with_k256(account, device.pk, device.envelope, epoch, 0n);
-    case 'p256': return pureCircuits.derive_device_entry_with_p256(account, device.pk, device.policy, epoch, 0n);
+    case 'jubjub': return pureCircuits.derive_device_entry_with_jubjub(account, device.pk, epoch, counter);
+    case 'k256': return pureCircuits.derive_device_entry_with_k256(account, device.pk, device.envelope, epoch, counter);
+    case 'p256': return pureCircuits.derive_device_entry_with_p256(account, device.pk, device.policy, epoch, counter);
   }
 }
 

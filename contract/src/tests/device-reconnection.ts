@@ -4,7 +4,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
-  CustodyAccount, DeviceCounterCursorError, DeviceCounterSearchExhaustedError,
+  CustodyAccount, DEVICE_ROTATION_WARNING, DeviceCounterCursorError, DeviceCounterSearchExhaustedError,
+  type DeviceRotationOptions, type PendingDeviceEnrolment,
   type DeviceCounterCursor, type DeviceCounterHint, type DeviceCounterSearchResult,
 } from '../wallet/account.js';
 import {
@@ -287,6 +288,154 @@ test('a duplicate credential cannot silently issue a grant as ID 0', async () =>
     color, 1n, new Uint8Array(32).fill(4)), /grant issuer removed/);
 });
 
+test('a lost enrolment receipt can be recovered without prompting the passkey', async t => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(44n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const phone = softwarePasskey().device, sign = t.mock.method(phone, 'sign');
+  let saved: PendingDeviceEnrolment | undefined;
+  const account = client(sim.address, () => sim.ledger(), {
+    async add_device_with_jubjub(...args: unknown[]) {
+      assert.deepEqual(saved, {
+        account: bytesToHex(sim.address), networkContext: bytesToHex(sim.ledger().network_context),
+        epoch: '0', deviceId: '1',
+      });
+      await sim.call('add_device_with_jubjub', ...args);
+      throw new Error('acknowledgement lost');
+    },
+  });
+  await assert.rejects(account.addDeviceEntry(sim.device, deviceEnrolmentEntry(phone, sim.address, 0n), {
+    beforeSubmit: async () => { throw new Error('storage failed'); },
+  }), /storage failed/);
+  assert.equal(sim.ledger().next_device_id, 1n);
+  await assert.rejects(account.addDevice(sim.device, phone, {
+    beforeSubmit: async pending => { await Promise.resolve(); saved = jsonCopy(pending); },
+  }), /acknowledgement lost/);
+  const restarted = simulationClient(sim);
+  const page = await restarted.findDeviceIds(phone);
+  assert.equal(page.epoch, BigInt(saved!.epoch));
+  assert.deepEqual(page.matches, [{ deviceId: 1n, highestCounter: 0n, hasIssuedGrants: false }]);
+  assert.equal(phone.deviceId, undefined);
+  assert.equal(sign.mock.callCount(), 0);
+  await restarted.rotateEncKey(deviceAtId(phone, BigInt(saved!.deviceId)), new Uint8Array(32).fill(5));
+  assert.equal(sign.mock.callCount(), 1);
+});
+
+test('addDeviceWithAuth returns the signed allocation even if the next ID advances again', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(44n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const lagging = sim.ledger();
+  await sim.enrolDevice();
+  const inner = deviceEnrolmentEntry(K256Device.generate(), sim.address, 0n);
+  const auth = sim.device.sign(jubjubChallenges.addDevice(sim.callContext(), sim.device.pk, inner), 1n);
+  const account = client(sim.address, () => lagging, {
+    async add_device_with_jubjub(...args: unknown[]) {
+      await sim.call('add_device_with_jubjub', ...args);
+      const nextContractState = sim.state;
+      await simulationClient(sim).addDevice(sim.device, JubjubDevice.generate());
+      return { public: { txId: 'external', nextContractState } };
+    },
+  });
+  assert.equal(lagging.next_device_id, 1n);
+  const result = await account.addDeviceWithAuth(inner, auth);
+  assert.equal(sim.ledger().next_device_id, 4n);
+  assert.deepEqual(result, { deviceId: 2n, txId: 'external' });
+});
+
+test('lost ID discovery reports all copies, independent counters and retained issuer links', async () => {
+  const recovery = JubjubDevice.generate();
+  const sim = await AccountSim.create({ initialRecoveryPk: recovery.pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), raw = new JubjubDevice(sim.device.sk);
+  const a = await account.addDevice(sim.device, raw);
+  const b = await account.addDevice(sim.device, raw);
+  const id = new JubjubGrantee(25n).grantId(sim.address, new Uint8Array(32).fill(3), 0n);
+  const scope = spendScope({ withdrawUnshielded: true, color: new Uint8Array(32), cap: 2n, expiresAt: 0n });
+  await account.issueGrant(a.device, id, scope, new Uint8Array(32).fill(2));
+  const fresh = simulationClient(sim);
+  const matches = [
+    { deviceId: 0n, highestCounter: 2n, hasIssuedGrants: false },
+    { deviceId: 1n, highestCounter: 1n, hasIssuedGrants: true },
+    { deviceId: 2n, highestCounter: 0n, hasIssuedGrants: false },
+  ];
+  assert.deepEqual((await fresh.findDeviceIds(raw, { maxCounters: 3 })).matches, matches);
+  assert.equal(raw.deviceId, undefined);
+  // @ts-expect-error Finding several enrolments never chooses a signing ID.
+  await assert.rejects(fresh.resolveUseCounter(raw), /explicit device ID/);
+  const first = await fresh.findDeviceIds(raw, { maxCounters: 1 });
+  assert.deepEqual(first, { epoch: 0n, fromCounter: 0n, toCounter: 0n, nextCounter: 1n, matches: matches.slice(2) });
+  const second = await fresh.findDeviceIds(raw, { fromCounter: first.nextCounter!, maxCounters: 2 });
+  assert.deepEqual(second.matches, matches.slice(0, 2));
+  await account.removeDeviceById(sim.device, b.deviceId);
+  await account.revokeGrant(sim.device, id);
+  assert.equal(sim.ledger().grants.lookup(id).active, false);
+  const remaining = await fresh.findDeviceIds(raw, { maxCounters: 8 });
+  assert.deepEqual(remaining.matches, [{ ...matches[0], highestCounter: 4n }, matches[1]]);
+  await account.revokeAllGrants(sim.device);
+  const cleared = await fresh.findDeviceIds(raw, { maxCounters: 8 });
+  assert.deepEqual(cleared.matches, [{ ...matches[0], highestCounter: 5n }, { ...matches[1], hasIssuedGrants: false }]);
+  await sim.recoverSubmit(recovery, sim.device, JubjubDevice.generate().pk, BigInt(sim.now));
+  sim.advanceTime(2);
+  await sim.call('recover_finalise');
+  const recovered = await fresh.findDeviceIds(raw, { maxCounters: 8 });
+  assert.equal(recovered.epoch, 1n);
+  assert.deepEqual(recovered.matches, [{ deviceId: 0n, highestCounter: 0n, hasIssuedGrants: false }]);
+});
+
+test('lost ID discovery handles sparse IDs, counter limits and k256 envelopes', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(44n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), raw = K256Device.generateConnector();
+  sim.setCounter('next_device_id', 65535n);
+  const inner = deviceAtId(raw, 0n).entryAt(sim.address, 0n, MAX);
+  await account.addDeviceEntry(sim.device, inner);
+  const options = { fromCounter: MAX - 1n, maxCounters: 10 };
+  const result = await account.findDeviceIds(raw, options);
+  assert.equal(result.toCounter, MAX);
+  assert.equal(result.nextCounter, null);
+  assert.deepEqual(result.matches, [{ deviceId: 65535n, highestCounter: MAX, hasIssuedGrants: false }]);
+  assert.equal(await account.resolveUseCounter(deviceAtId(raw, 65535n), { maxProbes: 1 }), MAX);
+  assert.deepEqual((await account.findDeviceIds(new K256Device(raw.sk), options)).matches, []);
+  for (const fromCounter of [-1n, MAX + 1n]) await assert.rejects(account.findDeviceIds(raw, { fromCounter }), /Uint64/);
+  for (const maxCounters of [0, 1.5, 4097]) await assert.rejects(account.findDeviceIds(raw, { maxCounters }), /maxCounters/);
+});
+
+test('a large roster shortens the counter page without dropping the last ID', async () => {
+  const address = new Uint8Array(32).fill(2), raw = JubjubDevice.generate();
+  const devices = new Map<bigint, Uint8Array>();
+  for (let id = 0n; id < 512n; id++) devices.set(id, new Uint8Array(32));
+  devices.set(511n, deviceAtId(raw, 511n).entryAt(address, 0n, 127n));
+  const account = client(address, () => ({ devices, device_epoch: 0n, next_device_id: 512n, grant_issuers: new Map() }));
+  const page = await account.findDeviceIds(raw, { maxCounters: 4096 });
+  assert.equal(page.toCounter, 127n);
+  assert.equal(page.nextCounter, 128n);
+  assert.deepEqual(page.matches, [{ deviceId: 511n, highestCounter: 127n, hasIssuedGrants: false }]);
+});
+
+test('rotation warns before either signature and cancellation never prompts for a replacement', async t => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(44n).pk,
+    initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), replacement = softwarePasskey().device;
+  const ownerSign = t.mock.method(sim.device, 'sign'), replacementSign = t.mock.method(replacement, 'sign');
+  const warn = t.mock.method(console, 'warn', () => {});
+  const decline: DeviceRotationOptions = { confirm: async notice => {
+    assert.deepEqual(notice, { account: sim.addressHex, deviceId: 0n, warning: DEVICE_ROTATION_WARNING });
+    return false;
+  } };
+  await assert.rejects(account.proposeRotation(sim.device, replacement, decline), /user_rejected/);
+  await assert.rejects(account.proposeRotationEntry(sim.device,
+    deviceEnrolmentEntry(replacement, sim.address, 0n), decline), /user_rejected/);
+  assert.equal(ownerSign.mock.callCount(), 0);
+  await account.proposeRotation(sim.device, replacement);
+  assert.equal(ownerSign.mock.callCount(), 1);
+  assert.match(DEVICE_ROTATION_WARNING, /keeps.*grants.*stolen key.*remove.*re-add.*revoke_all_grants.*every issuer/);
+  assert.deepEqual(warn.mock.calls[0].arguments, [DEVICE_ROTATION_WARNING]);
+  assert.deepEqual((await account.findDeviceIds(replacement, { maxCounters: 2 })).matches, []);
+  await assert.rejects(account.confirmRotation(deviceAtId(replacement, 0n), decline), /user_rejected/);
+  await account.cancelRotation(sim.device);
+  assert.equal(replacementSign.mock.callCount(), 0);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
 const rotationProfiles = [
   ['Jubjub', JubjubDevice.generate],
   ['k256', K256Device.generate],
@@ -303,7 +452,11 @@ for (const [from, current] of rotationProfiles) {
       const { device, deviceId } = await oldClient.addDevice(sim.device, current());
       const newKey = candidate();
       const inner = deviceEnrolmentEntry(newKey, sim.address, sim.ledger().device_epoch);
-      const proposal = await oldClient.proposeRotationEntry(device, inner);
+      const consent: DeviceRotationOptions = { confirm: notice => {
+        assert.equal(notice.deviceId, deviceId);
+        return true;
+      } };
+      const proposal = await oldClient.proposeRotationEntry(device, inner, consent);
       const replacement = deviceAtId(newKey, proposal.deviceId);
       const proposed = sim.ledger();
       assert.equal(deviceId, 1n);
@@ -311,7 +464,7 @@ for (const [from, current] of rotationProfiles) {
       assert.deepEqual(proposed.pending_rotations.lookup(deviceId), replacement.entryAt(sim.address, 0n, 0n));
       assert.equal(proposed.device_nonces.lookup(deviceId), 1n);
       assert.equal(oldClient.deviceCounterHint(device)?.counter, '1');
-      const confirmed = await newClient.confirmRotation(replacement);
+      const confirmed = await newClient.confirmRotation(replacement, consent);
       assert.equal(confirmed.deviceId, deviceId);
       assert.equal(sim.ledger().pending_rotations.isEmpty(), true);
       assert.equal(sim.ledger().device_nonces.lookup(deviceId), 2n);

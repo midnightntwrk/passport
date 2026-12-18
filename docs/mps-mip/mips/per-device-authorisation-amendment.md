@@ -69,10 +69,21 @@ including cancellation, consumes one nonce. The current credential keeps
 all owner rights until confirmation. A pending entry authorises only
 confirmation. Removal deletes the target's proposal. Recovery finalisation
 clears the entire pending map, including proposals made during the veto window.
+Both kinds of grant survive confirmation, even if someone issued them with
+a stolen key. Apply the compromise procedure in §6.
 
 **Addition** accepts the new inner entry on approval by an existing owner.
 It does not prove possession of the added key. The authorising owner survives.
 Test the added credential before relying on it as a backup.
+
+The [schema 8 wallet](../../../contract/README.md#recovering-a-lost-device-id)
+can recover a lost ID from a credential. It checks every live ID against a
+bounded range of private counters and reports all matches. Each result
+includes the highest matching counter in the range and whether a retained
+grant names the ID as issuer. Individually revoked grants retain their
+issuer links. Reissue can replace a link, and revoke-all and recovery clear
+the index. Neither a bounded search nor the current index gives a complete
+history. The proposed encoding in §2 uses the public nonce for each entry.
 
 The [wallet](../../../contract/src/wallet/approval.ts) and contract put
 `device_approval_domain(network_context, account, device_epoch, cursor, revision, view)`
@@ -511,12 +522,28 @@ under the same key may remain. Never infer a removal target from a matching
 public key or hardware label alone. For a single grant revocation show
 the grant and issuance being retired.
 
+**Lost enrolment ID.** Save the network, account, epoch and signed
+`next_device_id` before submitting an addition. Treat the saved value as
+provisional until settlement. If an ID is lost, check the credential against
+all live enrolments using each record's nonce. Show every match and its
+known issuer links. Never choose among duplicates on the user's behalf.
+
 **Rotation.** Display the account, ID and replacement credential to the
 user. Check the pending value against the replacement before prompting for
 confirmation. Keep the current credential available until confirmation
 settles. If the replacement is unavailable, cancel or overwrite the proposal
 with the current credential. Verify a new enrolment can sign before treating
 it as a backup.
+
+**Suspected compromise.** Before proposing or confirming a rotation, warn
+that it preserves spending and authentication grants, including any issued
+with the stolen key. Use a trusted owner to remove the compromised enrolment
+and re-add the device with a fresh key. To stop existing grants immediately,
+the trusted owner can call `revoke_all_grants` first. This invalidates both
+kinds of grant across **all** issuers. Enrolled devices can still issue new
+grants. Secure every exposed enrolment and apply §4's account-wide revocation
+requirement even if an earlier revocation took place. Use recovery if the
+owner has no trusted enrolment left and recovery is available.
 
 **Retries.** Save the signed intent with its network, account, epoch,
 caller ID, nonce, and operation-specific versions. On a stale transaction,
@@ -579,6 +606,7 @@ compare the entire state before and after the call, including `round`.
 | Lifecycle | Exercise fixed and signed activation, cross-scheme rotation, last-device and self-removal checks, two additions competing for one ID, re-enrolment, and ID exhaustion. A changed allocation requires a new signature. |
 | Rotation | Propose from the sole owner and try wrong, weak and unavailable replacements. Retain the old owner's authority. Reject ordinary use by the candidate. Exercise overwrite, cancellation, every arm pair and confirmation replay. Reject stale confirmations after removal or recovery. |
 | Grant associations | A issues C to B's key. B issues ordinary and authentication grants before and after rotation. Remove B. C works until explicitly revoked. B's grants fail on-chain and in sign-in checks. C cannot issue grants. |
+| Account-wide revocation | Have A and B each issue both grant kinds. A revokes all grants. All four fail. B can issue a fresh grant while enrolled. |
 | Pending revocation | A signs revocation of a grant issued by B. Rotate B, use the grant, and execute A's original approval. Exercise both grant kinds. |
 | Same grant ID | Have a different owner revoke and reissue while A's revocation is pending. Use equal owner nonces. Test reissue with and without a change of kind. Reject old uses, sign-ins, revocations, and stale issuance approvals. Check revoke-all with pending issues. |
 | Recovery | Cancel X and submit Y. Reject replay of X and the cancellation of X against Y. Test two signers preparing cancellations, session replacement, competing viewing-key changes, and deposits during the veto window. |
