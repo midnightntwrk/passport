@@ -1,0 +1,654 @@
+{
+  "testId": "schema-8",
+  "name": "device-recovery-localnet",
+  "verdict": "PASS",
+  "description": "Retain recovery across device activity, veto and recover, then append with each owner scheme after a viewing-key change.",
+  "note": "Each receipt includes the account state at the indexed transaction block. Its hash matches the local node. Refusals are local.",
+  "details": {
+    "gitCommit": "ba1066f9d4d36096fccd7cfd37e83ed141abb1d7",
+    "dirty": false,
+    "finality": {
+      "height": 437,
+      "hash": "0x57beb3389a80afe4e4e80c69a42c91c694efa9d708b0fb4a67a8681fb200b12c"
+    },
+    "account": "b851ed8171f5ae615ecdc654ec784edfeaeeba056c253031302ba6bf9fd3a253",
+    "genesisHash": "38d37ec487443e0aaebc47d04884caf86a1bce70db06612e5d2e94b5c9bb6d3c",
+    "verifierHashes": {
+      "activate_initial_device_with_jubjub": "832ecccdaa3fb4c8293e212ecc1405ff95fa13a03aca40bb560f2533f199929d",
+      "activate_initial_device_with_k256": "865ba74bab5552416ee96e30ce63cbb0e560d82d2a1d5134b6e73f9881b407df",
+      "activate_initial_device_with_p256": "074400f3278019d05c8e60bd0013ff40efaf386c56ad4ab5f0c26a7b79a6fe9a",
+      "activate_initial_passkey": "9ccb381c0df4b7b1f59fc954940ec5aa7952c098a5ee08600d2117e6a60eeb2c",
+      "add_device_with_jubjub": "c8f2e9ba668b309b8d7982e8b6475ceb3fef8e9d1dc182c763b2240eda83cd0d",
+      "add_device_with_k256": "ddef2d1512efd1551bbe2368bd405bca05fc0760f98f4daf8810b7627ba5b92b",
+      "add_device_with_p256": "7336f3bcd4ab33e77128a8971c80e7e87f25cd9ab90059ef5167a639c5e63b38",
+      "append_inbox_with_jubjub": "28d7b1989f37d8f8c049f65b7a2236473c085c3aebb4b2b1ca05b882315f4322",
+      "append_inbox_with_k256": "b77e80143f051e9631a09677db229a5f9151ff74c49d36e67d8a8ec6afabb2d4",
+      "append_inbox_with_p256": "4bdfd3121c340114d420bd31482bde6007d52de97825de4794eaffdad226148d",
+      "authenticate_with_grant_jubjub": "2716646a98f03de17d093e530d90955368bd12da0f596eed7c6ca3a9f9f03470",
+      "authenticate_with_grant_k256": "666078b10892e87e47991b007e5ef75511d5ccfacec196693211a3719337c575",
+      "confirm_rotation_with_jubjub": "f2f2d638d4cbcee6ddc26b7ba255bc63c73e8b0d8a9d27d0862de610f75b67fc",
+      "confirm_rotation_with_k256": "3749a8d7c8593bb0b46c46430ad168949e0b4798c18ceb6c40b820618c5193d6",
+      "confirm_rotation_with_p256": "373461f0e180df6a1bd843b1c8a7073937966e5ece3bf9045499c6478d134830",
+      "deposit_shielded": "8c3616170ca0e44ff607bd2050127cd17677e52b52caac9094c92b014b080d31",
+      "deposit_unshielded": "af0919a4c30ffe44882aeace60812164bc486cc12f221d6679b96db01c0418ae",
+      "issue_auth_grant_with_jubjub": "c67cbc7d2b555162ffc357835e1b8f5552f1e268b6e9e94ed6d5062c680c5133",
+      "issue_auth_grant_with_k256": "83003c2b0ead02f4fa2fbc2d8efe477da7fe48aaf29407bfa3c6264bca91bc2b",
+      "issue_auth_grant_with_p256": "a31e4d41cd832c9ff7348e0ab4fa125ab8fa2f8ff78b665801dfee245a1a7af0",
+      "issue_grant_v3_with_jubjub": "d05019ee3ceb69746d5143a464555cd66ef4018f57a7670ced2301df964a18a8",
+      "issue_grant_v3_with_k256": "be3393ddb75530ec01a6737c313061047f6e125e8142ddbc93ff5ffba9154145",
+      "issue_grant_v3_with_p256": "dfd7aa0aaf8dd91d7c9dd1cd80d9a28b01b4560358c93a751e6a0af8710a98d0",
+      "issue_grant_with_jubjub": "6f5b426ae208f9bc95c265b75c038b76e5ef59bf994155c5264e2206613e48c9",
+      "issue_grant_with_k256": "999d7c23de5a8e81d218f859b889c070df8cd83f3ec5512265c64b9d06791039",
+      "issue_grant_with_p256": "3efff306a89f8ad064473ebbb2543cddd6a284f65e6b7ff5ae4f4f01b4f6e083",
+      "propose_rotation_with_jubjub": "bb27f015829ef6a266357d270584c70bf679ec711a6c2f105a82a51d600a7c94",
+      "propose_rotation_with_k256": "95fd4ed2d042df0ba90e123ed1c1c209e86ed1ff73ac897af90077dbd16184c8",
+      "propose_rotation_with_p256": "65c196adb9da58d2660a9b02f24141f6b326ae3410d1102b818419d98b3e1ef2",
+      "publish_recovery_session_with_jubjub": "848c43c15e033ea1491f149a41e3d0067b4d69b44a94fb9dfefe0c3dee746ed4",
+      "publish_recovery_session_with_k256": "0cbb52db6d507f277e692dcdb0b507a35a323ec9b4deaf46743e2a4d5cea9be8",
+      "publish_recovery_session_with_p256": "c5d96e816b6b8e3b1057dfc37ac19b725c33dda3dccee50a64a5977c40f6606c",
+      "recover_cancel_with_jubjub": "c89c88a436eb32669b1faa87c9669e74609a8fa352ccabbab35ee2c47c5d4c49",
+      "recover_cancel_with_k256": "66068328a4f016889520af5671dc2ae086fd248a59c6c36ffcc3271408e5f48a",
+      "recover_cancel_with_p256": "d06f2a32912351924f1b93a66c57c76ed731cc8cc447a8597963b375cb5f8979",
+      "recover_finalise": "a2e347476ba8ee6684494584075821195faffee7067a89385ff9e0206d0a6522",
+      "recover_submit": "b8ac85ce7590b654876ff32990de28e558b1d5e9790d20d0edca05b6618fc454",
+      "remove_device_with_jubjub": "3e4ca188d712832d7b7d45f9180d0fbc281b28b8879340b47c9a5e63c0859841",
+      "remove_device_with_k256": "f48bb3651a958fb434a025605a0aca149a123861ca374b0178cfde5334d46f0d",
+      "remove_device_with_p256": "831586de0bc96e054b7743341034cadfee46b5f63cff4a9c5dc74620b3d5efd0",
+      "revoke_all_grants_with_jubjub": "9cb5afbe4d49a4f8ae77826590381b1fda4de833f8d80b4f3e70785b4e4fcd0d",
+      "revoke_all_grants_with_k256": "b9d79afd88651ac82ce85122b904df0457693c458b1b87c0eed64038a18c282e",
+      "revoke_all_grants_with_p256": "bb46a868144ad95a0d4e87e40056e6f4a5ee17869bb29e3b7ab2d0e133938a5d",
+      "revoke_grant_with_jubjub": "aa4a1c3d07121d44e0739af214e0b91fefe4126cb974bcc88fa21075829df4d0",
+      "revoke_grant_with_k256": "fbd13e0d8149c7c599e61388fd1e212091279d1d041ddc0a1233b43863e9226c",
+      "revoke_grant_with_p256": "bc284563a8258eedc7f1bad4356556f652f19b62f21f6d69c81704ef0597ccbd",
+      "rotate_enc_key_with_jubjub": "5a286f1bd4d1446c32d20d15326616e58b99c4123cd3a6584d5a53b3a0413241",
+      "rotate_enc_key_with_k256": "9128f377b2fbeb5de4d317595fc3a303e64224b9c372f291805f7a06f002b9f2",
+      "rotate_enc_key_with_p256": "6ad848beb104cae1959b308d954b618ad9885a2e3fc2c62c1db75504c5d7c800",
+      "withdraw_shielded_to_contract_with_grant_jubjub": "e14649fc601a33471a4728b2c45c4860dbf4be14ff6ad74cba2db1cef619b0f7",
+      "withdraw_shielded_to_contract_with_grant_k256": "4fb1ae6e37b9b469aedb8bbe8ad61b7b15ad53fc58dc0ccfe426829eabaad970",
+      "withdraw_shielded_to_contract_with_grant_p256": "004674edc06675c2cdfa893a8fb874a5ca1e5ce316851ca6070d49b706a7bae6",
+      "withdraw_shielded_to_contract_with_jubjub": "9de02d5f66581b8298d2ce885e1a73447e7f2e6a625bf8fabeaf2a29cec36781",
+      "withdraw_shielded_to_contract_with_k256": "98470353c90bce5ccf3b7c8eccee8716966990434e546e4332a8524cbbbe80b4",
+      "withdraw_shielded_to_contract_with_p256": "5c10697edbc0c1239f14f231c7c75f7697c9ed0e53050dc5b3cdb4e2d5a5bdd4",
+      "withdraw_shielded_with_grant_jubjub": "dbb1b282077b26afe20c6e3413325cd2cef5fe47a7b2581152cd21f63026843f",
+      "withdraw_shielded_with_grant_k256": "b15abe390f32c8e7b809c3f4ba1e04e2e17094d59d1d09764cd892571e7a9604",
+      "withdraw_shielded_with_grant_p256": "dcb9455b113441bc793171fc11b31ac8d28e834523bdfede79521fd087fa362b",
+      "withdraw_shielded_with_jubjub": "aebbc18c85da9f0f29d0e04986930cd08fdbda53797e3551aa9754b0437cc3b0",
+      "withdraw_shielded_with_k256": "1eb0123c32ad0ebefc8d5879c4393a05645047bc4e3c678edcd1c0efd259fd12",
+      "withdraw_shielded_with_p256": "247ee97d095d7d9e132fb20b4beafd0749c7adf066b30bd524d197d75890a02a",
+      "withdraw_unshielded_to_contract_with_grant_jubjub": "0c6c8ea99fb6af9e82bc0b6b9c32e9873f77b6e4f6435b52e5f93fcdeaaca728",
+      "withdraw_unshielded_to_contract_with_grant_k256": "e7cb33f62615e8aca9ac63f9a70548c3da93525acb9332cab6873e7d8cdde652",
+      "withdraw_unshielded_to_contract_with_grant_p256": "0071c3ce2fb5488f05e728e0911816693a26c2dafa41ddb2610f0b44258dbe11",
+      "withdraw_unshielded_to_contract_with_jubjub": "0f677e7d3740f57d8f693b95fad94dec1e8dacfc3243c3f86cee4b8a2164c0a6",
+      "withdraw_unshielded_to_contract_with_k256": "10de86a51f8504ca97f9a58058e3de322dad7851b61c3a761cb07d66d70d06c3",
+      "withdraw_unshielded_to_contract_with_p256": "5d6d953859da2f56e7b7128e146f0e32de39b06272f41d9b4e1098013cd0b945",
+      "withdraw_unshielded_with_grant_jubjub": "331db014b8c2f21fc81b6f516e2d66ea2340924fb10f7f0012068703f7cb82c9",
+      "withdraw_unshielded_with_grant_k256": "6df73c6d639d7c7347cc1f604a8b5eb959e1ba0140a7820867bcab21405cf4c9",
+      "withdraw_unshielded_with_grant_p256": "3e4f52e051ead32f885670feeac2606aeae4067d3e03ba6cec666db5f6527ac8",
+      "withdraw_unshielded_with_jubjub": "840082b66273ddf1b4db981f383c9ed768d9bc2c0c7064c3254b470272e3b793",
+      "withdraw_unshielded_with_k256": "b00a4f72fe04871f708a5b70b589ef1655a662263952654cefa14724a21b2fbb",
+      "withdraw_unshielded_with_p256": "477199884876cc20599902efad34df41a2d9834206242ca93fe1d900d76d6fac"
+    },
+    "receipts": [
+      {
+        "action": "mint",
+        "txId": "00163508b8397a9b85c8434dd698347674f8c891bec8cd73aa521a71faa8cd795c",
+        "hash": "e1fd6bc0e822f829f828f2b75a443e4fe6d7a08e9edbc658e106d2763d11521f",
+        "block": {
+          "height": 325,
+          "hash": "ed02558952e846dc2e5680b7025a7a56ad87f540620520f6efea2fc482673759"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "0"
+        },
+        "pendingRotations": "0",
+        "round": "1",
+        "epoch": "0",
+        "recoveryRevision": "0",
+        "viewRevision": "0",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "deposit",
+        "txId": "0080cba1c047bd765db9fa25c290767b8a9f76e77eaf6010d44d5a749c3136fa8f",
+        "hash": "661f9890185540af30d442f064168b53a28eb92da10ba2c17812d4b670e0e84f",
+        "block": {
+          "height": 331,
+          "hash": "fa657313ce4a0a543f84347970af06d4d3d772fe60780a48e8605cf60020bc72"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "0"
+        },
+        "pendingRotations": "0",
+        "round": "2",
+        "epoch": "0",
+        "recoveryRevision": "0",
+        "viewRevision": "0",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "rotate viewing key",
+        "txId": "00feb220e999bd033e98c45b1370500450ce89cfd7c1804bb195486443f4b4b328",
+        "hash": "c154a8bf386bd3a6ec3e3e720209c7b8a925a4190dc0c46aa7e33d1af0a3b199",
+        "block": {
+          "height": 335,
+          "hash": "68485b2220010dd65297b323eb3a4c47551a33de7edf42d8fee70da1c7be41fc"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "1"
+        },
+        "pendingRotations": "0",
+        "round": "3",
+        "epoch": "0",
+        "recoveryRevision": "0",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "publish recovery session",
+        "txId": "0098d0fa675f5c39ae83e3b777fd914a9af893a81d64b1b254c3fc26f6e00fe90f",
+        "hash": "1d84efa1062e8e4349fb79dcd0019247dc5d9e040754fd0791d0013abcc14d69",
+        "block": {
+          "height": 340,
+          "hash": "f2c90316d4ed7013a0bfd3f3c170bb10bb86954ab1120babc15b3f4dfabe97b8"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "2"
+        },
+        "pendingRotations": "0",
+        "round": "4",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "add duplicate credential",
+        "txId": "00a87f90776f5eedd29f6198cf37428833195e9415115d5dddc7d2a1a11e535017",
+        "hash": "2d76ae316415ba4517b50cf1c7b1f172a163f8dca00010ff91facba92721058b",
+        "block": {
+          "height": 345,
+          "hash": "745519a3f7e897fcea29c752c50f9bf320a092514bb124327ad74769220cac6d"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "0"
+        },
+        "pendingRotations": "0",
+        "round": "5",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "device withdrawal",
+        "txId": "00d666de24006cad157af7335d9a9bff9a12425c1a50680f3a89c074cf00ed2dad",
+        "hash": "803bd7fdd9588ef8643e1b0a2a1e21c6450ba067be1902f26aba78b62f8b7e66",
+        "block": {
+          "height": 350,
+          "hash": "58d1d5a437d7f28d43375af7593cd52d06eb469cbb036895dd4a6813a1c823f4"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "1"
+        },
+        "pendingRotations": "0",
+        "round": "6",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "issue grant",
+        "txId": "00841c9002046a7ab07d068ca9de2f28d7ab5322bbe4cd7d8f1b420fcf05836b09",
+        "hash": "66c4b56fda297654a7f57716e3dbd6dc57ff0c61dd3d1f88fb3e63a0ddd57f62",
+        "block": {
+          "height": 356,
+          "hash": "6cfefe0e48c7afbd53fc0494edf78a06177a608eb1a15f49cd4a4a2315835774"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "2"
+        },
+        "pendingRotations": "0",
+        "round": "7",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "propose rotation",
+        "txId": "00b73e75a1f5b17337901828696fcbbd24834d90f7f87613a79cd994b814f493bd",
+        "hash": "bfe9531eb5f7e6230601c388ea1673a9253c67a99a724a0d7e3ae6a2852c107f",
+        "block": {
+          "height": 360,
+          "hash": "f0da1bab2358265b3f037b5aceb3218ca9047d3d44b8e60a850827b738e86444"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "3"
+        },
+        "pendingRotations": "1",
+        "round": "8",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "confirm cross-arm rotation",
+        "txId": "008cb77365b110a848094f5f61f91f0074de537634cbdb5afebb75c813a8eeedb0",
+        "hash": "48e1795542501c716b23926f8b36836b19792b778f72e14ede6fd6cd198ba16d",
+        "block": {
+          "height": 366,
+          "hash": "ba2b28c0e4156497edda915354d91d80c69843db7ba9886af04f409a4f1ef831"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "4"
+        },
+        "pendingRotations": "0",
+        "round": "9",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "spend grant after rotation",
+        "txId": "00e93b50d79b74da791a0c7b7cdf2cfec86749e5c08d1e0c31253f4570c4d3cbbe",
+        "hash": "67c548ec8f3d1208a8b5be35946c18b888f9ac8b316f6c59fc8bb36fa35ca836",
+        "block": {
+          "height": 370,
+          "hash": "16e47d6cdeea8c0de3d2ff291afae768e23552af44eb97d66586aea5a1e24df8"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "4"
+        },
+        "pendingRotations": "0",
+        "round": "10",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "submit original removal",
+        "txId": "00a2b2416e85e40e982b017d74e8c09df0ccedb4812ec692f12832b0d963581e46",
+        "hash": "8aea89b69649af31414b399caccca6cfdf767606e72d0d36cb8f8a34d4fa7099",
+        "block": {
+          "height": 374,
+          "hash": "ac44e26058a6606db3cff39b9fc3857efcb159a249cfd117639448676f9923d6"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "4"
+        },
+        "pendingRotations": "0",
+        "round": "11",
+        "epoch": "0",
+        "recoveryRevision": "4",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "submit retained recovery",
+        "txId": "00a847e36ff28b2b936d041b4586fcc018b3133b74c34cb48cfec68d9000cc772a",
+        "hash": "e60a89018f1683a9fcaf51eccb9700d2c2287b50e4a64f19399f8a5af1aa789e",
+        "block": {
+          "height": 378,
+          "hash": "91c9174c14c57b79400814fa12e90d0ffbd95cb2a6799a2fa53f5b81cb6237ab"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "4"
+        },
+        "pendingRotations": "0",
+        "round": "12",
+        "epoch": "0",
+        "recoveryRevision": "12",
+        "viewRevision": "3",
+        "pending": true,
+        "notBefore": "1797606261",
+        "inboxCount": "0"
+      },
+      {
+        "action": "veto",
+        "txId": "007f050be9c059b3ed70b63dbd7c8723afb0fff4266463e9eb645f55764c7405b8",
+        "hash": "aa781f7b6637e94082d2b54fb200baedb65216edd026d06207ac7c7f09e3a41a",
+        "block": {
+          "height": 382,
+          "hash": "f1b6a402532c068578f0dd84b57a5f1787dc5dc2d2cbd640938d9d1d17134d9a"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "5"
+        },
+        "pendingRotations": "0",
+        "round": "13",
+        "epoch": "0",
+        "recoveryRevision": "13",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "submit fresh recovery",
+        "txId": "00bc5f6708f1179cabdfb08dc83ec758103481a12c4ad5b900a0a05e7bfa049935",
+        "hash": "42b74612052c11653f7a2047b3dbe1c2af1f63789ffe82ff32907adf45c4c784",
+        "block": {
+          "height": 386,
+          "hash": "1c7af51e798d8c58dbf615068416d834540bdb3958de45207c0b0999ad7e7a22"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "5"
+        },
+        "pendingRotations": "0",
+        "round": "14",
+        "epoch": "0",
+        "recoveryRevision": "14",
+        "viewRevision": "3",
+        "pending": true,
+        "notBefore": "1797605672",
+        "inboxCount": "0"
+      },
+      {
+        "action": "finalise",
+        "txId": "004646ead8891e6330295ea186152aa1a79bb2d3c25ddc9b94a89fe9c5c1250830",
+        "hash": "8ebb6371c8c603d84a1813fb802cb9d4d1d4323b1193b2f06c58d234235f8388",
+        "block": {
+          "height": 402,
+          "hash": "08f81db59d18cac89b54f783c18a57db062011d37e32a0f7b16f94fc0d8cac76"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "0"
+        },
+        "pendingRotations": "0",
+        "round": "15",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "successor withdrawal",
+        "txId": "005678db32ecf76267d6dc40e47e2315fd2e777d7a60109565936652e0bd72c826",
+        "hash": "ae4c10dfcf2c690b1ca0cc4fe12e8d6cb5ef41b5991de659f25d41bddd85cfe2",
+        "block": {
+          "height": 406,
+          "hash": "86dd1dc897c46178e45b22c940cc0a01a7e2ced0a045d1d5f77a960d2d55c7fc"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "1"
+        },
+        "pendingRotations": "0",
+        "round": "16",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "enrol k256 for inbox",
+        "txId": "00d00bd24e26541263fafc41b572c5d99ed0bc3abfa97d6a2f86abefcef3b3828a",
+        "hash": "cb5b4962593f94ce1407958265f30c5499809b3c0866d6c17659ce672d7171c2",
+        "block": {
+          "height": 410,
+          "hash": "384ba240f43c9325bc3f5cbced028ff7255aa08fe192c435bfe6e3517cb54251"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "2",
+          "1": "0"
+        },
+        "pendingRotations": "0",
+        "round": "17",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "enrol software passkey for inbox",
+        "txId": "00584b39d50d69b20da9a761d686b4fe2ec8f980d60dee844eec5d6b4d47133152",
+        "hash": "95a0910f409253a72b6088d2738a4e71259e6bf8b5b92f1d65c0add0e8e61a5c",
+        "block": {
+          "height": 414,
+          "hash": "6091e19792dd7ae875311bc42ea9e6b6e193fb171b701bfe82cd97867ee629a5"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "3",
+          "1": "0",
+          "2": "0"
+        },
+        "pendingRotations": "0",
+        "round": "18",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "3",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "rotate viewing key before append",
+        "txId": "0016d99dacd95f0c3b0f58e6db9851403dc46bb8dea86a2027c4b19c2323c7ede4",
+        "hash": "289a3e6bda772c175a0e9f7138ab1900b765c9b2a26d0aa988f4d482657d8689",
+        "block": {
+          "height": 418,
+          "hash": "8d58f08e8ee93c1b776b8ea30cc35e4b09ddbfe39661246d369b6da093fe388a"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "4",
+          "1": "0",
+          "2": "0"
+        },
+        "pendingRotations": "0",
+        "round": "19",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "19",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "0"
+      },
+      {
+        "action": "append inbox with jubjub",
+        "txId": "008b76ac3a723bca6b6b9faff9b45c0526f152d062971a712c73c258c38f3382d7",
+        "hash": "f585f2ee505fa38c0abacfe20e517045a9794ca58cb8c25beb413830abf6f5c3",
+        "block": {
+          "height": 422,
+          "hash": "90bbe5d23efafa562c2172441e45463aa5b439cd8d53ccf4b10df40093e7e7be"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "5",
+          "1": "0",
+          "2": "0"
+        },
+        "pendingRotations": "0",
+        "round": "20",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "19",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "1"
+      },
+      {
+        "action": "append inbox with k256",
+        "txId": "0007ed6c47156d394e11297dbce3c008c8f6b023950ef0b8f2f26154e81b09e356",
+        "hash": "af6f66c0d8f3d18475a6489eafa1570445e54818cc09a0ef9153eeffdfb3ee05",
+        "block": {
+          "height": 428,
+          "hash": "fb78dfe95d2c4f53a86a96681da39d5b1aa6c5cdc41d81056dedc560c1665068"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "5",
+          "1": "1",
+          "2": "0"
+        },
+        "pendingRotations": "0",
+        "round": "21",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "19",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "2"
+      },
+      {
+        "action": "append inbox with p256",
+        "txId": "0023866085186d09eda95df610f760f79c5aac0b7b686197f19b664d038d3c5abe",
+        "hash": "42c2c90b7ba966332d8fec0fb41917a3468d899dd4e62f18293df750c0812c4b",
+        "block": {
+          "height": 437,
+          "hash": "57beb3389a80afe4e4e80c69a42c91c694efa9d708b0fb4a67a8681fb200b12c"
+        },
+        "status": "SUCCESS",
+        "deviceNonces": {
+          "0": "5",
+          "1": "1",
+          "2": "1"
+        },
+        "pendingRotations": "0",
+        "round": "22",
+        "epoch": "1",
+        "recoveryRevision": "15",
+        "viewRevision": "19",
+        "pending": false,
+        "notBefore": "0",
+        "inboxCount": "3"
+      }
+    ],
+    "refusals": [
+      {
+        "action": "previous viewing revision",
+        "reason": "invalid recovery signature",
+        "phase": "client-build",
+        "round": "3"
+      },
+      {
+        "action": "previous recovery session",
+        "reason": "stale recovery revision",
+        "phase": "client-build",
+        "round": "4"
+      },
+      {
+        "action": "expired recovery",
+        "reason": "now bound is in the past",
+        "phase": "client-build",
+        "round": "4"
+      },
+      {
+        "action": "removed issuer",
+        "reason": "grant issuer removed",
+        "phase": "client-build",
+        "round": "11"
+      },
+      {
+        "action": "early finalisation",
+        "reason": "veto window still open",
+        "phase": "client-build",
+        "round": "12"
+      },
+      {
+        "action": "replay after veto",
+        "reason": "stale recovery revision",
+        "phase": "client-build",
+        "round": "13"
+      },
+      {
+        "action": "previous inbox viewing revision",
+        "reason": "invalid signature",
+        "phase": "client-build",
+        "round": "19"
+      }
+    ],
+    "approval": {
+      "epoch": "0",
+      "revision": "4",
+      "view": "3",
+      "nowUpper": "1797606231",
+      "windowSeconds": "30"
+    },
+    "matches": [
+      {
+        "deviceId": "0",
+        "highestCounter": "3",
+        "hasIssuedGrants": false
+      },
+      {
+        "deviceId": "1",
+        "highestCounter": "2",
+        "hasIssuedGrants": true
+      }
+    ],
+    "compiler": "0.37.0",
+    "compilerCommit": "60d8bf03033698ffcad47d905f861fcfae639859",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "zkir": "midnight-zkir 3.2.0",
+    "nodejs": "v22.22.2",
+    "finalBalance": "7",
+    "maintenanceCommitteeSize": 0,
+    "accountSource": "42bce45bb7e742d361abf50cbde0bfe644e0ab244a557f16056ce3ce5afda500",
+    "p256Source": "892eb3f521d52ce1303943ab0af61121cab0214e9b44ce9ecacfaa1ebea0cd06",
+    "testSource": "7ad7b10f35ca49154ea9479a026d4ae10bf51336a3e451e9a1193f8b57462bb4",
+    "manifest": "f9b1b416a746020e123b0c89a2ed0b33054231a89c3ae46eb4da630d7e53cd2d"
+  },
+  "ranAt": "2026-12-18T14:58:32.714Z",
+  "stack": {
+    "node": "midnightntwrk/midnight-node:2.1.0-rc.4@sha256:9040c346c27f569b72dfbbad9420cf38fc7cc6a13b38adf814a925bbe9311678",
+    "indexer": "ghcr.io/midnightntwrk/indexer-standalone:4.4.0-rc.6-b5e6c809@sha256:ecfec6a26b9f8f89b7531e8f7c390f841661fb079bdf0bc57fa2cf8bb3f99c2f",
+    "proofServer": "midnightntwrk/proof-server:9.0.2@sha256:787ef99db4b4706eb14d94ad389ca45f1c09bcdf740afecb01899bfbda63dc64"
+  }
+}

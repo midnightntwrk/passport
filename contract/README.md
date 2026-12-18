@@ -1034,7 +1034,7 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:ledger-flex-offline`, `test:ledger-flex-grant` | Captured Ledger signature checks and an interactive localnet grant spend/revocation experiment; [setup and evidence boundaries](WEBAUTHN.md#ledger-flex-grant-experiment). |
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
-| `test:device-recovery-localnet` | Deploy schema 8, check every verifier, submit a recovery signed before device activity, veto it and finalise a fresh attempt. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
+| `test:device-recovery-localnet` | Check all schema 8 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
 | `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
 
 FROST committee signing is outside these account suites. General browser
