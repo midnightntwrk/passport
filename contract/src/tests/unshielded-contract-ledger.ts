@@ -187,7 +187,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
     ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
     : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
-  await t.test('the standalone payment helper uses the schema 8 account executable', async () => {
+  await t.test('the standalone payment helper uses the schema 9 account executable', async () => {
     const prepared = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
     let args: unknown[];
     if (route === 'device') {
@@ -228,7 +228,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
 
   const supportedPayee = states.get(payee.addressHex)!;
   await t.test('a matching deposit verifier cannot override a retired recipient version', async t => {
-    // Keep the schema 8 layout and verifier identical, changing only the advertised version.
+    // Keep the schema 9 layout and verifier identical, changing only the advertised version.
     const retired = RuntimeState.deserialize(supportedPayee.serialize());
     const original = payee.state;
     payee.setCounter('spec_version', 6n);
@@ -238,7 +238,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
     order.length = 0;
     try {
-      await assert.rejects(payFromWallet, /unsupported_recipient: schema 8 required/);
+      await assert.rejects(payFromWallet, /unsupported_recipient: schema 9 required/);
       assert.equal(signer.mock.callCount(), 0);
       assert.deepEqual(order, []);
     } finally {

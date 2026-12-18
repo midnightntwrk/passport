@@ -32,11 +32,11 @@ const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', f
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 8n) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 9n) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
-    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.recovery_key_hash_with_jubjub(pureCircuits.compute_public_point_with_jubjub(1n)),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
   if (schema < 8n) {
@@ -84,7 +84,7 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
 
 for (const schema of [4n, 5n, 6n, 7n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
   const f = await fixture(1n, true, schema);
-  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 8/);
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 9/);
   assert.equal(f.submitted.length, 0);
 });
 
@@ -273,7 +273,7 @@ function deploymentFixture(mode = 0n) {
     } },
   };
   const options = { firstArm: 'p256' as const, privateStateId: 'deployment-test-state', initialPrivateState: emptyCoinStore(),
-    args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.recovery_key_hash_with_jubjub(pureCircuits.compute_public_point_with_jubjub(1n)),
       new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode)), new Uint8Array(32).fill(1)] };
   return { providers, compiled, options, events, keys, states, existingKey, existingState, submissions, live: () => live };
 }

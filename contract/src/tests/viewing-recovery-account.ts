@@ -5,7 +5,7 @@ import test from 'node:test';
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { deriveShare, fieldToBytes, sealWrap, split } from '../wallet/recovery.js';
-import { recoveryKey } from '../wallet/recovery-gate.js';
+import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { coinId, emptyCoinStore, withCoin, withoutCoin, type MultiCoinStore } from '../wallet/witnesses.js';
 import { ViewingRecoveryError, type PersistedViewingKey, type ViewingKeyStore } from '../wallet/viewing-recovery.js';
 
@@ -20,9 +20,9 @@ function fixture() {
   const shares = [17n, 19n, 23n].map((guardian, i) => ({ index: i + 1, sigma: deriveShare(session, bytes(0xa1), guardian) }));
   let state: MultiCoinStore = emptyCoinStore(), vault: PersistedViewingKey | null = null;
   const phi = split(41n, shares, 1);
-  const chain = { enc_key: keys.publicKey.slice() as Uint8Array, recovery_pk: recoveryKey(secret).pk, recovery_session: session,
-    recovery_wrap: sealWrap(secret, bytes(0xa1), keys.secretKey), recovery_version: 1n, phi,
-    device_epoch: 2n, pending_recovery: false, pending_entry: bytes(0), pending_recovery_pk: { x: 0n, y: 1n }, pending_not_before: 0n };
+  const chain = { enc_key: keys.publicKey.slice() as Uint8Array, recovery_key_hash: recoveryKeyHash(recoveryKey(secret).pk), recovery_session: session,
+    recovery_wrap: sealWrap(secret, bytes(0xa1), keys.secretKey), recovery_version: 2n, phi,
+    device_epoch: 2n, pending_recovery: false, pending_entry: bytes(0), pending_recovery_key_hash: bytes(0), pending_not_before: 0n };
   const counts = { privateWrites: 0, privateReads: 0, vaultWrites: 0, vaultReads: 0, ledgerReads: 0, transactionCalls: 0 };
   const hooks: {
     beforePrivateSet?: () => void | Promise<void>; afterPrivateSet?: () => void | Promise<void>;
@@ -268,7 +268,7 @@ test('lost publication acknowledgement preserves uncertainty even when generated
   const f = await generatedFixture(); f.loseAcknowledgement();
   await assert.rejects(f.account.publishViewingRecoverySession(f.sim.device, f.options), /lost fixture acknowledgement/);
   assert.equal(f.counts.submits, 1, 'an uncertain publication is not blindly resent');
-  assert.deepEqual(f.sim.ledger().recovery_pk, recoveryKey(f.options.recoverySecret).pk);
+  assert.deepEqual(f.sim.ledger().recovery_key_hash, recoveryKeyHash(recoveryKey(f.options.recoverySecret).pk));
   assert.equal((await f.account.viewingRecoveryStatus()).wrap, 'unknown');
 });
 
@@ -364,7 +364,7 @@ test('real pending recovery can rotate encryption and finalise authority without
   const final = f.sim.ledger();
   assert.equal(final.device_epoch, epochBefore + 1n);
   assert.equal(final.pending_recovery, false); assert.equal(final.recovery_phi_len, 0n);
-  assert.deepEqual(final.recovery_pk, nextRecoveryPk);
+  assert.deepEqual(final.recovery_key_hash, recoveryKeyHash(nextRecoveryPk));
   assert.equal(final.devices.size(), 1n);
   assert.ok(Buffer.from(final.devices.lookup(0n)).equals(successor.entryAt(f.sim.address, final.device_epoch, 0n)));
   assert.ok(oldEntries.every(([, entry]) => !Buffer.from(final.devices.lookup(0n)).equals(entry)));

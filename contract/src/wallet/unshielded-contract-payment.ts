@@ -61,7 +61,7 @@ export async function requirePaymentOperation(providers: Providers, address: str
   try {
     snapshot = readAccountLedger(state.data);
   } catch (cause) {
-    throw new Error(`${reason}: schema 8 required at ${address}`, { cause });
+    throw new Error(`${reason}: schema 9 required at ${address}`, { cause });
   }
   const operation = ContractState.deserialize(state.serialize()).operation(circuit);
   if (!operation?.verifierKey) {

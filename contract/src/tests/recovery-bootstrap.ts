@@ -4,6 +4,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { serialize } from 'node:v8';
+import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { recoveryKeyHash } from '../wallet/recovery-gate.js';
+import { fieldToBytes } from '../wallet/recovery.js';
 import { AccountSim } from './sim.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { deviceAtId,
@@ -85,8 +89,8 @@ function snapshot(sim: AccountSim): string {
     boot: l.boot, booted: l.booted, epoch: l.device_epoch,
     count: l.device_count, devices: [...l.devices], nonces: [...l.device_nonces], round: l.round,
     pending: l.pending_recovery, pendingEntry: l.pending_entry,
-    pendingKey: l.pending_recovery_pk, pendingTime: l.pending_not_before,
-    recoveryKey: l.recovery_pk, phi: [...l.recovery_phi], phiLength: l.recovery_phi_len,
+    pendingKey: l.pending_recovery_key_hash, pendingTime: l.pending_not_before,
+    recoveryKey: l.recovery_key_hash, phi: [...l.recovery_phi], phiLength: l.recovery_phi_len,
     session: l.recovery_session, wrap: l.recovery_wrap, version: l.recovery_version,
     vetoWindow: l.veto_window, encKey: l.enc_key,
   }, (_, value) => typeof value === 'bigint' ? value.toString() : value);
@@ -117,7 +121,7 @@ for (const profile of profiles) {
     assertConsumed(sim);
     assert.equal(sim.ledger().device_epoch, 1n);
     assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
-    assert.deepEqual(sim.ledger().recovery_pk, nextRecovery.pk);
+    assert.deepEqual(sim.ledger().recovery_key_hash, recoveryKeyHash(nextRecovery.pk));
     assert.equal(sim.ledger().pending_recovery, false);
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 0n)]);
     await rejectsUnchanged(sim, () => rotate(sim, original, 0n), /unknown device entry/);
@@ -147,7 +151,7 @@ for (const profile of profiles) {
     await sim.call('recover_finalise');
     assert.equal(sim.ledger().device_epoch, 2n);
     assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
-    assert.deepEqual(sim.ledger().recovery_pk, laterRecovery.pk);
+    assert.deepEqual(sim.ledger().recovery_key_hash, recoveryKeyHash(laterRecovery.pk));
     assertConsumed(sim);
     assertDevices(sim, [laterSuccessor.entryAt(sim.address, 2n, 0n)]);
     for (const [, entry] of previousEntries) assert.notDeepEqual(sim.ledger().devices.lookup(0n), entry);
@@ -210,7 +214,7 @@ for (const profile of profiles) {
     assert.equal(sim.ledger().pending_recovery, false);
     assert.deepEqual(sim.ledger().pending_entry, zero32);
     assert.equal(sim.ledger().pending_not_before, 0n);
-    assert.deepEqual(sim.ledger().recovery_pk, recovery.pk, 'cancellation preserves the recovery key');
+    assert.deepEqual(sim.ledger().recovery_key_hash, recoveryKeyHash(recovery.pk), 'cancellation preserves the recovery key');
     assert.equal(sim.ledger().device_epoch, 0n);
     assertDevices(sim, [original.entryAt(sim.address, 0n, 1n)]);
     sim.advanceTime(Number(WINDOW));
@@ -239,3 +243,40 @@ for (const profile of profiles) {
     assertDevices(sim, [successor.entryAt(sim.address, 1n, 1n)]);
   });
 }
+
+test('public state and recovery transcripts carry the hashes without either coordinate', async () => {
+  // Fixed points keep the byte-scan controls deterministic. The prover sees
+  // both coordinates in its private input, whereas observers see the digest.
+  const birth = new JubjubDevice(7n), current = new JubjubDevice(9n), next = new JubjubDevice(11n);
+  const sim = await AccountSim.createDormant({
+    initialRecoveryPk: birth.pk, initialWrap: bytes(64), vetoWindowSeconds: WINDOW,
+  });
+  function check(keys: JubjubDevice[], withOpening = false) {
+    const state = new ContractState();
+    state.data = sim.state;
+    const publicState = Buffer.from(state.serialize());
+    const transcript = serialize(sim.lastPublicTranscript);
+    for (const { pk } of keys) {
+      const hash = recoveryKeyHash(pk);
+      assert.ok(publicState.includes(hash), 'positive control for the public state scan');
+      if (withOpening) assert.ok(transcript.includes(hash), 'positive control for the public transcript scan');
+      for (const coordinate of [fieldToBytes(pk.x), fieldToBytes(pk.y)]) {
+        assert.ok(!publicState.includes(coordinate));
+        assert.ok(!transcript.includes(coordinate));
+        if (withOpening) assert.ok(Buffer.from(sim.lastProofPreimage!).includes(coordinate), 'private input control');
+      }
+    }
+  }
+  check([birth]);
+  await activate(sim, sim.device, sim.initialDeviceSalt);
+  const session = bytes(), wrap = bytes(64), phi = [1n, 0n, 0n, 0n] as const;
+  await sim.authorised('publish_recovery_session',
+    (ctx, d) => jubjubChallenges.publishRecoverySession(ctx, d.pk, current.pk, session, phi, 1n, wrap),
+    [current.pk, session, ...phi, 1n, wrap]);
+  check([current], true);
+  await sim.recoverSubmit(current, JubjubDevice.generate(), next.pk, BigInt(sim.now));
+  check([current, next], true);
+  sim.advanceTime(Number(WINDOW));
+  await sim.call('recover_finalise');
+  check([next]);
+});

@@ -3,6 +3,7 @@
 // Deploys only three ORIGINAL account operations, with the original constructor
 // and verifier keys and an unsatisfiable maintenance authority. This unfunded
 // diagnostic fixture is not a full conforming account deployment.
+import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { fixedAccountNetwork } from '../wallet/signed-bootstrap.js';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
@@ -61,7 +62,7 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   const privateStateId = `p256-refusals-${hex(rnd())}`;
   const prepared = await createUnprovenDeployTx(ctx.providers, {
     compiledContract: compiled, privateStateId, initialPrivateState: privateState,
-    args: [owner.bootCommitment(salt), enc.publicKey, JubjubDevice.generate().pk, new Uint8Array(64), 60n, 0n, new Uint8Array(32),
+    args: [owner.bootCommitment(salt), enc.publicKey, recoveryKeyHash(JubjubDevice.generate().pk), new Uint8Array(64), 60n, 0n, new Uint8Array(32),
       await fixedAccountNetwork(ctx.providers.publicDataProvider)],
   } as any);
   const full = ContractState.deserialize(prepared.public.initialContractState.serialize());
@@ -90,7 +91,7 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   const addressBytes = new Uint8Array(Buffer.from(address, 'hex'));
   const activated = await call('activate_initial_device_with_jubjub', [owner.pk, salt]);
   await record('activate jubjub owner', activated.public.txId);
-  assert.equal((await readLedger()).spec_version, 8n);
+  assert.equal((await readLedger()).spec_version, 9n);
 
   step('issue a real P-256 grant and prepare genuine signed assertions');
   const delegate = softwarePasskey(), origin = originHash(TEST_ORIGIN), scopeSalt = rnd();
