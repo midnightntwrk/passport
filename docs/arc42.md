@@ -235,7 +235,8 @@ record after its waiting period. Logical blocks are not separately deployed serv
 ### 6.1 Account Creation
 
 The constructor takes `(initial_device_boot, encryption_key,
-initial_recovery_pk, initial_recovery_wrap, veto_window_seconds)`.
+initial_recovery_key_hash, initial_recovery_wrap, veto_window_seconds,
+initial_bootstrap_mode, initial_bootstrap_network, initial_network_context)`.
 Deployment cannot form a device entry against the eventual account address.
 It stores a salted boot commitment, and the matching arm's activation opens it,
 installs the epoch-zero entry, and burns the commitment.
@@ -247,7 +248,7 @@ outstanding bootstrap deviation. Arm envelopes/policy extend the recipe.
 The [creation flow](protocol-flows/01-first-account-creation.md) gives the sequence.
 
 The client default without `opts.recovery` discards its generated birth secret.
-Therefore installed recovery circuits and a stored recovery public key do not
+Therefore installed recovery circuits and a stored recovery key hash do not
 establish usable recovery. Supply a retained recovery configuration or publish
 a guardian session while an active device remains.
 
@@ -323,7 +324,7 @@ even when they share a credential with the removed enrolment. A compromised
 key therefore requires checking every remaining authority it can exercise.
 
 **Earlier accounts and the separate holder-based proposal.** The reference
-wallet requires schema 8 on both sides of an account payment. Earlier accounts
+wallet requires schema 9 on both sides of an account payment. Earlier accounts
 require fresh deployments.
 
 On schema 6, grants issued by the removed device survive. Grant records have no
@@ -345,7 +346,7 @@ independent grantees is still open. [Selective device removal](mps-mip/mips/mip-
 
 **Draft grant profile.** [Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
 require an authoriser to refuse known device keys as grantees on the same
-account. The schema 8 wallet deliberately permits that reuse under a
+account. The schema 9 wallet deliberately permits that reuse under a
 [local amendment](mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
 It exposes `account.grantProfile` and identifies the draft during consent.
 Possession of the same private key can confer both authorities. Grant
@@ -365,13 +366,16 @@ enforcement does not enforce off-chain read-capability revocation.
 ### 6.5 Recovery and Selective Disclosure
 
 1. A device publishes a recovery session with `publish_recovery_session_with_*`.
-   The client constructs the BUSS material and viewing-key wrap.
-2. Recovery reconstructs client-side authority; `recover_submit` verifies recovery
-   and successor signatures bound to account/state and records a pending successor.
+   The client constructs the BUSS material and viewing-key wrap. The ledger
+   stores a [scheme-specific hash of the verification key](mps-mip/mips/mip-xxxx-account-recovery.md#schema-9-recovery-key-commitments).
+2. The client reconstructs recovery authority. `recover_submit` checks the
+   private opening and both signatures. It records a pending successor device
+   entry and the hash of the next recovery key.
 3. A live device can veto with `recover_cancel_with_*` during the configured process.
 4. After the uncancelled waiting period, `recover_finalise` advances the epoch,
    **resets the complete device set**, and installs only the authorised successor.
-   Grants from the prior epoch become inert; finalisation does not need fresh signatures.
+   It promotes the pending hash without another opening or signature. Grants
+   from the prior epoch become inert.
 
 The reference [viewing recovery client](../contract/VIEWING-RECOVERY.md) now
 validates indexed guardian reconstruction and checks the unwrapped secret against
