@@ -244,23 +244,24 @@ for (const profile of profiles) {
   });
 }
 
-test('public state and recovery transcripts carry the hashes without either coordinate', async () => {
+for (const { name, device } of profiles) test(name + ': recovery keys stay out of public state and transcripts', async () => {
   // Fixed points keep the byte-scan controls deterministic. The prover sees
   // both coordinates in its private input, whereas observers see the digest.
   const birth = new JubjubDevice(7n), current = new JubjubDevice(9n), next = new JubjubDevice(11n);
+  const owner = deviceAtId(device(), 0n), salt = bytes();
   const sim = await AccountSim.createDormant({
     initialRecoveryPk: birth.pk, initialWrap: bytes(64), vetoWindowSeconds: WINDOW,
-  });
+  }, owner.bootCommitment(salt));
   function check(keys: JubjubDevice[], withOpening = false) {
     const state = new ContractState();
     state.data = sim.state;
     const publicState = Buffer.from(state.serialize());
     const transcript = serialize(sim.lastPublicTranscript);
     for (const { pk } of keys) {
-      const hash = recoveryKeyHash(pk);
+      const hash = Buffer.from(recoveryKeyHash(pk));
       assert.ok(publicState.includes(hash), 'positive control for the public state scan');
       if (withOpening) assert.ok(transcript.includes(hash), 'positive control for the public transcript scan');
-      for (const coordinate of [fieldToBytes(pk.x), fieldToBytes(pk.y)]) {
+      for (const coordinate of [Buffer.from(fieldToBytes(pk.x)), Buffer.from(fieldToBytes(pk.y))]) {
         assert.ok(!publicState.includes(coordinate));
         assert.ok(!transcript.includes(coordinate));
         if (withOpening) assert.ok(Buffer.from(sim.lastProofPreimage!).includes(coordinate), 'private input control');
@@ -268,11 +269,14 @@ test('public state and recovery transcripts carry the hashes without either coor
     }
   }
   check([birth]);
-  await activate(sim, sim.device, sim.initialDeviceSalt);
+  await activate(sim, owner, salt);
   const session = bytes(), wrap = bytes(64), phi = [1n, 0n, 0n, 0n] as const;
-  await sim.authorised('publish_recovery_session',
-    (ctx, d) => jubjubChallenges.publishRecoverySession(ctx, d.pk, current.pk, session, phi, 1n, wrap),
-    [current.pk, session, ...phi, 1n, wrap]);
+  const ctx = sim.callContext(owner);
+  const auth = owner.arm === 'jubjub'
+    ? owner.sign(jubjubChallenges.publishRecoverySession(ctx, owner.pk, current.pk, session, phi, 1n, wrap), 0n)
+    : await owner.sign((owner.arm === 'p256' ? p256Challenges : k256Challenges)
+        .publishRecoverySession(ctx, owner.pk, current.pk, session, phi, 1n, wrap), 0n);
+  await sim.call('publish_recovery_session_with_' + owner.arm, current.pk, session, ...phi, 1n, wrap, ...authArgs(auth));
   check([current], true);
   await sim.recoverSubmit(current, JubjubDevice.generate(), next.pk, BigInt(sim.now));
   check([current, next], true);
