@@ -909,8 +909,10 @@ state provider's `forContract(address)` view for account state. The SDK
 transports serialized states and transactions with an explicit ledger era.
 
 [Localnet configuration](infra/docker-compose.yml) pins node
-**2.1.0-rc.4**, indexer **4.4.0-rc.6-b5e6c809**, and proof server
-**9.0.2**. [TOOLCHAIN-0.35.md](TOOLCHAIN-0.35.md) records a historical run
+**2.1.300**, indexer **4.4.200**, and proof server
+**9.0.2**. Start with fresh volumes when switching from the release
+candidate stack. Midnight JS 6 uses the indexer's `stateAt` field to
+date contract state reads. [TOOLCHAIN-0.35.md](TOOLCHAIN-0.35.md) records a historical run
 with earlier images and a different circuit roster.
 
 ### Wave deployment and maintenance authority
