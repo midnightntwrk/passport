@@ -105,7 +105,7 @@ test('account issuance matches the published policy, scope, three owner challeng
   const challenge = pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, U);
   assert.equal(bytesToHex(challenge), issuance.issuance.challenge);
   // This published vector signs the inner hash directly. The wallet must
-  // never silently use that format in place of a schema 9 approval.
+  // never silently use that format in place of a schema 10 approval.
   assert.throws(() => signAuthenticationIssue(device,
     { snapshot: null, contractAddress: account, authNonce: U }, id, digest, BigInt(owner.use_counter)), /ledger snapshot/);
   const sig = device.sign(challenge, BigInt(owner.use_counter));
@@ -129,7 +129,7 @@ test('response must open the live auth map; both use arms reproduce the publicat
     const record = { active: true, epoch: 2n, gen: 1n, policy: hexToBytes(scope.auth_policy),
       expires_at: BigInt(bounds.expires_at), issued_at: BigInt(fixture.issued_at), nonce: BigInt(fixture.nonce) };
     const member = (id: Uint8Array) => bytesToHex(id) === v.grant_id;
-    const snapshot = { spec_version: 9n, device_epoch: 2n, grant_generation: 1n,
+    const snapshot = { spec_version: 10n, device_epoch: 2n, grant_generation: 1n,
       auth_grants: { member, lookup: () => record },
       grant_issuers: { member, lookup: () => 4n },
       devices: { member: (id: bigint) => id === 4n },
@@ -166,7 +166,7 @@ test('response must open the live auth map; both use arms reproduce the publicat
 
 test('an archived schema 5 account fails before grant or recovery fields are read', () => {
   const state = RuntimeContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
-  assert.throws(() => readAccountLedger(state.data), /schema 9/);
+  assert.throws(() => readAccountLedger(state.data), /schema 10/);
 });
 
 test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async t => {
@@ -177,7 +177,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
   assert.equal(ledger, generatedLedger);
   const current = { ...ledger(sim.state) };
-  assert.equal(current.spec_version, 9n);
+  assert.equal(current.spec_version, 10n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
   // The serialised verifier must be valid for the ledger codec. Use a committed
@@ -268,6 +268,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
 
   // Simulate lifetime operations from other devices without advancing these
   // devices' own counters. All subsequent wallet calls execute the real circuits.
+  sim.setCounter('grant_issuance', 4096n);
   sim.setCounter('round', 8192n);
   assert.equal(sim.ledger().round, 8192n);
 
@@ -328,7 +329,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     [{ deviceId, highestCounter: 2n, hasIssuedGrants: true }]);
   const id = hexToBytes(receipt.grant_id);
   const record = sim.ledger().auth_grants.lookup(id);
-  assert.equal(record.issued_at, sim.ledger().round);
+  assert.equal(record.issued_at, sim.ledger().grant_issuance);
   assert.ok(record.issued_at > 4096n);
   assert.equal(sim.ledger().grant_issuers.lookup(id), deviceId);
   const prepare = () => fresh.prepareGrantAuthentication(novel, fixture.client_id, requested, receipt,

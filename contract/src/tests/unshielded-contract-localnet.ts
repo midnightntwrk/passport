@@ -16,7 +16,7 @@ import {
   type EnrolledDevice,
   JubjubDevice, JubjubGrantee, K256Device, K256Grantee, authArgs, deviceAtId, k256Challenges, openingOf, originHash, spendScope,
 } from '../wallet/signer.js';
-import { ContractPaymentStaleState, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
+import { prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { contractPaymentProvenance, writeContractPaymentEvidence, serialiseError, type PaymentDeployment, type Verdict } from './evidence.js';
@@ -69,7 +69,7 @@ async function snapshot(account: CustodyAccount, color: Uint8Array, blockHash?: 
     round: l.round, authNonce: l.device_nonces.lookup(0n) };
 }
 
-async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, payee: CustodyAccount, device: EnrolledDevice<K256Device>) {
+async function checkPayeeCreditDuringApproval(ctx: TestContext, payer: CustodyAccount, payee: CustodyAccount, device: EnrolledDevice<K256Device>) {
   const recipient = userAddressBytes(ctx.walletCtx);
   const faucet = await deployFaucet(ctx.walletCtx);
   const domain = randomBytes(32);
@@ -98,26 +98,14 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
   assert.deepEqual(deposited, [before[0], { ...before[1], balance: before[1].balance + 1n,
     mirror: before[1].mirror + 1n, round: before[1].round + 1n }]);
 
-  let refusal: unknown;
-  try {
-    await prepared.submit(authArgs(signature));
-  } catch (error) {
-    refusal = error;
-  }
-  assert.ok(refusal instanceof ContractPaymentStaleState, 'expected a local stale-state refusal');
-  const head = await ctx.providers.publicDataProvider.queryBlock();
-  const afterRefusal = await Promise.all([payer, payee].map(account => snapshot(account, color, head.hash)));
-  assert.deepEqual(afterRefusal, deposited);
-  assert.equal(await payer.resolveUseCounter(device), counter);
-  observations.push({ stage: 'payee deposit before prepared payment', color: bytesToHex(color),
-    funding: { ...funding, txHash: funded.txHash, blockHash: funded.blockHash, status: funded.status },
-    before, deposit: { ...deposit, txHash: received.txHash, blockHash: received.blockHash, status: received.status },
-    afterDeposit: deposited, refusal: { stage: 'preflight', name: refusal.name, message: refusal.message },
-    observedBlockHash: head.hash, afterRefusal });
-  capture('PARTIAL', 'stale prepared payment refused');
+  observations.push({ stage: 'payee deposit after payment approval', color: bytesToHex(color),
+    funding: { ...funding, txHash: funded.txHash, blockHash: funded.blockHash, status: funded.status, fees: funded.fees },
+    before, deposit: { ...deposit, txHash: received.txHash, blockHash: received.blockHash, status: received.status, fees: received.fees },
+    afterDeposit: deposited });
+  capture('PARTIAL', 'payee deposit settled');
 
-  const retry = await payer.withdrawUnshieldedToContract(device, color, 10n, payee.addressBytes);
-  const receipt = await ctx.providers.publicDataProvider.watchForTxData(retry.txId);
+  const payment = await prepared.submit(authArgs(signature));
+  const receipt = await ctx.providers.publicDataProvider.watchForTxData(payment.txId);
   assert.equal(receipt.status, SucceedEntirely);
   const settled = await Promise.all([payer, payee].map(account => snapshot(account, color, receipt.blockHash)));
   assert.deepEqual(settled, deposited.map((s, index) => ({
@@ -126,8 +114,10 @@ async function checkStalePayeeWrite(ctx: TestContext, payer: CustodyAccount, pay
     round: s.round + 1n,
     authNonce: s.authNonce + (index ? 0n : 1n),
   })));
-  observations.push({ stage: 'rebuilt payment after payee deposit', ...retry,
-    txHash: receipt.txHash, blockHash: receipt.blockHash, status: receipt.status, before: deposited, after: settled });
+  assert.equal(await payer.resolveUseCounter(device), counter + 1n);
+  observations.push({ stage: 'rebuilt payment with the original approval after payee deposit', ...payment,
+    txHash: receipt.txHash, blockHash: receipt.blockHash, status: receipt.status, fees: receipt.fees,
+    before: deposited, after: settled });
 }
 
 await runScenario('unshielded-contract-localnet', async () => {
@@ -143,8 +133,8 @@ await runScenario('unshielded-contract-localnet', async () => {
       payeeSchema: (await b.ledgerState()).spec_version });
     capture('PARTIAL', stage);
     if (staleOnly) {
-      stage = 'stale payee write and rebuilt payment';
-      await checkStalePayeeWrite(ctx, a, b, k256);
+      stage = 'payee deposit and payment with one approval';
+      await checkPayeeCreditDuringApproval(ctx, a, b, k256);
       capture('PASS', stage);
       return;
     }
@@ -221,7 +211,7 @@ await runScenario('unshielded-contract-localnet', async () => {
             : await a.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, b.addressBytes);
           const tx = await ctx.providers.publicDataProvider.watchForTxData(txId);
           const payment: Observation = { stage, asset, route, arm: device.arm, color: bytesToHex(color), amount,
-            txId, txHash: tx.txHash, blockHash: tx.blockHash, status: tx.status, before };
+            txId, txHash: tx.txHash, blockHash: tx.blockHash, status: tx.status, fees: tx.fees, before };
           observations.push(payment);
           assert.equal(tx.status, SucceedEntirely);
           const names = [`withdraw_unshielded_to_contract_with_${route === 'grant' ? 'grant_' : ''}${device.arm}`, 'deposit_unshielded'];

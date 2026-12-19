@@ -82,6 +82,12 @@ including empty output, skipped tests, duplicate summaries, and timeouts.
 The deterministic grant vectors are checked for changes before native checks
 consume them.
 
+The required job includes `npm run test:deposit-freshness`. It prepares
+generated account calls, costs them with Ledger 9 and runs the original
+transcripts in verifying mode after intervening deposits. The TAP log
+distinguishes stale reads from an insufficient execution budget on a
+growing account. This checks execution without proving or paying fees.
+
 Both workflows retain evidence for 14 days, including failed runs. Manifests
 include source, lockfile, compiler, generated runtime, ZKIR, and key hashes.
 Pull-request head, base, and checked-out merge identities are distinct fields.

@@ -1,4 +1,4 @@
-// Off-node execution of the scoped-grants seam (`spec_version = 9`) through
+// Off-node execution of the scoped-grants seam (`spec_version = 10`) through
 // the compact-runtime local simulator. Only the manual proof lane also
 // proves account calls. Zswap inputs and outputs are simulated. Block time
 // is the simulator's `time` parameter, which is what
@@ -395,7 +395,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 9n, `${tag} spec_version is 9`);
+  ok(L().spec_version === 10n, `${tag} spec_version is 10`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();
@@ -502,8 +502,8 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
     `${tag} record epoch/gen/active/nonce as specified`,
   );
   ok(
-    g0.issued_at === L().round,
-    `${tag} issued_at is the issuance round`,
+    g0.issued_at === 1n && L().grant_issuance === 1n,
+    `${tag} issued_at is the issuance serial`,
   );
   ok(eq(g0.spent_commit, pureCircuits.derive_grant_spent_commit(scopeSalt, 0n)), `${tag} spent_commit commits to 0`);
   ok(

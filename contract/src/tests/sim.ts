@@ -150,9 +150,10 @@ export class AccountSim {
   }
 
   /** Set an unsigned field directly for boundary tests, preserving the rest of the ledger. */
-  setCounter(field: 'spec_version' | 'device_nonce' | 'round' | 'device_epoch' | 'grant_generation' | 'next_device_id', value: bigint): void {
+  setCounter(field: 'spec_version' | 'device_nonce' | 'round' | 'device_epoch' | 'grant_generation' | 'next_device_id' | 'grant_issuance' | 'view_revision' | 'recovery_revision', value: bigint): void {
     const [index, width] = {
       spec_version: [5, 4], device_nonce: [9, 8], round: [0, 8], device_epoch: [7, 4], grant_generation: [15, 4], next_device_id: [29, 4],
+      view_revision: [31, 8], recovery_revision: [32, 8], grant_issuance: [34, 8],
     }[field];
     const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
     const cell = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });

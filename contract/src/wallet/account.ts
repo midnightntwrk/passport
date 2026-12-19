@@ -328,7 +328,7 @@ export interface DirectSpendOutcome extends SpendOutcome {
 
 /** The reference wallet deliberately permits same-account key reuse under
  * the draft amendment. Accepted MIP-0033 GR-2 requires authorisers to refuse it. */
-export const GRANT_PROFILE = 'Passport schema 9 (draft amendment to MIP-0033 GR-2)';
+export const GRANT_PROFILE = 'Passport schema 10 (draft amendment to MIP-0033 GR-2)';
 
 // An owner can enrol a grant key before or after consent. Scanning current
 // device commitments cannot guarantee that a key has only one role.
@@ -1545,9 +1545,9 @@ export class CustodyAccount {
   }
 
   /**
-   * The receipt writes the payee’s shared round. At most one payment prepared
-   * against that round can settle. A funded one-unit deposit plus its fee can
-   * advance the round first, leaving this payment to incur a fee and fail.
+   * Rebuild both payment calls against current state after approval. A later
+   * write to either balance of this colour can still cost a fee and prevent
+   * settlement. Resolve uncertain outcomes before trying again.
    */
   async withdrawUnshieldedToContract(device: EnrolledDevice, color: Uint8Array, amount: bigint, recipient: Uint8Array): Promise<TxResult> {
     const deviceId = checkedDeviceId(device.deviceId);
@@ -1783,7 +1783,7 @@ export class CustodyAccount {
     return result;
   }
 
-  /** Verify the current credential and rolling entry. Schema 9 requires an
+  /** Verify the current credential and rolling entry. Schema 10 requires an
    * explicit enrolment even for ID 0 because a credential can occur twice. */
   async removeDevice(device: EnrolledDevice, target: EnrolledDevice, search: DeviceCounterSearchOptions = {}): Promise<TxResult> {
     checkedDeviceId(device.deviceId);
@@ -2323,7 +2323,7 @@ export class CustodyAccount {
     return { txId: txId(r) };
   }
 
-  /** Pay through a grant with the same payee-round contention as {@link withdrawUnshieldedToContract}. */
+  /** Pay through a grant with the same balance contention as {@link withdrawUnshieldedToContract}. */
   async withdrawUnshieldedToContractWithGrant(grantee: AnyGrantee, opening: GrantOpening, color: Uint8Array,
     amount: bigint, recipient: Uint8Array, options?: GrantPreflightOptions): Promise<TxResult> {
     opening = structuredClone(opening);

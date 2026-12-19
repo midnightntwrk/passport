@@ -1,6 +1,6 @@
 // Exercise both generated circuits and actual ledger-v9 transaction assembly. The fixture
 // supplies account snapshots, verifier keys, and simulated proving, balancing, and submission.
-import { contractRead, publicRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
+import { contractRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +15,7 @@ import { LedgerTransaction, SerializedLedgerParameters, encodeContractKeyLocatio
   type UnprovenTx, type UnboundTx, type FinalizedTx } from '@midnightntwrk/midnight-js-types';
 import { Effect } from 'effect';
 import { AccountSim } from './sim.js';
+import { readAccountLedger } from '../wallet/account-ledger.js';
 import { JubjubDevice, JubjubGrantee, authArgs, grantAuthArgs, jubjubChallenges, jubjubGrantChallenges,
   scopeArgs, scopeDigest, spendScope, openingOf, originHash, type GrantOpening } from '../wallet/signer.js';
 import { CustodyAccount } from '../wallet/account.js';
@@ -99,10 +100,6 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
         stateReads.push([address, indexedHash()]);
         return states.has(address) ? contractRead(states.get(address)!) : null;
       },
-      queryZSwapAndContractState: async (address: string, block: unknown) => {
-        assert.deepEqual(block, { type: 'blockHash', blockHash: indexedHash() });
-        return publicRead(states.get(address)!);
-      },
       watchForTxData: async (id: string) => {
         assert.equal(id, ack);
         if (failure === 'observation') throw new Error('indexer disconnected while reporting DustDoubleSpend');
@@ -122,6 +119,25 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
           assert.ok(action instanceof ContractCall);
           assert.equal(action.guaranteedTranscript, undefined);
           assert.ok(action.fallibleTranscript, 'root must execute in the payment segment');
+          // Replay the exact submitted transcript on the indexed state. A
+          // reused pre-deposit receive would miss the intervening credit.
+          const state = states.get(action.address)!;
+          const before = readAccountLedger(state.data);
+          const ctx = createCircuitContext({ circuitId: String(action.entryPoint), contractAddress: action.address,
+            contractState: state, coinPublicKeyOrZswapState: { bytes: new Uint8Array(32) },
+            privateState: emptyCoinStore(), time: Math.floor(Date.now() / 1000), parentBlockHash: indexedHash() });
+          const after = readAccountLedger(ctx.callContext.currentQueryContext.runTranscript(
+            action.fallibleTranscript, ctx.costModel).state);
+          const balance = before.unshielded_balances.member(color) ? before.unshielded_balances.lookup(color) : 0n;
+          assert.equal(after.unshielded_balances.lookup(color), balance + (action.entryPoint === send ? -amount : amount));
+          assert.equal(after.round, before.round + 1n);
+          if (action.entryPoint === send) {
+            assert.equal(after.device_nonces.lookup(0n), before.device_nonces.lookup(0n) + (route === 'device' ? 1n : 0n));
+            if (route === 'grant') {
+              const id = grantee.grantId(payer.address, opening.originHash, opening.slot);
+              assert.equal(after.grants.lookup(id).nonce, before.grants.lookup(id).nonce + 1n);
+            }
+          }
           const effects = action.fallibleTranscript.effects;
           assert.deepEqual(effects.claimedContractCalls, []);
           const token = { tag: 'unshielded', raw };
@@ -198,7 +214,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
     ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
     : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
-  await t.test('the standalone payment helper uses the schema 9 account executable', async () => {
+  await t.test('the standalone payment helper uses the schema 10 account executable', async () => {
     const prepared = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
     let args: unknown[];
     if (route === 'device') {
@@ -239,7 +255,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
 
   const supportedPayee = states.get(payee.addressHex)!;
   await t.test('a matching deposit verifier cannot override a retired recipient version', async t => {
-    // Keep the schema 9 layout and verifier identical, changing only the advertised version.
+    // Keep the schema 10 layout and verifier identical, changing only the advertised version.
     const retired = RuntimeState.deserialize(supportedPayee.serialize());
     const original = payee.state;
     payee.setCounter('spec_version', 6n);
@@ -249,7 +265,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
     order.length = 0;
     try {
-      await assert.rejects(payFromWallet, /unsupported_recipient: schema 9 required/);
+      await assert.rejects(payFromWallet, /unsupported_recipient: schema 10 required/);
       assert.equal(signer.mock.callCount(), 0);
       assert.deepEqual(order, []);
     } finally {
@@ -373,47 +389,67 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
       assert.equal(submission.mock.callCount(), 1);
     });
   }
-  for (const changed of ['payer round', 'payee round', 'payer balance'] as const) {
-    await t.test(`a changed ${changed} during a DUST wait stops the next proof`, async t => {
-      const sim = changed === 'payee round' ? payee : payer;
-      const original = states.get(sim.addressHex)!;
-      const before = sim.state;
-      const otherColor = new Uint8Array(32).fill(0xef);
-      if (changed === 'payer balance') {
-        // Independent blocks at the same round can have different color balances.
-        await sim.call(receive, otherColor, 1n);
-        const prepared = RuntimeState.deserialize(original.serialize());
-        prepared.data = sim.state;
-        states.set(sim.addressHex, prepared);
-        sim.state = before;
-      }
-      await sim.call(receive, changed === 'payer balance' ? color : otherColor, 1n);
-      const updated = RuntimeState.deserialize(original.serialize());
-      updated.data = sim.state;
-      sim.state = before;
-      t.mock.timers.enable({ apis: ['setTimeout'] });
-      const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
-      const balance = t.mock.method(providers.walletProvider, 'balanceTx');
-      const failedAttempt = new Promise<void>(resolve => balance.mock.mockImplementationOnce(async () => {
-        resolve();
-        throw new Error('Insufficient Funds: could not balance dust');
-      }));
-      order.length = 0;
-      try {
-        const pending = assert.rejects(payFromWallet, (error: unknown) =>
-          error instanceof ContractPaymentStaleState && error.message.includes(changed));
-        await failedAttempt;
-        states.set(sim.addressHex, updated);
-        await new Promise<void>(resolve => setImmediate(resolve));
-        t.mock.timers.tick(10_000);
-        await pending;
-        assert.equal(signer.mock.callCount(), 1);
-        assert.equal(balance.mock.callCount(), 1);
-        assert.deepEqual(order, ['prove']);
-      } finally {
-        states.set(sim.addressHex, original);
-      }
-    });
+  for (const stage of ['approval', 'DUST retry'] as const) {
+    for (const change of ['payer round', 'payee credit', 'payer balance', 'payer verifier', 'payee verifier'] as const) {
+      const rebuild = change === 'payer round' || change === 'payee credit';
+      await t.test(`${change} during ${stage} ${rebuild ? 'rebuilds with one approval' : 'stops the proof'}`, async t => {
+        const sim = change.startsWith('payee') ? payee : payer;
+        const original = states.get(sim.addressHex)!;
+        let updated = RuntimeState.deserialize(original.serialize());
+        if (change.endsWith('verifier')) {
+          const state = ContractState.deserialize(original.serialize());
+          const swapped = new ContractOperation();
+          swapped.verifierKey = await getVerifierKey(sim === payer ? receive : send);
+          state.setOperation(sim === payer ? send : receive, swapped);
+          updated = RuntimeState.deserialize(state.serialize());
+        } else {
+          const before = sim.state;
+          const otherColor = new Uint8Array(32).fill(0xef);
+          if (change === 'payer balance') {
+            // Competing blocks can have the same round and different balances.
+            await sim.call(receive, otherColor, 1n);
+            const alternative = RuntimeState.deserialize(original.serialize());
+            alternative.data = sim.state;
+            states.set(sim.addressHex, alternative);
+            sim.state = before;
+          }
+          await sim.call(receive, change === 'payer round' ? otherColor : color, 1n);
+          updated.data = sim.state;
+          sim.state = before;
+        }
+        const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+        const query = providers.publicDataProvider.queryBlock;
+        let reads = 0;
+        t.mock.method(providers.publicDataProvider, 'queryBlock', async () => {
+          if (++reads === (stage === 'approval' ? 2 : 3)) states.set(sim.addressHex, updated);
+          return query();
+        });
+        order.length = 0;
+        try {
+          let retry: Promise<void> | undefined;
+          if (stage === 'DUST retry') {
+            t.mock.timers.enable({ apis: ['setTimeout'] });
+            const balance = t.mock.method(providers.walletProvider, 'balanceTx');
+            retry = new Promise<void>(resolve => balance.mock.mockImplementationOnce(async () => {
+              resolve();
+              throw new Error('Insufficient Funds: could not balance dust');
+            }));
+          }
+          const result = rebuild ? payFromWallet() : assert.rejects(payFromWallet, change === 'payer balance'
+            ? ContractPaymentStaleState : /missing or unrecognised/);
+          if (retry) {
+            await retry;
+            await new Promise<void>(resolve => setImmediate(resolve));
+            t.mock.timers.tick(10_000);
+          }
+          assert.deepEqual(await result, rebuild ? { txId: ack } : undefined);
+          assert.equal(signer.mock.callCount(), 1);
+          assert.deepEqual(order, [...(retry ? ['prove'] : []), ...(rebuild ? ['prove', 'balance', 'submit'] : [])]);
+        } finally {
+          states.set(sim.addressHex, original);
+        }
+      });
+    }
   }
   if (route === 'grant') {
     await t.test('revocation during a DUST wait prevents the approved payment retry', async t => {
