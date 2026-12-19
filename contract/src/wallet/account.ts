@@ -41,6 +41,7 @@ import {
   type QualifiedCoin,
   type GrantRecord,
 } from './contract.js';
+import { checkedJubjubPoint } from './jubjub.js';
 import { P256Device } from './signer-p256.js';
 import {
   browserAssertionProvider, createBrowserCredential, equalBytes,
@@ -186,6 +187,20 @@ export interface RecoveryBirth {
   recoveryPk: JubjubPoint;
   wrap: Uint8Array;
   vetoWindowSeconds: bigint;
+}
+
+function recoveryAtBirth(recovery?: RecoveryBirth) {
+  // Without caller-supplied recovery, discard a fresh secret. Recovery then
+  // requires a live device to publish a session after deployment.
+  const { recoveryPk, wrap, vetoWindowSeconds } = recovery ?? {
+    recoveryPk: JubjubDevice.generate().pk,
+    wrap: new Uint8Array(64),
+    vetoWindowSeconds: 3n * 24n * 3600n,
+  };
+  // The constructor sees only the hash. Validate and hash the same point
+  // locally, before either deployment can submit its first wave.
+  const point = checkedJubjubPoint(recoveryPk, 'birth recovery key');
+  return { keyHash: recoveryKeyHash(point.toAffine()), wrap, vetoWindowSeconds };
 }
 
 export interface DeployOptions {
@@ -544,6 +559,7 @@ export class CustodyAccount {
     activate: (device: AnyDevice, salt: Uint8Array) => Promise<unknown>;
     finish: () => CustodyAccount;
   }> {
+    const birth = recoveryAtBirth(opts?.recovery);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const network = await verifiedFixedAccountNetwork(providers, opts?.network);
@@ -556,23 +572,12 @@ export class CustodyAccount {
       const salt = new Uint8Array(32);
       globalThis.crypto.getRandomValues(salt);
       const boot = initialDevice.bootCommitment(salt);
-      // Recovery at birth (recovery MIP, Backwards Compatibility): with no
-      // artefacts supplied, a fresh birth secret is sampled, its public key
-      // published, and the secret discarded here, so the account is
-      // recoverable only by a party that was handed the secret, which nobody
-      // was. Deployers that want a recoverable account pass their own key
-      // and wrap.
-      const birth = opts?.recovery ?? {
-        recoveryPk: JubjubDevice.generate().pk,
-        wrap: new Uint8Array(64),
-        vetoWindowSeconds: 3n * 24n * 3600n,
-      };
       // The full deploy exceeds per-block limits, so the account deploys in
       // waves: the initial device's arm first, the other arm's verifier keys
       // by maintenance update (see wave-deploy.ts).
       const address = await deployAccountInWaves(providers, compiledContract, {
         firstArm: initialDevice.arm,
-        args: [boot, encKeys.publicKey, recoveryKeyHash(birth.recoveryPk), birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
+        args: [boot, encKeys.publicKey, birth.keyHash, birth.wrap, birth.vetoWindowSeconds, 0n, new Uint8Array(32),
           network.domain],
         privateStateId,
         initialPrivateState,
@@ -607,6 +612,7 @@ export class CustodyAccount {
     providers: any, compiledContract: any, temporaryKey: TemporaryBootstrapKey, encKeys: EncKeyPair,
     options: SignedBootstrapClientOptions & DeployOptions,
   ) {
+    const birth = recoveryAtBirth(options.recovery);
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
     const configuration = structuredClone(options.network);
     const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
@@ -614,13 +620,9 @@ export class CustodyAccount {
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(configuration) };
-      // As in legacy deployment, the default discards a random recovery
-      // secret and does NOT establish usable recovery. Supply retained birth
-      // recovery explicitly when recovery is required.
-      const birth = options.recovery ?? { recoveryPk: JubjubDevice.generate().pk, wrap: new Uint8Array(64), vetoWindowSeconds: 3n * 24n * 3600n };
       let record: SignedBootstrapRecord;
       const address = await deployAccountInWaves(providers, compiledContract, {
-        firstArm: 'p256', args: [boot, encKeys.publicKey, recoveryKeyHash(birth.recoveryPk), birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
+        firstArm: 'p256', args: [boot, encKeys.publicKey, birth.keyHash, birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
         privateStateId, initialPrivateState, retireAuthority: options.retireAuthority,
         onPrepared: async checkpoint => {
           record = createSignedBootstrapRecord(network, addressToBytes(checkpoint.address), boot, temporaryKey.Q, policy);
