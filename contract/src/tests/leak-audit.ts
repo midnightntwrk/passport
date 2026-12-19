@@ -3,8 +3,9 @@
 // Identical lifecycles (deposit 600, partial spend 200, change 400) run
 // through this standard's stateless path and through the public-map
 // control contract; a byte-scan of raw transactions and contract state
-// finds coin material in the control (validating the scanner — the
-// positive control) and none in the conforming path (INV-2).
+// checks for nonce and color in the control and no matching fields in
+// the conforming path. Record value coverage separately because the ledger
+// may encode a small amount differently from a fixed-width Uint<128>.
 
 import { runScenario, step, waitForLedger, sleep } from './runner.js';
 import { writeEvidence } from './evidence.js';
@@ -58,11 +59,14 @@ await runScenario('leak-audit', async () => {
     controlNeedles,
   );
   details.controlLeaks = controlAudit.leaks;
-  if (!controlAudit.leaked) {
-    throw new Error(
-      'scanner found nothing on the public-map control — the audit method is invalid, not the path clean',
-    );
-  }
+  const hits = Object.values(controlAudit.leaks);
+  const coverage = {
+    nonce: hits.some(hit => hit.nonce),
+    color: hits.some(hit => hit.color),
+    value: hits.some(hit => hit.valueBE || hit.valueLE),
+  };
+  details.controlCoverage = coverage;
+  if (!coverage.nonce || !coverage.color) throw new Error('public-map control must expose both nonce and color');
   const controlHits = Object.entries(controlAudit.leaks)
     .filter(([, hits]) => anyHit(hits))
     .map(([surface]) => surface);
@@ -81,7 +85,7 @@ await runScenario('leak-audit', async () => {
   const backfill = await captureChange(s.account, s.device, s.encKeys, spend.txId, spend.change);
   details.conformingTxs = { deposit: dep.depositTx, spend: spend.txId, backfill: backfill.depositTx };
 
-  step('conforming audit: no coin material anywhere observer-visible (INV-2)');
+  step('conforming audit: scan the observed bytes for matching coin fields (INV-2)');
   const txIds = [dep.depositTx, spend.txId, backfill.depositTx];
   const depositNeedles = needlesFor('deposited-coin', coin);
   const changeNeedles = needlesFor('change-coin', {
@@ -95,14 +99,14 @@ await runScenario('leak-audit', async () => {
   if (auditDeposit.leaked || auditChange.leaked) {
     throw new Error('conforming path leaked coin material — INV-2 violated');
   }
-  console.log('  ✓ deposited coin and change coin invisible on every surface');
+  console.log('  ✓ no matching coin fields on the queried surfaces');
 
   writeEvidence({
     testId: 'CUST-5',
     name: 'leak-audit',
     description: 'MIP-0012 observer leak audit: conforming path vs public-map control',
     verdict: 'PASS',
-    note: 'Identical lifecycles through both patterns: the public-map control leaks nonce/color/value into observer surfaces (scanner validated); the conforming stateless path shows zero coin artefacts (INV-2).',
+    note: 'The public-map control exposed nonce and color. See controlCoverage for fixed-width value detection. The conforming path showed no matching fields in the scanned representations. Other encodings remain untested.',
     details,
   });
 });
