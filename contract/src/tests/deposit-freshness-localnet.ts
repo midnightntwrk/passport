@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { ContractState as CompactState } from '@midnight-ntwrk/compact-runtime';
 import { createUnprovenCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { ContractCall, ContractState, LedgerParameters, QueryContext, Transaction } from '@midnightntwrk/ledger-v9';
 import { SucceedEntirely, type FinalizedTx, type UnboundTx } from '@midnightntwrk/midnight-js-types';
@@ -92,13 +93,14 @@ await runScenario('deposit-freshness-localnet', async () => {
   const scope = spendScope({ withdrawUnshielded: true, color, cap: 10n, expiresAt: 0n });
   async function state(blockHash?: string) {
     const cs = await chain(blockHash);
-    const l = readAccountLedger(cs.data);
+    // Ledger and Compact have distinct WASM heaps, even for the same era.
+    const l = readAccountLedger(CompactState.deserialize(cs.serialize()).data);
     const balances = colors.map(c => l.unshielded_balances.member(c) ? l.unshielded_balances.lookup(c) : 0n);
     const actual = colors.map(c => [...cs.balance].find(([t]) => t.tag === 'unshielded' && t.raw === hex(c))?.[1] ?? 0n);
     assert.deepEqual(actual, balances);
     return { round: l.round, ownerNonce: l.device_nonces.lookup(0n), grantNonce: l.grants.member(id) ? l.grants.lookup(id).nonce : null,
       epoch: l.device_epoch, pending: l.pending_recovery, notBefore: l.pending_not_before, revision: l.recovery_revision,
-      inbox: l.inbox_count, balances, dataSha256: hash(Buffer.from(cs.data.toString(false))) };
+      inbox: l.inbox_count, balances, dataSha256: hash(cs.data.state.encode()) };
   }
   async function confirm(txId: string) {
     const receipt = await p.publicDataProvider.watchForTxData(txId);

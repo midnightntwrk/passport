@@ -73,8 +73,9 @@ function shielded(n: number) {
   return [{ color: bytes(20 + n), nonce: bytes(40 + n), value: 1n }, new Uint8Array(192).fill(n)];
 }
 
+const birth = { initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 5n };
 async function account(warm = true) {
-  const sim = await AccountSim.create({ initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 5n });
+  const sim = await AccountSim.create(birth);
   if (warm) {
     for (let i = 1; i <= 12; i++) await sim.call('deposit_unshielded', bytes(i), 7n);
     for (let i = 1; i <= 6; i++) await sim.call('deposit_shielded', ...shielded(i));
@@ -120,7 +121,7 @@ function spendGrant(sim: AccountSim, grantee: AnyGrantee) {
         scopeDigest(salt, scope), scope.read), counter);
       return prepare(sim, 'issue_grant_with_jubjub', [id, ...scopeArgs(scope), salt, ...authArgs(signed)]);
     },
-    async spend() {
+    async signSpend() {
       const record = sim.ledger().grants.lookup(id);
       const ctx = { contractAddress: sim.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
       const auth = grantee.arm === 'jubjub'
@@ -128,7 +129,10 @@ function spendGrant(sim: AccountSim, grantee: AnyGrantee) {
         : await grantee.sign((grantee.arm === 'k256' ? k256GrantChallenges : p256GrantChallenges)
           .withdrawUnshielded(ctx, grantee.pk, grantColor, 1n, recipient));
       const args = grantAuthArgs({ ...openingOf(scope, salt, origin, 0n), spentPrev: record.nonce }, auth);
-      return prepare(sim, `withdraw_unshielded_with_grant_${grantee.arm}`, [grantColor, 1n, { bytes: recipient }, ...args]);
+      return [grantColor, 1n, { bytes: recipient }, ...args];
+    },
+    async spend() {
+      return prepare(sim, `withdraw_unshielded_with_grant_${grantee.arm}`, await this.signSpend());
     },
   };
 }
@@ -268,9 +272,12 @@ test('finalisation survives deposits but cannot be replayed after an identical n
   const upper = BigInt(sim.now + 5);
   const submit = () => sim.recoverSubmit(recovery, successor, nextKey.pk, upper);
   await submit();
-  sim.advanceTime(10);
+  // Evaluate a candidate at the first valid timestamp without advancing the
+  // chain. Veto and resubmit at the original signed upper bound.
+  const originalTime = sim.now;
+  sim.now = Number(upper) + 5;
   const old = await prepare(sim, 'recover_finalise', []);
-  sim.advanceTime(-5); // Prepare finalisation at its first valid time, then test a veto at the earlier height.
+  sim.now = originalTime + 5;
   await sim.authorised('recover_cancel', (ctx, d) => jubjubChallenges.recoverCancel(ctx, d.pk), []);
   await submit();
   sim.advanceTime(5);
@@ -307,4 +314,55 @@ test('revision exhaustion cannot wrap a key version or strand pending recovery',
   await sim.authorised('recover_cancel', (ctx, d) => jubjubChallenges.recoverCancel(ctx, d.pk), []);
   assert.equal(sim.ledger().recovery_revision, max);
   assert.equal(sim.ledger().pending_recovery, false);
+});
+
+test('activation remains single-use after funding a dormant account', async () => {
+  const sim = await AccountSim.createDormant(birth);
+  await sim.call('deposit_unshielded', otherColor, 2n);
+  for (let i = 1; i <= 6; i++) await sim.call('deposit_shielded', ...shielded(i));
+  const activation = await prepare(sim, 'activate_initial_device_with_jubjub', [sim.device.pk, sim.initialDeviceSalt]);
+  await sim.call('deposit_unshielded', otherColor, 1n);
+  await sim.call('deposit_shielded', ...shielded(7));
+  activation.settle();
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 0n);
+  assert.equal(sim.ledger().inbox_count, 7n);
+  activation.reject();
+});
+
+test('identical ID, scope, salt and nonce never revive a grant signature across resets', async () => {
+  const sim = await account(), grant = spendGrant(sim, new K256Grantee(9n));
+  const name = 'withdraw_unshielded_with_grant_k256';
+  (await grant.issue(0n)).settle();
+  const first = await grant.signSpend();
+  const revoke = sim.device.sign(jubjubChallenges.revokeAllGrants(sim.callContext(), sim.device.pk), 1n);
+  (await prepare(sim, 'revoke_all_grants_with_jubjub', authArgs(revoke))).settle();
+  (await grant.issue(2n)).settle();
+  assert.equal(sim.ledger().grants.lookup(grant.id).issued_at, 2n);
+  await assert.rejects(prepare(sim, name, first), /invalid.*signature/);
+  const second = await grant.signSpend();
+  await sim.recoverSubmit(recovery, sim.device, nextKey.pk, BigInt(sim.now));
+  sim.advanceTime(5);
+  await sim.call('recover_finalise');
+  (await grant.issue(0n)).settle();
+  assert.equal(sim.ledger().grants.lookup(grant.id).issued_at, 3n);
+  for (const approval of [first, second]) await assert.rejects(prepare(sim, name, approval), /invalid.*signature/);
+  (await grant.spend()).settle();
+  assert.equal(sim.ledger().grants.lookup(grant.id).nonce, 1n);
+});
+
+// Kept independent of schema-10-only fields so this exact case can be run
+// against #359 with its own reader, signer and simulator as a negative control.
+test('funded veto after five one-unit deposits', async t => {
+  const sim = await account();
+  await sim.recoverSubmit(recovery, successor, nextKey.pk, BigInt(sim.now));
+  const cancel = await prepare(sim, 'recover_cancel_with_jubjub', authArgs(await veto(sim, sim.device)));
+  const before = sim.ledger();
+  for (let i = 0; i < 5; i++) await sim.call('deposit_unshielded', otherColor, 1n);
+  const pending = sim.ledger();
+  assert.equal(pending.recovery_revision, before.recovery_revision);
+  assert.equal(pending.device_nonces.lookup(0n), 0n);
+  t.diagnostic(`prepared at ${before.round}, replay at ${pending.round}, budget ${cancel.tx.gas.bytesWritten} bytes`);
+  cancel.settle();
+  assert.equal(sim.ledger().pending_recovery, false);
+  assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
 });

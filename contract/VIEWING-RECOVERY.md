@@ -40,7 +40,7 @@ authenticated channel. The caller provides `n`, `t`, and distinct indices in
 profile limits `n` to 32 and requires `n - t` to fit the contract's one to four
 public vector slots. Canonical field values, indices, quorum, the public vector,
 and the hash of the reconstructed recovery key are checked before opening the wrap.
-Schema 9 snapshots use `recoveryKeyHash` and `pendingRecoveryKeyHash`.
+Schema 10 snapshots use `recoveryKeyHash` and `pendingRecoveryKeyHash`.
 Readers require recovery artefact version 2. The wrap remains version 1.
 The localnet fixture uses Profile C paper-key-derived shares. It does not provide
 guardian transport, guardian identity authentication, or a browser ceremony.
