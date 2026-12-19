@@ -87,7 +87,8 @@ export const p256Challenges = {
     pureCircuits.challenge_revoke_all_grants_with_p256(approvalDomain(c, 'all'), pk, c.authNonce),
   publishRecoverySession: (c: CallContext, pk: P256PublicKey, recoveryPk: JubjubPoint, session: Uint8Array,
     phi: readonly [bigint, bigint, bigint, bigint], phiLen: bigint, wrap: Uint8Array) =>
-    pureCircuits.challenge_publish_recovery_session_with_p256(approvalDomain(c, 'publish'), pk, recoveryPk, session, ...phi, phiLen, wrap, c.authNonce),
+    pureCircuits.challenge_publish_recovery_session_with_p256(approvalDomain(c, 'publish'), pk,
+      pureCircuits.recovery_key_hash_with_jubjub(recoveryPk), session, ...phi, phiLen, wrap, c.authNonce),
   recoverCancel: (c: CallContext, pk: P256PublicKey) =>
     pureCircuits.challenge_recover_cancel_with_p256(approvalDomain(c, 'cancel'), pk, c.authNonce),
 };

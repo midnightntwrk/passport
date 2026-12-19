@@ -26,7 +26,9 @@ function fixture() {
     [coinId(b), { status: 'live', coin: b }],
     [coinId(c), { status: 'unknown', reason: 'fixture unavailable' }],
   ]);
-  const provider = { get: async () => copy(state), set: async (_id: string, value: typeof state) => { writes++; state = copy(value); } };
+  const provider = {
+    forContract() { return this; },
+    get: async () => copy(state), set: async (_id: string, value: typeof state) => { writes++; state = copy(value); } };
   const forbidden = async (): Promise<never> => { transactionCalls++; throw new Error('recovery must not transact'); };
   const account = () => Reflect.construct(CustodyAccount, [address, bytes(0xa1),
     { privateStateProvider: provider }, 'chain-account', { callTx: new Proxy({}, { get: () => forbidden }) },

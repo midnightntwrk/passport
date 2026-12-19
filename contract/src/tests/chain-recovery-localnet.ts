@@ -1,11 +1,12 @@
 /** Independent processes exercise viewing-only recovery and an external spend.
  * The fixture uses public development funding and credentials on loopback only. */
+import { queryContractState } from '../wallet/sdk-state.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
 import { CONFIG, zkConfigPath } from '../node/wallet.js';
 import { createFileChangeJournalStore } from '../node/change-journal-store.js';
@@ -53,27 +54,31 @@ async function durableOptions(networkId: string, key: Uint8Array, suffix: string
  * unused maintenance key locally; no original authority or signature is needed. */
 function viewingProviders() {
   const privateStates = new Map<string, unknown>();
-  let address = '', writes = 0, signOrSubmitCalls = 0;
+  let writes = 0, signOrSubmitCalls = 0;
   const forbid = () => { signOrSubmitCalls++; throw new Error('viewing-only recovery requested signing or submission'); };
   const providers = {
+    config: { networkId: CONFIG.networkId, ttlSeconds: 60 },
     privateStateProvider: {
-      setContractAddress(value: string) { address = value; },
-      async get(id: string) { return structuredClone(privateStates.get(`${address}:${id}`)); },
-      async set(id: string, state: unknown) { writes++; privateStates.set(`${address}:${id}`, structuredClone(state)); },
+      forContract(address: string) {
+        return {
+          async get(id: string) { return structuredClone(privateStates.get(`${address}:${id}`)); },
+          async set(id: string, state: unknown) { writes++; privateStates.set(`${address}:${id}`, structuredClone(state)); },
+        };
+      },
       async getSigningKey() { return undefined; },
       async setSigningKey() { /* An unused SDK attachment key is not account authority. */ },
     },
     publicDataProvider: indexerPublicDataProvider(CONFIG.indexer, CONFIG.indexerWS),
     zkConfigProvider: new NodeZkConfigProvider(zkConfigPath),
-    walletProvider: { supportedVersions: ['v9'], getCoinPublicKey: forbid, getEncryptionPublicKey: forbid, balanceTx: forbid },
-    proofProvider: { supportedVersions: ['v9'], proveTx: forbid },
-    midnightProvider: { supportedVersions: ['v9'], submitTx: forbid },
+    walletProvider: { supportedEras: ['v9'], getCoinPublicKey: forbid, getEncryptionPublicKey: forbid, balanceTx: forbid },
+    proofProvider: { supportedEras: ['v9'], proveTx: forbid },
+    midnightProvider: { supportedEras: ['v9'], submitTx: forbid },
   };
   return { providers, writes: () => writes, forbiddenCalls: () => signOrSubmitCalls };
 }
 
 async function publicStateHash(account: CustodyAccount) {
-  const state = await account.providers.publicDataProvider.queryContractState(account.address);
+  const state = await queryContractState(account.providers.publicDataProvider, account.address);
   assert.ok(state);
   return createHash('sha256').update(state.serialize()).digest('hex');
 }

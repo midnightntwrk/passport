@@ -63,6 +63,9 @@ export type {
   DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions,
 } from './wallet/account.js';
 
+export { recoveryKeyHash, matchesRecoveryKeyHash } from './wallet/recovery-gate.js';
+export type { RecoveryBirth } from './wallet/account.js';
+
 export { scanHoldings } from './wallet/chain-recovery.js';
 export type {
   ChainRecoveryAdapter, ChainRecoverySnapshot, ChainRecoveryScope, ChainRecoveryCursor,

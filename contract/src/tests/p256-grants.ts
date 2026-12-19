@@ -2,6 +2,7 @@
 // The OpenSSL fixture is an independent software test authenticator, not a
 // claim of browser/PRF coverage. Faults bypass the WebAuthn client adapter
 // and target the deployed circuit through the low-level account interface.
+import { queryContractState } from '../wallet/sdk-state.js';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -68,9 +69,9 @@ await runScenario('P-256 scoped-grant spends on node', async () => {
   const owner = softwarePasskey(), delegate = softwarePasskey();
   const initial = deviceAtId(owner.device, 0n);
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), initial, generateEncKeyPair());
-  assert.equal((await account.ledgerState()).spec_version, 8n);
+  assert.equal((await account.ledgerState()).spec_version, 9n);
   const snapshot = async () => {
-    const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
+    const state = await queryContractState(ctx.providers.publicDataProvider, account.address);
     assert.ok(state);
     return new Uint8Array(state.serialize());
   };

@@ -4,11 +4,10 @@ Earlier fixed-profile circuit sizes and proving timings:
 [P256-MEASUREMENTS.md](P256-MEASUREMENTS.md). These predate the Ledger profile
 extension and must not be presented as measurements of its regenerated keys.
 
-The `p256` account arm verifies ES256 assertions in Compact 0.35.0,
-runtime 0.20.0, ZKIR 3.1. It shares the custody, grant-scope and recovery
-mutation chips with the JubJub and secp256k1 arms. The account roster is
-**53 circuits**: five shared circuits (including signed first-passkey
-activation) and sixteen per credential arm.
+The `p256` account arm verifies ES256 assertions in Compact 0.37.0
+with runtime 0.22.0 and bundled ZKIR 3.2.0. It shares custody, grant-scope
+and recovery logic with the JubJub and secp256k1 arms. The current
+[reference roster](README.md#pinned-toolchain-and-deployment) has 73 circuits.
 The earlier fixed-profile run used ten waves with the 15,000-verifier-byte
 planner. Deployment computes its waves from the actual regenerated keys.
 

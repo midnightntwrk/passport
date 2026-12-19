@@ -1,7 +1,7 @@
-import { createUnprovenCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { ZswapInput } from '@midnight-ntwrk/midnight-js-protocol/ledger';
-import { versionOfRecord } from '@midnight-ntwrk/midnight-js-protocol/version';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
+import { createUnprovenCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { ZswapInput, Transaction, ZswapChainState } from '@midnightntwrk/midnight-js-protocol/v9';
+import { versionOfRecord } from '@midnightntwrk/midnight-js-protocol/version';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
 import type { DurableTransactionAdapter, TransactionObservation } from './change-journal.js';
 import type { ShieldedCoin } from './contract.js';
 
@@ -112,7 +112,6 @@ export function createSdkChangeAdapter(options: SdkChangeAdapterOptions): Durabl
 
   return {
     async prepare(circuitId, args) {
-      providers.privateStateProvider.setContractAddress(address);
       const prepared = await (createUnprovenCallTx as any)(providers, {
         compiledContract, contractAddress: address, privateStateId, circuitId, args,
       });
@@ -128,11 +127,11 @@ export function createSdkChangeAdapter(options: SdkChangeAdapterOptions): Durabl
       const change: ShieldedCoin | null = maybeChange?.is_some ? {
         nonce: new Uint8Array(maybeChange.value.nonce), color: new Uint8Array(maybeChange.value.color), value: maybeChange.value.value,
       } : null;
-      const proven = await providers.proofProvider.proveTx({ version: 'v9', tx: prepared.private.unprovenTx });
-      if (proven.version !== 'v9') throw new Error('unsupported proven transaction era');
+      const proven = await providers.proofProvider.proveTx(prepared.private.unprovenTx);
+      if (proven.era !== 'v9') throw new Error('unsupported proven transaction era');
       const balanced = await providers.walletProvider.balanceTx(proven);
-      if (balanced.version !== 'v9') throw new Error('unsupported balanced transaction era');
-      const transactionIds = [...new Set<string>(balanced.tx.identifiers().map(normaliseId))];
+      if (balanced.era !== 'v9') throw new Error('unsupported balanced transaction era');
+      const transactionIds = [...new Set<string>(balanced.deserialize({ v9: Transaction }).identifiers().map(normaliseId))];
       if (!transactionIds.length) throw new Error('balanced transaction has no identifiers');
       let submitted = false;
       return {
@@ -164,14 +163,15 @@ export function createSdkChangeAdapter(options: SdkChangeAdapterOptions): Durabl
       const end = indexOf(record.zswapEndIndex);
       if (end <= start || end - start > BigInt(maxCandidates)) throw new Error('invalid or excessive change qualification range');
       if (typeof record.block?.hash !== 'string' || !record.block.hash) throw new Error('change receipt has no block hash');
-      const snapshot = await providers.publicDataProvider.queryZSwapAndContractState(address, { blockHash: record.block.hash });
+      const snapshot = await providers.publicDataProvider.queryZSwapAndContractState(address, { type: 'blockHash', blockHash: record.block.hash });
       if (!snapshot) throw new Error('change commitment snapshot is unavailable');
+      const chain = snapshot.zswapChainState.deserialize({ v9: ZswapChainState });
       for (let mt_index = start; mt_index < end; mt_index++) {
         try {
           const input = ZswapInput.newContractOwned({
             nonce: Buffer.from(change.nonce).toString('hex'), type: Buffer.from(change.color).toString('hex'),
             value: change.value, mt_index,
-          }, 0, address, snapshot[0]);
+          }, 0, address, chain);
           // Construction alone accepts a wrong occupied index. Checking the
           // spend constraints establishes commitment membership without sending.
           // Successful check output is public-input skip metadata, not a list

@@ -1,25 +1,29 @@
-pragma language_version 0.27;
+pragma language_version 0.29;
 import CompactStandardLibrary;
 
 // Test-only forwarding contract. The account itself enforces the caller pin,
 // grantee signature and spend scope. This proxy holds no signing secret.
 // All forwarded arguments are disclosed: this is conformance scaffolding,
-// not a privacy-preserving dApp adapter. Compile without --feature-zkir-v3:
-// 0.35.0's v3 backend cannot encode curve points across the call boundary.
+// not a privacy-preserving dApp adapter.
+// ZKIR v3 cannot forward native JubjubPoint values across a call.
+// Forward the same two affine fields in the same order. The account
+// validates them as points during signature verification.
+export struct AffinePoint { x: Field; y: Field; }
+
 contract Account {
   circuit withdraw_unshielded_with_grant_jubjub(
     color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
-    pk: JubjubPoint, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>,
+    pk: AffinePoint, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>,
     recipient_kind: Uint<8>, pinned_recipient: Bytes<32>, max_coin_value: Uint<128>,
-    spent_prev: Uint<128>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+    spent_prev: Uint<128>, sig_r: AffinePoint, sig_s: Field, grind_nonce: Uint<64>
   ): [];
 }
 
 export struct GrantJubjubCall {
   color: Bytes<32>; amount: Uint<128>; recipient: UserAddress;
-  pk: JubjubPoint; origin_hash: Bytes<32>; slot: Uint<8>; scope_salt: Bytes<32>;
+  pk: AffinePoint; origin_hash: Bytes<32>; slot: Uint<8>; scope_salt: Bytes<32>;
   recipient_kind: Uint<8>; pinned_recipient: Bytes<32>; max_coin_value: Uint<128>;
-  spent_prev: Uint<128>; sig_r: JubjubPoint; sig_s: Field; grind_nonce: Uint<64>;
+  spent_prev: Uint<128>; sig_r: AffinePoint; sig_s: Field; grind_nonce: Uint<64>;
 }
 
 export ledger forwarded: Counter;

@@ -1,14 +1,16 @@
 // Uses real ledger state/VK decoding and the SDK submission pipeline. Provider
 // transport/proving seams are mocks; these checks do not establish finality.
+import { Effect } from 'effect';
+import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
+import { contractRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { CompiledContract } from '@midnightntwrk/compact-js';
 import test from 'node:test';
-import { ChargedState, CompactTypeUnsignedInteger, ContractState as RuntimeContractState, StateValue, createConstructorContext } from '@midnight-ntwrk/compact-runtime';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+import { ChargedState, CompactTypeUnsignedInteger, StateValue, createConstructorContext } from '@midnight-ntwrk/compact-runtime';
 import {
-  ContractDeploy, ContractMaintenanceAuthority, ContractOperation, ContractState, Intent,
+  ContractDeploy, ContractMaintenanceAuthority, ContractOperation, ContractState, Intent, Transaction,
   sampleSigningKey, signatureVerifyingKey, sampleEncryptionPublicKey, MaintenanceUpdate, ReplaceAuthority, VerifierKeyInsert,
 } from '@midnightntwrk/ledger-v9';
 import { allCircuits, armCircuits, deployAccountInWaves, planWaves, resumeAccountInWaves, VERIFIER_BYTE_BUDGET, type WaveDeploymentCheckpoint } from '../wallet/wave-deploy.js';
@@ -19,7 +21,6 @@ import { generateEncKeyPair } from '../wallet/inbox.js';
 import { deriveBootstrapNetwork } from '../wallet/signed-bootstrap.js';
 import { JubjubDevice } from '../wallet/signer.js';
 
-setNetworkId('undeployed');
 const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
 const shortObservation = { observationTimeoutMs: 20, pollIntervalMs: 1 };
 // Allow delayed-visibility fixtures to tolerate timer scheduling under CI load.
@@ -32,11 +33,11 @@ const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', f
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 8n) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 9n) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
-    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.recovery_key_hash_with_jubjub(pureCircuits.compute_public_point_with_jubjub(1n)),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
   if (schema < 8n) {
@@ -69,12 +70,15 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
   const submitted: any[] = [];
   let submit = async (_payload: any): Promise<string> => { throw new Error('unexpected submission'); };
   const providers = {
-    zkConfigProvider: { getVerifierKey: async () => verifier },
-    publicDataProvider: { queryContractState: async () => live,
-      watchForTxData: async (_id: string) => ({ version: 'v9', status: 'SucceedEntirely' }) },
-    privateStateProvider: { getSigningKey: async () => storedKey, setContractAddress: async () => {} },
-    proofProvider: { supportedEras: ['v9'], proveTx: async (payload: any) => payload },
-    walletProvider: { supportedEras: ['v9'], balanceTx: async (payload: any) => payload },
+    config: { networkId: 'undeployed', ttlSeconds: 60 },
+    zkConfigProvider: { getArtifactRuntimeVersion: async () => '0.22.0', getVerifierKey: async () => verifier },
+    publicDataProvider: { queryLatestProtocolVersion: async () => 2_000_000,
+      queryBlock: async () => ({ height: 0, hash: '00'.repeat(32), protocolVersion: 2_000_000 }),
+      queryContractState: async () => live && contractRead(live),
+      watchForTxData: async (_id: string) => ({ era: 'v9', tx: submitted.at(-1), status: 'SucceedEntirely' }) },
+    privateStateProvider: { getSigningKey: async () => storedKey, forContract() { return this; } },
+    proofProvider: { supportedEras: ['v9'], proveTx: simulateProof },
+    walletProvider: { supportedEras: ['v9'], balanceTx: simulateBalance },
     midnightProvider: { supportedEras: ['v9'], submitTx: async (payload: any) => { submitted.push(payload); return submit(payload); } },
   };
   return { checkpoint, providers, key, initial, submitted, setSubmit: (fn: typeof submit) => { submit = fn; },
@@ -84,7 +88,7 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
 
 for (const schema of [4n, 5n, 6n, 7n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
   const f = await fixture(1n, true, schema);
-  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 8/);
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate), /schema 9/);
   assert.equal(f.submitted.length, 0);
 });
 
@@ -172,7 +176,7 @@ function completeDeployment(f: Awaited<ReturnType<typeof fixture>>) {
 for (const retainedKey of [true, false]) test(`B11: an in-flight deployment becomes visible before another submission (retained key=${retainedKey})`, async () => {
   const f = await fixture(); completeDeployment(f); if (!retainedKey) f.setKey(undefined);
   let reads = 0;
-  f.providers.publicDataProvider.queryContractState = async () => ++reads < 3 ? undefined : f.live();
+  f.providers.publicDataProvider.queryContractState = async () => ++reads < 3 ? undefined : contractRead(f.live());
   assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint, observationGrace), f.checkpoint.address);
   assert.equal(f.submitted.length, 0);
   assert.ok(reads >= 3);
@@ -183,16 +187,16 @@ for (const outcome of ['accepted', 'duplicate rejection', 'duplicate failed stat
     const f = await fixture(); completeDeployment(f);
     let afterSubmitReads = 0;
     f.providers.publicDataProvider.queryContractState = async () =>
-      !f.submitted.length || ++afterSubmitReads < 3 ? undefined : f.live();
+      !f.submitted.length || ++afterSubmitReads < 3 ? undefined : contractRead(f.live());
     f.setSubmit(async payload => {
-      const actions = [...payload.tx.intents.values()].flatMap((intent: any) => intent.actions);
+      const actions = [...payload.deserialize({ v9: Transaction }).intents.values()].flatMap((intent: any) => intent.actions);
       assert.equal(actions.length, 1); assert.ok(actions[0] instanceof ContractDeploy);
       assert.equal(String(actions[0].address), f.checkpoint.address, 'reuses the original deployment identity');
       if (outcome === 'duplicate rejection') throw new Error('SubmissionError: contract already exists');
       return 'deployment-test';
     });
     if (outcome === 'duplicate failed status') {
-      f.providers.publicDataProvider.watchForTxData = async () => ({ version: 'v9', status: 'FailEntirely' });
+      f.providers.publicDataProvider.watchForTxData = async () => ({ era: 'v9', tx: f.submitted.at(-1), status: 'FailEntirely' });
     }
     assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint, observationGrace), f.checkpoint.address);
     assert.equal(f.submitted.length, 1, 'no blind duplicate/dust retry');
@@ -200,11 +204,12 @@ for (const outcome of ['accepted', 'duplicate rejection', 'duplicate failed stat
   });
 }
 
-test('B11: an unobserved failed submission retains its original error', async () => {
+test('B11: an unobserved failed submission retains the SDK refusal', async () => {
   const f = await fixture(); f.setLive(undefined);
   const refusal = new Error('SubmissionError: fee budget exhausted');
   f.setSubmit(async () => { throw refusal; });
-  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, immediate), error => error === refusal);
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, immediate), error =>
+    error instanceof ProviderFailedError && error.method === 'submitTx' && String(error.cause).includes(refusal.message));
   assert.equal(f.submitted.length, 1);
 });
 
@@ -217,7 +222,7 @@ test('B11: accepted but unobserved deployment times out without another submissi
 test('B11: a duplicate rejection cannot conceal an unexpected deployed verifier', async () => {
   const f = await fixture(); completeDeployment(f);
   f.live().setOperation('activate_initial_passkey', operation(otherVerifier));
-  f.providers.publicDataProvider.queryContractState = async () => f.submitted.length ? f.live() : undefined;
+  f.providers.publicDataProvider.queryContractState = async () => f.submitted.length ? contractRead(f.live()) : undefined;
   f.setSubmit(async () => { throw new Error('SubmissionError: contract already exists'); });
   await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, immediate), /unexpected deployed verifier/);
   assert.equal(f.submitted.length, 1);
@@ -236,22 +241,25 @@ function deploymentFixture(mode = 0n) {
   const states = new Map<string, unknown>([['deployment-test-state', existingState]]);
   let live: ContractState | undefined;
   const providers: any = {
-    zkConfigProvider: { getVerifierKey: async (id: string) => new Uint8Array(readFileSync(new URL(`keys/${id}.verifier`, managed))) },
+    config: { networkId: 'undeployed', ttlSeconds: 60 },
+    zkConfigProvider: { getArtifactRuntimeVersion: async () => '0.22.0', getVerifierKey: async (id: string) => new Uint8Array(readFileSync(new URL(`keys/${id}.verifier`, managed))) },
     privateStateProvider: {
-      setContractAddress: async () => { events.push('scope'); },
+      forContract() { events.push('scope'); return this; },
       setSigningKey: async (address: string, key: typeof existingKey) => { events.push('key'); keys.set(address, key); },
       set: async (id: string, value: unknown) => { events.push('state'); states.set(id, value); },
     },
-    proofProvider: { supportedEras: ['v9'], proveTx: async (payload: any) => payload },
+    proofProvider: { supportedEras: ['v9'], proveTx: simulateProof },
     walletProvider: { supportedEras: ['v9'], getCoinPublicKey: () => '00'.repeat(32),
-      getEncryptionPublicKey: () => sampleEncryptionPublicKey(), balanceTx: async (payload: any) => payload },
+      getEncryptionPublicKey: () => sampleEncryptionPublicKey(), balanceTx: simulateBalance },
     publicDataProvider: {
-      queryContractState: async () => live,
-      watchForTxData: async () => { events.push('accepted'); return { version: 'v9', status: 'SucceedEntirely' }; },
+      queryLatestProtocolVersion: async () => 2_000_000,
+      queryBlock: async () => ({ height: 0, hash: '00'.repeat(32), protocolVersion: 2_000_000 }),
+      queryContractState: async () => live && contractRead(live),
+      watchForTxData: async () => { events.push('accepted'); return { era: 'v9', tx: submissions.at(-1), status: 'SucceedEntirely' }; },
     },
     midnightProvider: { supportedEras: ['v9'], submitTx: async (payload: any) => {
       events.push('submit'); submissions.push(payload);
-      for (const intent of payload.tx.intents.values()) for (const action of intent.actions) {
+      for (const intent of payload.deserialize({ v9: Transaction }).intents.values()) for (const action of intent.actions) {
         if (action instanceof ContractDeploy) live = action.initialState;
         else {
           assert.ok(action instanceof MaintenanceUpdate); assert.ok(live);
@@ -273,7 +281,7 @@ function deploymentFixture(mode = 0n) {
     } },
   };
   const options = { firstArm: 'p256' as const, privateStateId: 'deployment-test-state', initialPrivateState: emptyCoinStore(),
-    args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.compute_public_point_with_jubjub(1n),
+    args: [new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.recovery_key_hash_with_jubjub(pureCircuits.compute_public_point_with_jubjub(1n)),
       new Uint8Array(64), 60n, mode, new Uint8Array(32).fill(Number(mode)), new Uint8Array(32).fill(1)] };
   return { providers, compiled, options, events, keys, states, existingKey, existingState, submissions, live: () => live };
 }
@@ -287,10 +295,10 @@ for (const explicitAnchor of [false, true]) test(`grant discovery restores the $
   const expected = configuration(explicitAnchor ? 3 : 0);
   const walletCheckpoint = configuration(8);
   const trusted = { network: walletCheckpoint, observeNetwork: async (height = walletCheckpoint.anchorHeight) => configuration(Number(height)) };
-  publicDataProvider.queryBlock = async ({ blockHeight }: { blockHeight: number }) =>
-    ({ height: blockHeight, hash: Buffer.from(blockHash(blockHeight)).toString('hex') });
-  publicDataProvider.watchForDeployTxData = async () => ({ version: 'v9' });
-  publicDataProvider.queryContractState = async () => f.live() && RuntimeContractState.deserialize(f.live()!.serialize());
+  publicDataProvider.queryBlock = async ({ blockHeight = 0 }: { blockHeight?: number } = {}) =>
+    ({ protocolVersion: 2_000_000, height: blockHeight, hash: Buffer.from(blockHash(blockHeight)).toString('hex') });
+  publicDataProvider.watchForDeployTxData = async () => ({ era: 'v9', tx: f.submissions[0] });
+  publicDataProvider.queryContractState = async () => f.live() && contractRead(f.live()!);
   publicDataProvider.queryDeployContractState = publicDataProvider.queryContractState;
   privateStateProvider.get = async (id: string) => f.states.get(id);
   privateStateProvider.getSigningKey = async (address: string) => f.keys.get(address);
@@ -351,11 +359,13 @@ for (const failure of ['refused status', 'thrown rejection'] as const) test(`non
     f.providers.midnightProvider.submitTx = async (payload: any) => {
       f.events.push('submit'); f.submissions.push(payload); return 'deployment-test';
     };
-    f.providers.publicDataProvider.watchForTxData = async () => ({ version: 'v9', status: 'FailEntirely' });
+    f.providers.publicDataProvider.watchForTxData = async () => ({ era: 'v9', tx: f.submissions.at(-1), status: 'FailEntirely' });
   } else {
     f.providers.midnightProvider.submitTx = async () => { f.events.push('submit'); throw new Error('transport refused deployment'); };
   }
-  await assert.rejects(() => deployAccountInWaves(f.providers, f.compiled, f.options), /wave-1 deploy failed|transport refused deployment/);
+  await assert.rejects(() => deployAccountInWaves(f.providers, f.compiled, f.options), error =>
+    failure === 'refused status' ? /wave-1 deploy failed/.test(String(error))
+      : error instanceof ProviderFailedError && String(error.cause).includes('transport refused deployment'));
   assert.deepEqual(f.events, ['submit']);
   assert.equal(f.live(), undefined);
   assert.deepEqual([...f.keys], [['existing-account', f.existingKey]]);
@@ -372,6 +382,45 @@ test('non-checkpointed deployment persists after wave 1 acceptance and before ma
   assert.deepEqual(f.live()!.operations().sort(), allCircuits().sort());
   assert.equal(f.live()!.maintenanceAuthority.committee.length, 0);
 });
+
+for (const outcome of ['dust race', 'other refusal', 'lost reply'] as const) {
+  test(`wave deployment handles an SDK-wrapped ${outcome} during maintenance`, async t => {
+    const f = deploymentFixture(), submit = f.providers.midnightProvider.submitTx;
+    const delays: number[] = [], schedule = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', ((callback: (...args: any[]) => void, delay?: number, ...args: any[]) => {
+      if (delay === 10_000) delays.push(delay);
+      return schedule(callback, delay === 10_000 ? 0 : delay, ...args);
+    }) as typeof setTimeout);
+    let attempts = 0;
+    f.providers.midnightProvider.submitTx = async (payload: any) => {
+      if (++attempts !== 2) return submit(payload);
+      assert.ok(f.live()!.operations().length < allCircuits().length);
+      assert.equal(f.live()!.maintenanceAuthority.committee.length, 1);
+      if (outcome === 'lost reply') {
+        await submit(payload);
+        throw new Error('SubmissionError: reply lost');
+      }
+      const reason = outcome === 'dust race' ? 'DustDoubleSpend' : 'OutsideTimeToDismiss';
+      // The wallet SDK rejects with a FiberFailure. Midnight JS then wraps
+      // the sanitized cause chain in ProviderFailedError.
+      const rpc = new Error(`1010: Invalid Transaction: Malformed(${reason})`);
+      return Effect.runPromise(Effect.fail(new Error('SubmissionError: rejected', { cause: rpc })));
+    };
+    const deploy = () => deployAccountInWaves(f.providers, f.compiled, f.options);
+    if (outcome === 'dust race') {
+      await deploy();
+      assert.deepEqual(delays, [10_000]);
+      assert.equal(attempts, f.submissions.length + 1);
+      assert.deepEqual(f.live()!.operations().sort(), allCircuits().sort());
+      assert.equal(f.live()!.maintenanceAuthority.committee.length, 0);
+    } else {
+      await assert.rejects(deploy, error => error instanceof ProviderFailedError && error.method === 'submitTx'
+        && String(error.cause).includes('SubmissionError'));
+      assert.deepEqual(delays, []); assert.equal(attempts, 2);
+      assert.equal(f.submissions.length, outcome === 'lost reply' ? 2 : 1);
+    }
+  });
+}
 
 test('checkpointed deployment persists recovery material before its pre-submission interruption', async () => {
   const f = deploymentFixture(1n), interruption = new Error('checkpoint saved; interrupted before submit');

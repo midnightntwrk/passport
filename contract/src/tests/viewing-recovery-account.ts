@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CustodyAccount } from '../wallet/account.js';
+import type { JubjubPoint } from '../wallet/contract.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { deriveShare, fieldToBytes, sealWrap, split } from '../wallet/recovery.js';
-import { recoveryKey } from '../wallet/recovery-gate.js';
+import { deriveShare, fieldToBytes, FQ, sealWrap, split } from '../wallet/recovery.js';
+import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { coinId, emptyCoinStore, withCoin, withoutCoin, type MultiCoinStore } from '../wallet/witnesses.js';
 import { ViewingRecoveryError, type PersistedViewingKey, type ViewingKeyStore } from '../wallet/viewing-recovery.js';
+import { softwarePasskey } from './p256-fixtures.js';
 
 const bytes = (n: number): Uint8Array => new Uint8Array(32).fill(n);
 const address = 'a1'.repeat(32), networkId = 'viewing-account-fixture';
@@ -20,9 +22,9 @@ function fixture() {
   const shares = [17n, 19n, 23n].map((guardian, i) => ({ index: i + 1, sigma: deriveShare(session, bytes(0xa1), guardian) }));
   let state: MultiCoinStore = emptyCoinStore(), vault: PersistedViewingKey | null = null;
   const phi = split(41n, shares, 1);
-  const chain = { enc_key: keys.publicKey.slice() as Uint8Array, recovery_pk: recoveryKey(secret).pk, recovery_session: session,
-    recovery_wrap: sealWrap(secret, bytes(0xa1), keys.secretKey), recovery_version: 1n, phi,
-    device_epoch: 2n, pending_recovery: false, pending_entry: bytes(0), pending_recovery_pk: { x: 0n, y: 1n }, pending_not_before: 0n };
+  const chain = { enc_key: keys.publicKey.slice() as Uint8Array, recovery_key_hash: recoveryKeyHash(recoveryKey(secret).pk), recovery_session: session,
+    recovery_wrap: sealWrap(secret, bytes(0xa1), keys.secretKey), recovery_version: 2n, phi,
+    device_epoch: 2n, pending_recovery: false, pending_entry: bytes(0), pending_recovery_key_hash: bytes(0), pending_not_before: 0n };
   const counts = { privateWrites: 0, privateReads: 0, vaultWrites: 0, vaultReads: 0, ledgerReads: 0, transactionCalls: 0 };
   const hooks: {
     beforePrivateSet?: () => void | Promise<void>; afterPrivateSet?: () => void | Promise<void>;
@@ -31,6 +33,7 @@ function fixture() {
     beforeLedgerRead?: (count: number) => void | Promise<void>;
   } = {};
   const provider = {
+    forContract() { return this; },
     async get() { counts.privateReads++; await hooks.beforePrivateGet?.(); return copy(state); },
     async set(_id: string, value: MultiCoinStore) {
       counts.privateWrites++; await hooks.beforePrivateSet?.(); state = copy(value); await hooks.afterPrivateSet?.();
@@ -218,6 +221,7 @@ async function generatedFixture() {
   const counts = { submits: 0, writes: 0 };
   let lostAcknowledgement = false;
   const providers = { privateStateProvider: {
+    forContract() { return this; },
     async get() { return copy(sim.privateState); },
     async set(_id: string, value: MultiCoinStore) { counts.writes++; sim.privateState = copy(value); },
   } };
@@ -264,11 +268,54 @@ test('opaque raw publication cannot claim its new recovery wrap has been verifie
   assert.equal((await f.account.viewingRecoveryStatus()).wrap, 'unknown');
 });
 
+function invalidRecoveryKeys({ x, y }: JubjubPoint) {
+  return [
+    { x: FQ - x, y: FQ - y }, // P + (0,-1) has mixed torsion.
+    { x: FQ + x, y }, { x: 1n, y: 1n }, { x: 0n, y: 1n }, { x: 0n, y: FQ - 1n },
+  ];
+}
+
+test('publishRecoverySession rejects invalid or reused keys before prompting the passkey', async t => {
+  const f = await generatedFixture();
+  await f.account.publishViewingRecoverySession(f.sim.device, f.options);
+  const { device } = await f.account.addDevice(f.sim.device, softwarePasskey().device);
+  const sign = t.mock.method(device, 'sign'), before = f.counts.submits;
+  const fresh = recoveryKey(83n).pk;
+  const publish = (recoveryPk: JubjubPoint) => f.account.publishRecoverySession(device, {
+    recoveryPk, sessionNonce: bytes(16), phi: [1n], wrap: new Uint8Array(64),
+  });
+  for (const pk of invalidRecoveryKeys(fresh)) await assert.rejects(publish(pk), /invalid session recovery key/);
+  await assert.rejects(publish(recoveryKey(f.options.recoverySecret).pk), /session recovery key must differ/);
+  assert.equal(sign.mock.callCount(), 0);
+  assert.equal(f.counts.submits, before);
+
+  await publish(fresh);
+  assert.equal(sign.mock.callCount(), 1);
+  assert.equal(f.counts.submits, before + 1);
+  assert.deepEqual(f.sim.ledger().recovery_key_hash, recoveryKeyHash(fresh));
+});
+
+test('recoverSubmit rejects invalid or reused successor recovery keys before dispatch', async () => {
+  const f = await generatedFixture();
+  await f.account.publishViewingRecoverySession(f.sim.device, f.options);
+  const { JubjubDevice } = await import('../wallet/signer.js');
+  const before = f.counts.submits, fresh = recoveryKey(83n).pk, successor = new JubjubDevice(79n);
+  const submit = (pk: JubjubPoint) => f.account.recoverSubmit(f.options.recoverySecret, successor, pk, BigInt(f.sim.now));
+  for (const pk of invalidRecoveryKeys(fresh)) await assert.rejects(submit(pk), /invalid successor recovery key/);
+  await assert.rejects(submit(recoveryKey(f.options.recoverySecret).pk), /successor recovery key equals/);
+  assert.equal(f.counts.submits, before);
+  assert.equal(f.sim.ledger().pending_recovery, false);
+
+  await submit(fresh);
+  assert.equal(f.counts.submits, before + 1);
+  assert.deepEqual(f.sim.ledger().pending_recovery_key_hash, recoveryKeyHash(fresh));
+});
+
 test('lost publication acknowledgement preserves uncertainty even when generated state changed', async () => {
   const f = await generatedFixture(); f.loseAcknowledgement();
   await assert.rejects(f.account.publishViewingRecoverySession(f.sim.device, f.options), /lost fixture acknowledgement/);
   assert.equal(f.counts.submits, 1, 'an uncertain publication is not blindly resent');
-  assert.deepEqual(f.sim.ledger().recovery_pk, recoveryKey(f.options.recoverySecret).pk);
+  assert.deepEqual(f.sim.ledger().recovery_key_hash, recoveryKeyHash(recoveryKey(f.options.recoverySecret).pk));
   assert.equal((await f.account.viewingRecoveryStatus()).wrap, 'unknown');
 });
 
@@ -364,7 +411,7 @@ test('real pending recovery can rotate encryption and finalise authority without
   const final = f.sim.ledger();
   assert.equal(final.device_epoch, epochBefore + 1n);
   assert.equal(final.pending_recovery, false); assert.equal(final.recovery_phi_len, 0n);
-  assert.deepEqual(final.recovery_pk, nextRecoveryPk);
+  assert.deepEqual(final.recovery_key_hash, recoveryKeyHash(nextRecoveryPk));
   assert.equal(final.devices.size(), 1n);
   assert.ok(Buffer.from(final.devices.lookup(0n)).equals(successor.entryAt(f.sim.address, final.device_epoch, 0n)));
   assert.ok(oldEntries.every(([, entry]) => !Buffer.from(final.devices.lookup(0n)).equals(entry)));

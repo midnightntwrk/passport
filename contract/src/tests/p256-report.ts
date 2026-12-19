@@ -20,7 +20,7 @@ const labels = [
 ];
 const lines = [
   '# P-256 / WebAuthn measurements', '',
-  `Measured ${run.ranAt}. Compact ${sizes.compiler}, ${sizes.zkirVersion}; runtime 0.20.0, ledger 9.`, '',
+  `Measured ${run.ranAt}. Compact ${sizes.compiler}, ${sizes.zkirVersion}; runtime ${sizes.runtime ?? '0.20.0'}, ledger 9.`, '',
   '## Comparable circuits', '',
   '| Circuit | k | Rows | Prover key (MiB) | First (s) | Repeat 1 / 2 (s) | Repeat mean (s) |',
   '|---|---:|---:|---:|---:|---:|---:|',

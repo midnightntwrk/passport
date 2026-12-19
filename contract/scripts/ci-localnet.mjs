@@ -118,7 +118,7 @@ if (process.argv[2] === 'cleanup') {
       const response = await fetch('http://localhost:6300/version', { signal: AbortSignal.timeout(2_000), redirect: 'error' });
       return response.ok ? response.text() : null;
     });
-    assert.match(evidence.proverVersion, /9\.0\.0-rc\.8/);
+    assert.match(evidence.proverVersion, /\b9\.0\.2\b/);
     // This indexer can exit when started before block 1 exists.
     await run('start-indexer', 'docker', [...compose, 'up', '-d', 'indexer']);
     evidence.indexedAnchor = await until('matching indexed node head', async () => {

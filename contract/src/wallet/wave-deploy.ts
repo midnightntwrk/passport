@@ -9,7 +9,7 @@
 // the ledger fee computation refuses it up front ("exceeded block limit in
 // transaction fee computation"). The 30-circuit roster prices at 74,286
 // verifier bytes and is refused by a wider margin. The account therefore
-// deploys in budgeted waves (73 circuits in schema 8):
+// deploys in budgeted waves (73 circuits in schema 9):
 //
 //   wave 1  a prefix of the deposits + initial device's arm, the
 //           constructor's ledger state, and the maintenance authority;
@@ -34,6 +34,8 @@
 // upstream-report material (any contract with this many entry points is
 // undeployable in one transaction under the current parameters).
 
+import { submitWithDustRetry } from './dust-retry.js';
+import { queryContractState } from './sdk-state.js';
 import {
   ContractDeploy,
   ContractMaintenanceAuthority,
@@ -51,9 +53,9 @@ import {
 import {
   createUnprovenDeployTx,
   submitTx,
-} from '@midnight-ntwrk/midnight-js-contracts';
-import { ContractExecutable, type CompiledContract, type Contract as CompactContract } from '@midnight-ntwrk/compact-js';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+} from '@midnightntwrk/midnight-js-contracts';
+import { ContractExecutable, type CompiledContract, type Contract as CompactContract } from '@midnightntwrk/compact-js';
+import { LedgerTransaction } from '@midnightntwrk/midnight-js-types';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
 
 import type { Arm } from './signer.js';
@@ -145,7 +147,7 @@ export function accountExecutable(
   const ids = new Set<string>(executable.getProvableCircuitIds());
   const roster = allCircuits();
   if (ids.size !== roster.length || roster.some(id => !ids.has(id))) {
-    throw new Error('account_not_capable: schema 8 account bundle required');
+    throw new Error('account_not_capable: schema 9 account bundle required');
   }
   return executable;
 }
@@ -311,20 +313,6 @@ export function planWaves(
   return waves;
 }
 
-async function withDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      const dustRace = /SubmissionError|Invalid Transaction|DustDoubleSpend|NotNormalized/.test(msg);
-      if (!dustRace || attempt >= 3) throw e;
-      console.log(`  (${label}: submission rejected — dust-state race; retrying in 10s)`);
-      await new Promise((r) => setTimeout(r, 10_000));
-    }
-  }
-}
-
 /**
  * The maintenance authority counter AS IT STANDS ON CHAIN.
  *
@@ -335,7 +323,7 @@ async function withDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T>
  * and the two bridge by serialisation.
  */
 async function onChainAuthorityCounter(providers: any, address: string): Promise<bigint> {
-  const state: any = await providers.publicDataProvider.queryContractState(address);
+  const state: any = await queryContractState(providers.publicDataProvider, address);
   if (!state) throw new Error(`no contract state found at ${address}`);
   const ledgerState: ContractState = ContractState.deserialize(state.serialize());
   return ledgerState.maintenanceAuthority.counter as bigint;
@@ -482,11 +470,9 @@ export async function deployAccountInWaves(
   const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
   const deploymentIntent = Intent.new(ttl).addDeploy(deploy);
   const persistDeployment = async () => {
-    if (typeof providers.privateStateProvider.setContractAddress === 'function') {
-      await providers.privateStateProvider.setContractAddress(address);
-    }
+    const states = providers.privateStateProvider.forContract(address);
     await providers.privateStateProvider.setSigningKey(address, deployData.private.signingKey);
-    await providers.privateStateProvider.set(options.privateStateId, deployData.private.initialPrivateState);
+    await states.set(options.privateStateId, deployData.private.initialPrivateState);
   };
   // Only checkpointed deployments retain recovery material before submission.
   // A crash after submission must leave that flow able to finish its roster;
@@ -497,15 +483,15 @@ export async function deployAccountInWaves(
       firstArm: options.firstArm, retireAuthority: retire });
   }
   const unprovenTx = Transaction.fromParts(
-    getNetworkId(), undefined, undefined, deploymentIntent,
+    providers.config.networkId, undefined, undefined, deploymentIntent,
   );
 
   console.log(
     `  wave 1: deploying ${waveOne.circuits.length} operations ` +
     `(${options.firstArm}-first roster, ${waveOne.verifierBytes} verifier bytes)`,
   );
-  const finalized: any = await withDustRetry('wave-1 deploy', () =>
-    (submitTx as any)(providers, { unprovenTx }));
+  const finalized: any = await submitWithDustRetry('wave-1 deploy', () =>
+    submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }));
   if (finalized.status && String(finalized.status).toLowerCase().includes('fail')) {
     throw new Error(`wave-1 deploy failed: ${JSON.stringify(finalized.status)}`);
   }
@@ -516,7 +502,7 @@ export async function deployAccountInWaves(
   // midnight-js's published per-circuit maintenance interface cannot be used
   // here: compact-js 3.0.0-rc.3's ledger-9 binding hardcodes version 'v3',
   // whose raw keys carry the 'midnight:verifier-key[v6]:' header, while
-  // compactc 0.35.0 with ZKIR v3 emits v7-headed keys (tag 'v4') — the
+  // compactc 0.37.0 with ZKIR v3 emits v7-headed keys (tag 'v4') — the
   // insert throws before a transaction exists. A version-matrix gap in the
   // published stack; upstream-report candidate.
   for (const wave of maintenanceWaves) {
@@ -553,10 +539,10 @@ export async function deployAccountInWaves(
     const signedUpdate = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
     const waveTtl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
     const waveTx = Transaction.fromParts(
-      getNetworkId(), undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
+      providers.config.networkId, undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
     );
-    const waveFinal: any = await withDustRetry(`wave-${wave.index} maintenance`, () =>
-      (submitTx as any)(providers, { unprovenTx: waveTx }));
+    const waveFinal: any = await submitWithDustRetry(`wave-${wave.index} maintenance`, () =>
+      submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', waveTx) }));
     if (waveFinal.status && String(waveFinal.status).toLowerCase().includes('fail')) {
       throw new Error(`wave-${wave.index} maintenance failed: ${JSON.stringify(waveFinal.status)}`);
     }
@@ -604,7 +590,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
     keys.set(id, vk); sizes.set(id, vk.length);
   }
   const read = async (): Promise<ContractState | undefined> => {
-    const state = await providers.publicDataProvider.queryContractState(checkpoint.address);
+    const state = await queryContractState(providers.publicDataProvider, checkpoint.address);
     return state ? ContractState.deserialize(state.serialize()) : undefined;
   };
   const observe = async (): Promise<ContractState | undefined> => {
@@ -617,7 +603,6 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
       await new Promise(resolve => setTimeout(resolve, Math.min(pollIntervalMs, remaining)));
     }
   };
-  if (typeof providers.privateStateProvider.setContractAddress === 'function') await providers.privateStateProvider.setContractAddress(checkpoint.address);
   const signingKey = await providers.privateStateProvider.getSigningKey(checkpoint.address);
   const birthAuthority = initial.maintenanceAuthority;
   if (birthAuthority.counter !== 0n || birthAuthority.threshold !== 1 || birthAuthority.committee.length !== 1) {
@@ -656,12 +641,12 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
   if (!state) {
     if (!signingKey) throw new Error('missing retained maintenance key; cannot resume deployment');
     const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
-    const unprovenTx = Transaction.fromParts(getNetworkId(), undefined, undefined, Intent.new(ttl).addDeploy(deploy));
+    const unprovenTx = Transaction.fromParts(providers.config.networkId, undefined, undefined, Intent.new(ttl).addDeploy(deploy));
     let submissionFailure: unknown;
     try {
       // Do not blindly retry duplicate-deploy rejections as dust races. The
       // original transaction can settle while this attempt is being built.
-      const result: any = await (submitTx as any)(providers, { unprovenTx });
+      const result: any = await submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) });
       if (result.status && String(result.status).toLowerCase().includes('fail')) {
         submissionFailure = new Error(`resumed deployment failed: ${String(result.status)}`);
       }
@@ -694,8 +679,8 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
     const bare = new MaintenanceUpdate(checkpoint.address, updates, authority.counter);
     const signed = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
     const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
-    const unprovenTx = Transaction.fromParts(getNetworkId(), undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed));
-    const result: any = await withDustRetry('resume maintenance', () => (submitTx as any)(providers, { unprovenTx }));
+    const unprovenTx = Transaction.fromParts(providers.config.networkId, undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed));
+    const result: any = await submitWithDustRetry('resume maintenance', () => submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }));
     if (result.status && String(result.status).toLowerCase().includes('fail')) throw new Error('resumed maintenance failed');
     await awaitAuthorityCounter(providers, checkpoint.address, authority.counter + 1n);
   }

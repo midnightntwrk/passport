@@ -1,3 +1,4 @@
+import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
 import { Cause, Runtime } from 'effect';
 
 // The pinned node client wraps an RPC refusal in two submission errors and
@@ -23,18 +24,33 @@ function messageOf(error: unknown): string {
   return typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : String(error);
 }
 
+// SDK 6 wraps a provider rejection and may preserve only a sanitized
+// message for each inner error. A lost submit reply warrants another read,
+// never a blind replay of the transaction.
+export function isSubmissionFailure(error: unknown): boolean {
+  for (const cause of errorCauses(error)) {
+    if (cause instanceof ProviderFailedError && cause.method === 'submitTx') return true;
+    if ((cause instanceof Error && cause.name === 'SubmissionError') || /\bSubmissionError\b/.test(messageOf(cause))) return true;
+  }
+  return false;
+}
+
 export function isNodeRefusal(error: unknown): boolean {
   for (const cause of errorCauses(error)) {
     if (typeof cause === 'object' && cause !== null &&
         (('code' in cause && cause.code === 1010) || ('_tag' in cause && cause._tag === 'TransactionInvalidError'))) return true;
-    if (/^Invalid Transaction\b|\b1010:\s*(?:Invalid Transaction|Malformed)\b|\bMalformed\(|\b(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized)\b/i.test(messageOf(cause))) return true;
+    if (/(?:^|:\s*)Invalid Transaction\b|\b1010:\s*Malformed\b|\bMalformed\(|\b(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized)\b/i.test(messageOf(cause))) return true;
   }
   return false;
 }
 
 export function isDustRace(error: unknown): boolean {
   for (const cause of errorCauses(error)) {
-    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(messageOf(cause))) return true;
+    const message = messageOf(cause);
+    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(message)) return true;
+    // Node 2.1.300 reports DustDoubleSpend as a numeric RPC refusal. SDK 6
+    // preserves this message on a nested cause, without the symbolic name.
+    if (/\b1010:\s*Invalid Transaction:\s*Custom error:\s*196\b/i.test(message)) return true;
   }
   return false;
 }

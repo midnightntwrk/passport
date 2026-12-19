@@ -1,10 +1,11 @@
 // Pre-sign client policy: real challenge/signature adapters with controlled
 // ledger/clock/transport fixtures, plus an actual generated-runtime journey.
 // This suite does not establish browser, proof, or node admission behaviour.
+import { dataRead } from './sdk-fixtures.js';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { CompiledContract } from '@midnightntwrk/compact-js';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { Contract, type Witnesses } from '../wallet/contract.js';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
@@ -45,13 +46,13 @@ function fixture(arm: typeof arms[number] = 'jubjub') {
       ? [coin, { is_some: false, value: coin }] : { is_some: false, value: coin } } };
   } });
   let privateState: CoinStorePrivateState = withCoin(emptyCoinStore(), { ...coin, mtIndex: coin.mt_index });
-  const providers = { privateStateProvider: { get: async () => { state.onCoin?.(); return structuredClone(privateState); },
+  const providers = { privateStateProvider: { forContract() { return this; }, get: async () => { state.onCoin?.(); return structuredClone(privateState); },
     set: async (_id: string, value: CoinStorePrivateState) => { privateState = structuredClone(value); } } };
   const account = Reflect.construct(CustodyAccount, [bytesToHex(b(7)), b(7), providers, 'test', { callTx }]) as CustodyAccount;
   account.ledgerState = async () => {
     state.ledgerReads++;
     const record = { ...state.record, scope: { ...state.record.scope } };
-    return { spec_version: 8n, network_context: b(8), view_revision: 0n, device_nonces: { member: () => true, lookup: () => 0n },
+    return { spec_version: 9n, network_context: b(8), view_revision: 0n, device_nonces: { member: () => true, lookup: () => 0n },
       auth_grants: { member: () => false }, device_epoch: state.epoch,
       grant_generation: state.generation, enc_key: new Uint8Array(state.encKey),
       grant_issuers: { member: () => true, lookup: () => 0n }, devices: { member: () => true },
@@ -268,7 +269,7 @@ test('finite grant issue, spend, and revocation exercise generated account circu
     submissions++; const result = await sim.call(name, ...args);
     return { public: { txId: `simulated-${submissions}` }, private: { result } };
   } });
-  const providers = { privateStateProvider: { get: async () => sim.privateState,
+  const providers = { privateStateProvider: { forContract() { return this; }, get: async () => sim.privateState,
     set: async (_id: string, state: CoinStorePrivateState) => { sim.privateState = state; } } };
   const account = Reflect.construct(CustodyAccount, [bytesToHex(sim.address), sim.address, providers, 'test', { callTx }]) as CustodyAccount;
   account.ledgerState = async () => sim.ledger();
@@ -341,29 +342,34 @@ test('connect checks the live account before touching private state, even withou
     CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets('contracts/managed/account'));
   const compiled = compile(Contract);
   const connect = (data: ContractState['data'], bundle = compiled) => CustodyAccount.connect({
-    publicDataProvider: { queryContractState: async () => ({ data }) },
+    config: { networkId: 'undeployed', ttlSeconds: 60 },
+    zkConfigProvider: { getArtifactRuntimeVersion: async () => '0.22.0' },
+    publicDataProvider: {
+      queryContractState: async () => dataRead(data),
+      watchForDeployTxData: async () => { throw new Error('reached SDK attachment'); },
+    },
     privateStateProvider: {
-      setContractAddress: () => { throw new Error('reached private state'); },
+      forContract: () => { throw new Error('reached private state'); },
       set: () => assert.fail('unexpected private state write'),
     },
   }, bundle, sim.addressHex);
   for (const name of ['account-schema1.bin', 'account-schema5.bin']) {
     const { data } = ContractState.deserialize(readFileSync(new URL(`./vectors/${name}`, import.meta.url)));
-    await assert.rejects(connect(data), /schema 8 account layout/);
+    await assert.rejects(connect(data), /schema 9 account layout/);
   }
-  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n, 9n]) {
+  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 10n]) {
     // Even a matching layout must declare the supported version.
     sim.setCounter('spec_version', version);
-    await assert.rejects(connect(sim.state), new RegExp(`schema 8 required, found ${version}`));
+    await assert.rejects(connect(sim.state), new RegExp(`schema 9 required, found ${version}`));
   }
-  sim.setCounter('spec_version', 8n);
-  assert.equal(readAccountLedger(sim.state).spec_version, 8n);
+  sim.setCounter('spec_version', 9n);
+  assert.equal(readAccountLedger(sim.state).spec_version, 9n);
   class IncompleteBundle<PS, W extends Witnesses<PS>> extends Contract<PS, W> {
     constructor(witnesses: W) {
       super(witnesses);
       Reflect.deleteProperty(this.provableCircuits, 'confirm_rotation_with_p256');
     }
   }
-  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 8 account bundle required/);
-  await assert.rejects(connect(sim.state), /reached private state/);
+  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 9 account bundle required/);
+  await assert.rejects(connect(sim.state), /reached SDK attachment/);
 });
