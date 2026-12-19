@@ -190,7 +190,23 @@ hardware device-key operations remain a separate test.
 Keep the old account's matching wallet, contract bundle, recovery material
 and private coin store available. For
 example, the [schema 6 client](https://github.com/midnightntwrk/passport/blob/606d51c78ccfa41e46580da9b6b27255cb66d588/contract/src/wallet/account.ts)
-supports owner withdrawals. Check the bundle against the actual deployment.
+supports owner withdrawals.
+
+**Pin the contract bundle for each funded deployment, even within schema 8.**
+Record the network, account address and installed verifier digest
+for each circuit. Before replacing `contracts/managed/account`, archive the
+matching generated runtime, compiler manifest, verifier keys, ZKIR and exact
+toolchain build. Keep the proving keys until you have verified you can
+[regenerate them from the original ZKIR](../experiments/proving-key-regeneration/README.md)
+with that build and the required public parameters. Check regenerated files
+against the archived manifest before relying on them.
+
+Select the source account's bundle before connecting. Compare each local
+verifier with the current on-chain `state.operation(circuitId).verifierKey`.
+The pinned schema 8 SDK checks the full circuit roster and reports
+`ContractTypeError` on a mismatch. Adding an old proving key to the proof
+server alone cannot fix a mismatched client bundle. If any verifier differs,
+locate the matching bundle before continuing.
 
 1. Use that client to connect to the old account on its original network.
    Verify owner access or complete recovery with the original setup.
@@ -818,12 +834,14 @@ Run `npm run test:grants-offline` after compilation. [Reference CI](scripts/ci-r
 executes all six shielded grant circuits locally. The tests cover the sending
 account. They do not establish proof admission or a receiving contract's claim.
 
-These checks preserve the signing bytes and ledger layout but change all
-twelve shielded withdrawal circuits. [Circuit and deployment measurements](evidence/shielded-withdrawals/README.md)
-show the same verifier sizes and wave budgets. Regenerate the proving and verifier
-keys together. Existing accounts retain their installed verifiers. If the
-[maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
-has retired, migrate to a fresh deployment to adopt these checks.
+The [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
+changed even though the signing bytes, ledger layout and `spec_version = 8`
+stayed the same. Existing accounts still enforce their installed rules.
+**Keep the pre-change bundle for withdrawals from those accounts.**
+If the [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
+has retired, [withdraw with the matching old client and keys](#withdrawing-from-an-earlier-account)
+before funding a fresh deployment with the new rules. Keep the old bundle
+until all receipts and any change are reconciled.
 
 ### Multiple shielded coins per asset
 

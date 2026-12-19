@@ -55,6 +55,20 @@ time and node admission were outside this measurement.
 | 1 | K256 | 14,598 | 14,742 | 258 |
 | 1 | P-256 | 14,598 | 14,742 | 258 |
 
+## Reconnecting to a pre-change account
+
+All 73 baseline verifier hashes matched the [schema 8 localnet receipt](../device-recovery/inbox-rotation-localnet.json).
+In an offline `CustodyAccount.connect` check with simulated providers,
+Midnight JS Contracts 5.0.0-rc.2 accepted the original verifier set.
+Substituting the revised local set raised `ContractTypeError` listing exactly
+the twelve withdrawals above, before any proof or private-state write.
+
+Two runs of the bundled `zkir-v3 compile` on the original
+`withdraw_shielded_with_jubjub.zkir` produced byte-identical proving keys.
+The regenerated verifier matched the receipt. This checks regeneration
+for one owner circuit. It does not establish a live withdrawal or
+cross-version reproducibility. See [how to retain the original bundle](../../README.md#withdrawing-from-an-earlier-account).
+
 ## Reproduction
 
 1. From `contract/` at each revision, run `compact compile +0.37.0 contracts/account.compact OUT` with a separate fresh output directory for each build.
