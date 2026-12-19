@@ -1,5 +1,6 @@
 // Uses real ledger state/VK decoding and the SDK submission pipeline. Provider
 // transport/proving seams are mocks; these checks do not establish finality.
+import { Effect } from 'effect';
 import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
 import { contractRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
@@ -381,6 +382,45 @@ test('non-checkpointed deployment persists after wave 1 acceptance and before ma
   assert.deepEqual(f.live()!.operations().sort(), allCircuits().sort());
   assert.equal(f.live()!.maintenanceAuthority.committee.length, 0);
 });
+
+for (const outcome of ['dust race', 'other refusal', 'lost reply'] as const) {
+  test(`wave deployment handles an SDK-wrapped ${outcome} during maintenance`, async t => {
+    const f = deploymentFixture(), submit = f.providers.midnightProvider.submitTx;
+    const delays: number[] = [], schedule = globalThis.setTimeout;
+    t.mock.method(globalThis, 'setTimeout', ((callback: (...args: any[]) => void, delay?: number, ...args: any[]) => {
+      if (delay === 10_000) delays.push(delay);
+      return schedule(callback, delay === 10_000 ? 0 : delay, ...args);
+    }) as typeof setTimeout);
+    let attempts = 0;
+    f.providers.midnightProvider.submitTx = async (payload: any) => {
+      if (++attempts !== 2) return submit(payload);
+      assert.ok(f.live()!.operations().length < allCircuits().length);
+      assert.equal(f.live()!.maintenanceAuthority.committee.length, 1);
+      if (outcome === 'lost reply') {
+        await submit(payload);
+        throw new Error('SubmissionError: reply lost');
+      }
+      const reason = outcome === 'dust race' ? 'DustDoubleSpend' : 'OutsideTimeToDismiss';
+      // The wallet SDK rejects with a FiberFailure. Midnight JS then wraps
+      // the sanitized cause chain in ProviderFailedError.
+      const rpc = new Error(`1010: Invalid Transaction: Malformed(${reason})`);
+      return Effect.runPromise(Effect.fail(new Error('SubmissionError: rejected', { cause: rpc })));
+    };
+    const deploy = () => deployAccountInWaves(f.providers, f.compiled, f.options);
+    if (outcome === 'dust race') {
+      await deploy();
+      assert.deepEqual(delays, [10_000]);
+      assert.equal(attempts, f.submissions.length + 1);
+      assert.deepEqual(f.live()!.operations().sort(), allCircuits().sort());
+      assert.equal(f.live()!.maintenanceAuthority.committee.length, 0);
+    } else {
+      await assert.rejects(deploy, error => error instanceof ProviderFailedError && error.method === 'submitTx'
+        && String(error.cause).includes('SubmissionError'));
+      assert.deepEqual(delays, []); assert.equal(attempts, 2);
+      assert.equal(f.submissions.length, outcome === 'lost reply' ? 2 : 1);
+    }
+  });
+}
 
 test('checkpointed deployment persists recovery material before its pre-submission interruption', async () => {
   const f = deploymentFixture(1n), interruption = new Error('checkpoint saved; interrupted before submit');

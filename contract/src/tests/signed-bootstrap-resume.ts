@@ -1,5 +1,6 @@
 // Real generated state transitions; only indexer transport and persistence are
 // mocked. History contains each action's state, as the SDK's `all` stream does.
+import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
 import { dataRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -155,7 +156,8 @@ test('a transient reconciliation failure preserves dust retry and eventual compl
   const f = await fixture(), delays = immediateDustRetries(t);
   let attempts = 0, observations = 0;
   const r = f.resume(undefined, undefined, f.passkey.assertion, async () => {
-    if (++attempts === 1) throw new Error('SubmissionError: DustDoubleSpend');
+    if (++attempts === 1) throw new ProviderFailedError('submitTx', 'activate_initial_passkey',
+      new Error('SubmissionError: rejected', { cause: new Error('DustDoubleSpend') }));
     await f.activate(); return {};
   });
   r.account.ledgerState = async () => {
@@ -167,34 +169,37 @@ test('a transient reconciliation failure preserves dust retry and eventual compl
   assert.equal(r.record.retired, true); assert.equal(r.record.transactionId, undefined); assert.ok(r.session.device);
 });
 
-test('retry preflight recognises inclusion after the first reconciliation read failed', async t => {
-  const f = await fixture(), delays = immediateDustRetries(t);
-  const r = f.resume(undefined, undefined, f.passkey.assertion, async () => {
-    await f.activate(); throw new Error('SubmissionError: reply lost');
+for (const outcome of ['included', 'dormant', 'refused', 'proof failure'] as const) {
+  test(`SDK-wrapped activation failure with a failed first observation (${outcome})`, async t => {
+    const f = await fixture(), delays = immediateDustRetries(t);
+    const failure = {
+      included: new ProviderFailedError('submitTx', 'activate_initial_passkey', new Error('connection closed')),
+      dormant: new Error('SDK error', { cause: new Error('SubmissionError: reply lost') }),
+      refused: new ProviderFailedError('submitTx', 'activate_initial_passkey',
+        new Error('SubmissionError: rejected', { cause: new Error('Error: Invalid Transaction: fee budget exhausted') })),
+      'proof failure': new ProviderFailedError('proveTx', 'activate_initial_passkey', new Error('connection closed')),
+    }[outcome];
+    const r = f.resume(undefined, undefined, f.passkey.assertion, async () => {
+      if (outcome === 'included') await f.activate();
+      throw failure;
+    });
+    let reads = 0;
+    r.account.ledgerState = async () => {
+      if (++reads === 2) throw new Error('indexer temporarily unavailable');
+      return f.sim.ledger();
+    };
+    if (outcome === 'included') {
+      assert.equal(await r.session.activate(), r.account);
+      assert.equal(r.record.retired, true); assert.ok(r.session.device);
+    } else {
+      await assert.rejects(() => r.session.activate(), error => error === failure);
+      assert.equal(r.record.retired, undefined); assert.equal(r.session.device, undefined);
+    }
+    assert.equal(r.seen.submitted, 1, 'a retry can observe inclusion but must never replay the submission');
+    assert.equal(r.record.transactionId, undefined);
+    assert.deepEqual(delays, outcome === 'included' || outcome === 'dormant' ? [10_000] : []);
   });
-  let observations = 0;
-  r.account.ledgerState = async () => {
-    if (++observations === 2) throw new Error('indexer temporarily unavailable');
-    return f.sim.ledger();
-  };
-  assert.equal(await r.session.activate(), r.account);
-  assert.equal(r.seen.submitted, 1, 'retry inspection completes without a duplicate build');
-  assert.deepEqual(delays, [10_000]); assert.equal(r.record.retired, true); assert.ok(r.session.device);
-});
-
-test('a lost reply followed by a dormant observation never resubmits the activation', async t => {
-  const f = await fixture(), delays = immediateDustRetries(t);
-  const lost = new Error('SubmissionError: reply lost');
-  const r = f.resume(undefined, undefined, undefined, async () => { throw lost; });
-  let reads = 0;
-  r.account.ledgerState = async () => {
-    if (++reads === 2) throw new Error('indexer temporarily unavailable');
-    return f.sim.ledger();
-  };
-  await assert.rejects(() => r.session.activate(), error => error === lost);
-  assert.equal(r.seen.submitted, 1);
-  assert.deepEqual(delays, [10_000]);
-});
+}
 
 for (const unavailable of ['source error', 'source throw', 'empty stream', 'timeout'] as const) {
   test(`retry completes from history after a transient ${unavailable}`, async t => {

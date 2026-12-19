@@ -24,7 +24,7 @@ import {
 } from './contract-payment-grant.js';
 import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
-import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
+import { isDustRace, isNodeRefusal, isSubmissionFailure, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnightntwrk/midnight-js-contracts';
 import type { ContractStateRead, PositionedRecord } from '@midnightntwrk/midnight-js-types';
@@ -852,7 +852,7 @@ export class CustodyAccount {
         }, error => isDustRace(error) || (
           // A lost submission reply may require another read to confirm inclusion.
           lastSubmissionFailure?.observationFailed === true && error === lastSubmissionFailure.error
-          && /SubmissionError/.test(String(error)) && !isNodeRefusal(error)
+          && isSubmissionFailure(error) && !isNodeRefusal(error)
         ));
         // A lost reply supplies no trustworthy transaction ID. The verified
         // state is sufficient for completion; never manufacture an ID.
