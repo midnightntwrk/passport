@@ -819,7 +819,8 @@ executes all six shielded grant circuits locally. The tests cover the sending
 account. They do not establish proof admission or a receiving contract's claim.
 
 These checks preserve the signing bytes and ledger layout but change all
-twelve shielded withdrawal circuits. Regenerate their proving and verifier
+twelve shielded withdrawal circuits. [Circuit and deployment measurements](evidence/shielded-withdrawals/README.md)
+show the same verifier sizes and wave budgets. Regenerate the proving and verifier
 keys together. Existing accounts retain their installed verifiers. If the
 [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
 has retired, migrate to a fresh deployment to adopt these checks.
