@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 import { EMPTY, NEVER, Observable, map, of, throwError } from 'rxjs';
 import { CustodyAccount, BootstrapRecoveryReplacedError, type SignedBootstrapClientOptions } from '../wallet/account.js';
+import { submitWithDustRetry } from '../wallet/dust-retry.js';
 import { pureCircuits, ledger } from '../wallet/contract.js';
 import { JubjubDevice, authArgs, deviceAtId, jubjubChallenges } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
@@ -151,6 +152,29 @@ function immediateDustRetries(t: TestContext) {
   }) as typeof setTimeout);
   return delays;
 }
+
+test('bootstrap retries the numeric DUST refusal preserved by SDK 6', async t => {
+  const delays = immediateDustRetries(t);
+  // Sanitized cause chain from a maintenance wave on node 2.1.300.
+  const refusal = (code: number) => {
+    const rpc = new Error(`RpcError: 1010: Invalid Transaction: Custom error: ${code}`);
+    const failed = new Error('SubmissionError: Transaction submission failed', { cause: rpc });
+    const submission = new Error('SubmissionError: Transaction submission error', { cause: failed });
+    return new ProviderFailedError('submitTx', undefined,
+      new Error('(FiberFailure) SubmissionError: Transaction submission error', { cause: submission }));
+  };
+  for (const code of [195, 197, 231, 1960]) {
+    const error = refusal(code);
+    await assert.rejects(submitWithDustRetry('maintenance', async () => { throw error; }), e => e === error);
+  }
+  assert.deepEqual(delays, []);
+  let attempts = 0;
+  await submitWithDustRetry('maintenance', async () => {
+    if (++attempts === 1) throw refusal(196);
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(delays, [10_000]);
+});
 
 test('a transient reconciliation failure preserves dust retry and eventual completion', async t => {
   const f = await fixture(), delays = immediateDustRetries(t);

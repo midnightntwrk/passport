@@ -46,7 +46,11 @@ export function isNodeRefusal(error: unknown): boolean {
 
 export function isDustRace(error: unknown): boolean {
   for (const cause of errorCauses(error)) {
-    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(messageOf(cause))) return true;
+    const message = messageOf(cause);
+    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(message)) return true;
+    // Node 2.1.300 reports DustDoubleSpend as a numeric RPC refusal. SDK 6
+    // preserves this message on a nested cause, without the symbolic name.
+    if (/\b1010:\s*Invalid Transaction:\s*Custom error:\s*196\b/i.test(message)) return true;
   }
   return false;
 }
