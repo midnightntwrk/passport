@@ -1925,19 +1925,25 @@ export class CustodyAccount {
       slots[i] = p;
     });
     const phiLen = BigInt(artefacts.phi.length);
+    // Sign and submit the checked copy even if the caller mutates the
+    // artefacts while the wallet is waiting for an authenticator.
+    const recoveryPk = checkedJubjubPoint(artefacts.recoveryPk, 'session recovery key').toAffine();
     const ctx = await this.callContext(device);
+    if (equalBytes(recoveryKeyHash(recoveryPk), ctx.snapshot.recovery_key_hash)) {
+      throw new Error('session recovery key must differ from the current recovery key');
+    }
     const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.publishRecoverySession(
-          ctx, device.pk, artefacts.recoveryPk, artefacts.sessionNonce, slots, phiLen, artefacts.wrap,
+          ctx, device.pk, recoveryPk, artefacts.sessionNonce, slots, phiLen, artefacts.wrap,
         ), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).publishRecoverySession(
-          ctx, device.pk, artefacts.recoveryPk, artefacts.sessionNonce, slots, phiLen, artefacts.wrap,
+          ctx, device.pk, recoveryPk, artefacts.sessionNonce, slots, phiLen, artefacts.wrap,
         ), counter);
     const name = `publish_recovery_session_with_${auth.arm}`;
     const r = await submitWithDustRetry(name, () =>
       this.dispatch(name,
-        artefacts.recoveryPk, artefacts.sessionNonce,
+        recoveryPk, artefacts.sessionNonce,
         slots[0], slots[1], slots[2], slots[3], phiLen, artefacts.wrap,
         ...authArgs(auth),
       ));
@@ -1954,9 +1960,10 @@ export class CustodyAccount {
   async recoverSubmit(
     recoverySecret: bigint | Uint8Array,
     successor: JubjubDevice,
-    successorRecoveryPk: JubjubPoint,
+    successorRecoveryKey: JubjubPoint,
     nowUpperSeconds: bigint,
   ): Promise<TxResult> {
+    const successorRecoveryPk = checkedJubjubPoint(successorRecoveryKey, 'successor recovery key').toAffine();
     const l = await this.ledgerState();
     const recovery = recoveryKey(recoverySecret);
     if (!equalBytes(recoveryKeyHash(recovery.pk), l.recovery_key_hash)) {

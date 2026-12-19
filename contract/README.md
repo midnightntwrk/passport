@@ -412,10 +412,12 @@ while a trusted device is available. The default deployment discards the
 generated birth secret.
 
 **Schema 9 publishes a 32-byte hash of the recovery verification key.**
-For both fixed-key and passkey deployments, the wallet checks that the
-recovery point is a nonidentity member of the Jubjub prime-order subgroup
-before hashing it with `recoveryKeyHash(pk)`. Clients that call the
-constructor directly must perform the same check because it receives only
+At deployment, session publication and recovery submission, the wallet
+checks that each new recovery point has canonical coordinates and belongs
+to the Jubjub prime-order subgroup, excluding the identity. Publication
+and submission reject the current key before requesting a signature.
+Clients that call the constructor directly must validate the point before
+hashing it with `recoveryKeyHash(pk)` because the constructor receives only
 the digest.
 
 A guardian session publishes a new hash, and submission proves that the
