@@ -2,6 +2,7 @@
 
 export { Contract, ledger, pureCircuits } from './wallet/contract.js';
 export { readAccountLedger, hasLiveGrantIssuer } from './wallet/account-ledger.js';
+export { accountBundleId, accountVerifierHashes, AccountBundleError } from './wallet/account-bundle.js';
 export type { Ledger, JubjubPoint, Secp256k1Point, ShieldedCoin, QualifiedCoin } from './wallet/contract.js';
 
 export {

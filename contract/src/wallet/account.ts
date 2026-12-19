@@ -22,6 +22,7 @@ import {
   type ContractPaymentGrantTarget,
 } from './contract-payment-grant.js';
 import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
+import { checkAccountBundle } from './account-bundle.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
@@ -885,6 +886,9 @@ export class CustodyAccount {
     if (!live) throw new Error(`no contract state found at ${address}`);
     readAccountLedger(live.data);
     accountExecutable(compiledContract);
+    // Identify the required bundle before opening the private store. The SDK
+    // still verifies the keys against its own snapshot during attachment.
+    await checkAccountBundle(live, id => providers.zkConfigProvider.getVerifierKey(id));
     return withProviderGuard(providers.privateStateProvider, address, async () => {
       const stored = options.privateStateId ? await providers.privateStateProvider.get(privateStateId) : null;
       const initialPrivateState = migrateCoinStore(stored ?? initialState);

@@ -2,13 +2,15 @@
 // ledger/clock/transport fixtures, plus an actual generated-runtime journey.
 // This suite does not establish browser, proof, or node admission behaviour.
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { CompiledContract } from '@midnight-ntwrk/compact-js';
-import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { ContractOperation, ContractState } from '@midnight-ntwrk/compact-runtime';
 import { Contract, type Witnesses } from '../wallet/contract.js';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
-import { readAccountLedger } from '../index.js';
+import { AccountBundleError, accountBundleId, readAccountLedger } from '../index.js';
+import { allCircuits } from '../wallet/wave-deploy.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
   type AnyGrantee } from '../wallet/signer.js';
@@ -365,5 +367,75 @@ test('connect checks the live account before touching private state, even withou
     }
   }
   await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 8 account bundle required/);
-  await assert.rejects(connect(sim.state), /reached private state/);
+});
+
+test('bundle ID is stable for the recorded schema 8 deployment regardless of key order', () => {
+  const receipt = new URL('../../evidence/device-recovery/inbox-rotation-localnet.json', import.meta.url);
+  const verifierHashes: Record<string, string> = JSON.parse(readFileSync(receipt, 'utf8')).details.verifierHashes;
+  const expected = 'sha256:1a418ff3283a05c5a3e8cea7d1f89b6769b55bdf07418714d2d199a633f5d3ff';
+  assert.equal(accountBundleId(verifierHashes), expected);
+  assert.equal(accountBundleId(Object.fromEntries(Object.entries(verifierHashes).reverse())), expected);
+  assert.throws(() => accountBundleId({}), /complete account verifier roster/);
+  assert.throws(() => accountBundleId({ ...verifierHashes, deposit_unshielded: 'bad' }), /lowercase SHA-256/);
+});
+
+test('connect identifies the deployed verifier bundle before accessing private state', async t => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(41n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const compiled = CompiledContract.make('account', Contract).pipe(
+    CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets('contracts/managed/account'));
+  // Real serialised keys exercise the runtime codec without generating proving keys in PR CI.
+  const fixtures = new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/', import.meta.url);
+  const first = readFileSync(new URL('deposit.verifier', fixtures));
+  const second = readFileSync(new URL('withdraw.verifier', fixtures));
+  const grant = 'withdraw_shielded_to_contract_with_grant_p256', deposit = 'deposit_unshielded';
+  const installed = Object.fromEntries(allCircuits().map(id => [id, id === grant ? second : first]));
+  const bundleId = (keys: Record<string, Uint8Array>) => accountBundleId(Object.fromEntries(
+    Object.entries(keys).map(([id, key]) => [id, createHash('sha256').update(key).digest('hex')])));
+  const required = bundleId(installed);
+  const live = new ContractState();
+  live.data = sim.state;
+  for (const [id, verifier] of Object.entries(installed)) {
+    const op = new ContractOperation();
+    op.verifierKey = verifier;
+    live.setOperation(id, op);
+  }
+  const touch = t.mock.fn(() => { throw new Error('reached private state'); });
+  const connect = (getVerifierKey = async (id: string) => installed[id]) => CustodyAccount.connect({
+    publicDataProvider: { queryContractState: async () => live },
+    zkConfigProvider: { getVerifierKey },
+    privateStateProvider: { setContractAddress: touch, get: touch, set: touch },
+  }, compiled, sim.addressHex);
+
+  // Swapping keys preserves the set of digests but changes the circuit-to-key mapping.
+  const swapped = { ...installed, [grant]: first, [deposit]: second };
+  await assert.rejects(connect(async id => swapped[id]), error => {
+    assert.ok(error instanceof AccountBundleError);
+    assert.ok(error.message.includes(`requires account bundle ${required}`));
+    assert.equal(error.requiredBundleId, required);
+    assert.equal(error.localBundleId, bundleId(swapped));
+    assert.notEqual(error.localBundleId, required);
+    assert.deepEqual([...error.mismatchedCircuitIds].sort(), [deposit, grant]);
+    return true;
+  });
+  const cause = new Error('missing local verifier file');
+  await assert.rejects(connect(async id => {
+    if (id === deposit) throw cause;
+    return installed[id];
+  }), error => {
+    assert.ok(error instanceof AccountBundleError);
+    assert.equal(error.requiredBundleId, required);
+    assert.equal(error.localBundleId, undefined);
+    assert.deepEqual(error.mismatchedCircuitIds, [deposit]);
+    assert.equal(error.cause, cause);
+    return true;
+  });
+  const original = live.operation(grant)!;
+  live.setOperation(grant, new ContractOperation());
+  await assert.rejects(connect(), /missing deployed verifier/);
+  live.setOperation(grant, original);
+  assert.equal(touch.mock.callCount(), 0);
+  await assert.rejects(connect(), /reached private state/);
+  live.setOperation('extra', original);
+  await assert.rejects(connect(), /unexpected deployed operation/);
+  assert.equal(touch.mock.callCount(), 1);
 });

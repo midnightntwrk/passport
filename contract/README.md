@@ -201,12 +201,22 @@ toolchain build. Keep the proving keys until you have verified you can
 with that build and the required public parameters. Check regenerated files
 against the archived manifest before relying on them.
 
-Select the source account's bundle before connecting. Compare each local
-verifier with the current on-chain `state.operation(circuitId).verifierKey`.
-The pinned schema 8 SDK checks the full circuit roster and reports
-`ContractTypeError` on a mismatch. Adding an old proving key to the proof
-server alone cannot fix a mismatched client bundle. If any verifier differs,
-locate the matching bundle before continuing.
+**Select the bundle by its verifier hashes.** Index each trusted, fully keyed build
+by `accountBundleId(expectedVk)`, using the generated contract's `expectedVk`.
+A build compiled with `--skip-zk` has no verifier hashes. To look up the
+required ID before connecting, call `accountBundleId(accountVerifierHashes(state))`
+on the current public contract state. A receipt with the same installed
+keys gives the same ID via `accountBundleId(receipt.verifierHashes)`.
+Use live state if the maintenance authority could have replaced any keys.
+
+`CustodyAccount.connect` checks all 73 installed verifiers against the local
+ZK provider before opening private state. On mismatch it throws
+`AccountBundleError` with `requiredBundleId`, `localBundleId` and
+`mismatchedCircuitIds`. If a local key cannot be loaded, the required ID
+is still available and the local ID is undefined. Load the matching archived
+client and assets and retry. The wallet does not download or switch bundles
+automatically. Missing or extra on-chain operations fail the account roster
+check. The SDK also verifies the keys during attachment.
 
 1. Use that client to connect to the old account on its original network.
    Verify owner access or complete recovery with the original setup.
@@ -837,7 +847,7 @@ account. They do not establish proof admission or a receiving contract's claim.
 The [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
 changed even though the signing bytes, ledger layout and `spec_version = 8`
 stayed the same. Existing accounts still enforce their installed rules.
-**Keep the pre-change bundle for withdrawals from those accounts.**
+**Keep the pre-change bundle and select it by the required bundle ID.**
 If the [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
 has retired, [withdraw with the matching old client and keys](#withdrawing-from-an-earlier-account)
 before funding a fresh deployment with the new rules. Keep the old bundle

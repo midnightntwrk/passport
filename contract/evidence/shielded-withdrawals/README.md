@@ -58,10 +58,23 @@ time and node admission were outside this measurement.
 ## Reconnecting to a pre-change account
 
 All 73 baseline verifier hashes matched the [schema 8 localnet receipt](../device-recovery/inbox-rotation-localnet.json).
-In an offline `CustodyAccount.connect` check with simulated providers,
-Midnight JS Contracts 5.0.0-rc.2 accepted the original verifier set.
-Substituting the revised local set raised `ContractTypeError` listing exactly
-the twelve withdrawals above, before any proof or private-state write.
+The [bundle ID](../../src/wallet/account-bundle.ts) hashes the UTF-8 JSON
+array of `[circuitName, lowercaseVerifierSha256]` pairs sorted by circuit
+name, with no whitespace. These IDs identify the two Compact 0.37.0 builds
+measured here. Both have `spec_version = 8`.
+
+| Verifier set | Bundle ID |
+| --- | --- |
+| Localnet receipt before this change | `sha256:1a418ff3283a05c5a3e8cea7d1f89b6769b55bdf07418714d2d199a633f5d3ff` |
+| Revised withdrawals | `sha256:bf0964c251f841ab2846b3ee39fbaaa4e1fb821d97ade060b62be905f0afb895` |
+
+In an offline `CustodyAccount.connect` check with simulated providers and the
+original installed keys, Midnight JS Contracts 5.0.0-rc.2 accepted the matching
+bundle. With the revised local keys the wallet reported `AccountBundleError`
+before opening private state. It named the first ID as required, the second as
+local and exactly the twelve withdrawals above as mismatches. The
+[reference tests](../../src/tests/grant-preflight.ts) pin the receipt ID and
+exercise connection with fixture keys without requiring a keyed build in CI.
 
 Two runs of the bundled `zkir-v3 compile` on the original
 `withdraw_shielded_with_jubjub.zkir` produced byte-identical proving keys.
