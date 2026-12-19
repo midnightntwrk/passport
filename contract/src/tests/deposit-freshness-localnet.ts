@@ -54,6 +54,9 @@ await runScenario('deposit-freshness-localnet', async () => {
       .reduce((sum, s) => sum + s.vFee, 0n);
     const row: Record<string, unknown> = { stage, bytes: tx.serialize().length, sha256: hash(tx.serialize()),
       modelFee: tx.fees(params, true), offeredDust: spent, identifiers: tx.identifiers() };
+    const calls = [...tx.intents!.values()].flatMap(i => i.actions).filter(a => a instanceof ContractCall);
+    if (calls.length) row.calls = calls.map(a => ({ name: a.entryPoint, proofSha256: hash(a.proof.serialize()),
+      budget: (a.fallibleTranscript ?? a.guaranteedTranscript)?.gas }));
     submissions.push(row);
     try {
       const id = await submit(handle);
@@ -88,6 +91,7 @@ await runScenario('deposit-freshness-localnet', async () => {
   const domains = [randomBytes(32), randomBytes(32), randomBytes(32)];
   const colors = await Promise.all(domains.map(d => faucet.unshieldedColor(d)));
   const [color, other] = colors;
+  Object.assign(evidence, { colors: colors.map(hex) });
   const grantee = JubjubGrantee.generate(), origin = originHash('https://local.example');
   const id = grantee.grantId(account.addressBytes, origin, 0n), salt = randomBytes(32);
   const scope = spendScope({ withdrawUnshielded: true, color, cap: 10n, expiresAt: 0n });
@@ -100,7 +104,7 @@ await runScenario('deposit-freshness-localnet', async () => {
     assert.deepEqual(actual, balances);
     return { round: l.round, ownerNonce: l.device_nonces.lookup(0n), grantNonce: l.grants.member(id) ? l.grants.lookup(id).nonce : null,
       epoch: l.device_epoch, pending: l.pending_recovery, notBefore: l.pending_not_before, revision: l.recovery_revision,
-      inbox: l.inbox_count, balances, dataSha256: hash(cs.data.state.encode()) };
+      inbox: l.inbox_count, balances, stateSha256: hash(cs.serialize()) };
   }
   async function confirm(txId: string) {
     const receipt = await p.publicDataProvider.watchForTxData(txId);
@@ -125,7 +129,7 @@ await runScenario('deposit-freshness-localnet', async () => {
     const action = actions[0];
     assert.ok(action instanceof ContractCall && action.entryPoint === circuitId);
     const transcript = (action.fallibleTranscript ?? action.guaranteedTranscript)!;
-    Object.assign(row, { proofMs: Math.round(performance.now() - start), preparedSha256: hash(proved.serialize()),
+    Object.assign(row, { proofSha256: hash(action.proof.serialize()), proofMs: Math.round(performance.now() - start), preparedSha256: hash(proved.serialize()),
       gas: transcript.gas, segment: action.fallibleTranscript ? 'fallible' : 'guaranteed' });
     const replay = (cs: ContractState) => new QueryContext(cs.data, account.address).runTranscript(transcript, params.transactionCostModel.runtimeCostModel);
     replay(await chain());
@@ -188,6 +192,7 @@ await runScenario('deposit-freshness-localnet', async () => {
   const approval = await veto();
   await race('first balance', cancel, approval, () => credit(other), 'growth');
   stage = 'rebuild veto';
+  await sleep(10_000);
   const rebuilt = await account.callTx[cancel](...approval);
   const receipt = await confirm(rebuilt.public.txId);
   assert.equal(receipt.status, SucceedEntirely);
