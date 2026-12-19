@@ -6,12 +6,11 @@ import { allCircuits } from './wave-deploy.js';
 
 const digest = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
 
-/** Fingerprint a keyed build's expectedVk or a deployment receipt's verifierHashes. */
+/** Fingerprint the supplied roster, independently of this wallet's circuit list. */
 export function accountBundleId(hashes: Readonly<Record<string, string>>): string {
-  const ids = allCircuits().sort();
-  if (Object.keys(hashes).length !== ids.length ||
-      ids.some(id => !Object.hasOwn(hashes, id) || typeof hashes[id] !== 'string' || !/^[0-9a-f]{64}$/.test(hashes[id]))) {
-    throw new Error('expected the complete account verifier roster with lowercase SHA-256 digests');
+  const ids = Object.keys(hashes).sort();
+  if (!ids.length || ids.some(id => typeof hashes[id] !== 'string' || !/^[0-9a-f]{64}$/.test(hashes[id]))) {
+    throw new Error('expected a nonempty verifier roster with lowercase SHA-256 digests');
   }
   const pairs = ids.map(id => [id, hashes[id]]);
   return `sha256:${digest(new TextEncoder().encode(JSON.stringify(pairs)))}`;
@@ -19,33 +18,47 @@ export function accountBundleId(hashes: Readonly<Record<string, string>>): strin
 
 /** Inspect current operations, including verifiers installed after the deployment wave. */
 export function accountVerifierHashes(state: ContractState): Record<string, string> {
-  const ids = new Set(allCircuits());
-  for (const id of state.operations()) {
-    if (typeof id !== 'string' || !ids.has(id)) {
-      throw new Error(`account_not_capable: unexpected deployed operation ${String(id)}`);
-    }
-  }
-  const hashes: Record<string, string> = {};
-  for (const id of ids) {
-    const key = state.operation(id)?.verifierKey;
+  return Object.fromEntries(state.operations().map(operation => {
+    // Ledger names can be raw bytes. Escape a leading '#' on text names so
+    // a binary name and its hex representation never share a fingerprint.
+    const id = typeof operation === 'string' ? operation.replace(/^#/, '##') : '#' + bytesToHex(operation);
+    const key = state.operation(operation)?.verifierKey;
     if (!key?.length) throw new Error(`account_not_capable: missing deployed verifier for ${id}`);
-    hashes[id] = digest(key);
-  }
-  return hashes;
+    return [id, digest(key)];
+  }));
+}
+
+interface BundleErrorOptions extends ErrorOptions {
+  missingCircuitIds?: readonly string[];
+  extraCircuitIds?: readonly string[];
 }
 
 export class AccountBundleError extends Error {
+  /** Circuits in the local build but absent on chain. */
+  readonly missingCircuitIds: readonly string[];
+  /** Circuits installed on chain but absent from the local build. */
+  readonly extraCircuitIds: readonly string[];
+
   constructor(
     readonly requiredBundleId: string,
     readonly localBundleId: string | undefined,
     readonly mismatchedCircuitIds: readonly string[],
-    options?: ErrorOptions,
+    options: BundleErrorOptions = {},
   ) {
-    const detail = localBundleId
-      ? `Local bundle ${localBundleId} differs on ${mismatchedCircuitIds.join(', ')}.`
-      : `Could not load the local verifier for ${mismatchedCircuitIds[0]}.`;
-    super(`This deployment requires account bundle ${requiredBundleId}. ${detail}`, options);
+    const { missingCircuitIds = [], extraCircuitIds = [] } = options;
+    const details = [`This deployment requires account bundle ${requiredBundleId}.`];
+    if (localBundleId) {
+      details.push(`Local bundle ${localBundleId}.`);
+      if (mismatchedCircuitIds.length) details.push(`Different verifiers for ${mismatchedCircuitIds.join(', ')}.`);
+    } else {
+      details.push(`Could not load the local verifier for ${mismatchedCircuitIds[0]}.`);
+    }
+    if (missingCircuitIds.length) details.push(`Missing on chain (${missingCircuitIds.join(', ')}).`);
+    if (extraCircuitIds.length) details.push(`Extra on chain (${extraCircuitIds.join(', ')}).`);
+    super(details.join(' '), options);
     this.name = 'AccountBundleError';
+    this.missingCircuitIds = missingCircuitIds;
+    this.extraCircuitIds = extraCircuitIds;
   }
 }
 
@@ -55,16 +68,22 @@ export async function checkAccountBundle(
 ): Promise<void> {
   const deployed = accountVerifierHashes(state);
   const required = accountBundleId(deployed);
-  const ids = Object.keys(deployed).sort();
+  // Only trusted local circuit names may be passed to the key provider.
+  const ids = allCircuits().sort();
+  const localIds = new Set(ids);
+  const missingCircuitIds = ids.filter(id => !Object.hasOwn(deployed, id));
+  const extraCircuitIds = Object.keys(deployed).filter(id => !localIds.has(id)).sort();
   const local = Object.fromEntries(await Promise.all(ids.map(async id => {
     try {
       const key = await getVerifierKey(id);
       if (!key?.length) throw new Error('empty verifier key');
       return [id, digest(key)] as const;
     } catch (cause) {
-      throw new AccountBundleError(required, undefined, [id], { cause });
+      throw new AccountBundleError(required, undefined, [id], { cause, missingCircuitIds, extraCircuitIds });
     }
   })));
-  const mismatches = ids.filter(id => local[id] !== deployed[id]);
-  if (mismatches.length) throw new AccountBundleError(required, accountBundleId(local), mismatches);
+  const mismatches = ids.filter(id => Object.hasOwn(deployed, id) && local[id] !== deployed[id]);
+  if (missingCircuitIds.length || extraCircuitIds.length || mismatches.length) {
+    throw new AccountBundleError(required, accountBundleId(local), mismatches, { missingCircuitIds, extraCircuitIds });
+  }
 }

@@ -209,14 +209,18 @@ on the current public contract state. A receipt with the same installed
 keys gives the same ID via `accountBundleId(receipt.verifierHashes)`.
 Use live state if the maintenance authority could have replaced any keys.
 
-`CustodyAccount.connect` checks all 73 installed verifiers against the local
-ZK provider before opening private state. On mismatch it throws
-`AccountBundleError` with `requiredBundleId`, `localBundleId` and
-`mismatchedCircuitIds`. If a local key cannot be loaded, the required ID
-is still available and the local ID is undefined. Load the matching archived
-client and assets and retry. The wallet does not download or switch bundles
-automatically. Missing or extra on-chain operations fail the account roster
-check. The SDK also verifies the keys during attachment.
+`CustodyAccount.connect` fingerprints the installed verifiers independently
+of the local circuit list before opening private state. Even if a build adds
+or removes circuits, `AccountBundleError` identifies both `requiredBundleId`
+and `localBundleId`. It lists circuits missing on chain (`missingCircuitIds`),
+installed only on chain (`extraCircuitIds`) and present on both sides with
+different keys (`mismatchedCircuitIds`). Only local circuit names go to the
+ZK provider.
+
+If a local key cannot be loaded, the required ID is still available and the
+local ID is undefined. Load the matching archived client and assets and retry.
+The wallet does not download or switch bundles automatically. The SDK also
+verifies the keys during attachment.
 
 1. Use that client to connect to the old account on its original network.
    Verify owner access or complete recovery with the original setup.

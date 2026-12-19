@@ -60,8 +60,11 @@ time and node admission were outside this measurement.
 All 73 baseline verifier hashes matched the [schema 8 localnet receipt](../device-recovery/inbox-rotation-localnet.json).
 The [bundle ID](../../src/wallet/account-bundle.ts) hashes the UTF-8 JSON
 array of `[circuitName, lowercaseVerifierSha256]` pairs sorted by circuit
-name, with no whitespace. These IDs identify the two Compact 0.37.0 builds
-measured here. Both have `spec_version = 8`.
+name, with no whitespace. It uses every entry in the supplied nonempty roster.
+For ledger operations with binary names, the wallet prefixes lowercase hex
+with `#` and doubles a leading `#` on text names to keep them distinct.
+These IDs identify the two Compact 0.37.0 builds measured here. Both have
+`spec_version = 8`.
 
 | Verifier set | Bundle ID |
 | --- | --- |
@@ -74,7 +77,8 @@ bundle. With the revised local keys the wallet reported `AccountBundleError`
 before opening private state. It named the first ID as required, the second as
 local and exactly the twelve withdrawals above as mismatches. The
 [reference tests](../../src/tests/grant-preflight.ts) pin the receipt ID and
-exercise connection with fixture keys without requiring a keyed build in CI.
+exercise added, removed and changed verifiers, separately and together,
+using fixture keys without requiring a keyed build in CI.
 
 Two runs of the bundled `zkir-v3 compile` on the original
 `withdraw_shielded_with_jubjub.zkir` produced byte-identical proving keys.
