@@ -1,7 +1,7 @@
 // Reference signed-bootstrap client. Hashes use the generated Compact types;
 // private signing material never enters the activation argument tuple.
 import type { PublicDataProvider } from '@midnightntwrk/midnight-js-types';
-import { jubjub } from '@noble/curves/misc.js';
+import { checkedJubjubPoint } from './jubjub.js';
 import { pureCircuits, type JubjubPoint } from './contract.js';
 import {
   assertionMaterial, equalBytes, validateP256Key, webauthnPolicy,
@@ -24,14 +24,7 @@ function uint64(n: bigint, name: string): void {
   if (typeof n !== 'bigint' || n < 0n || n > MAX_U64) throw new Error(`${name} is outside Uint64`);
 }
 function point(p: JubjubPoint) {
-  if (typeof p?.x !== 'bigint' || typeof p?.y !== 'bigint' ||
-      p.x < 0n || p.y < 0n || p.x >= jubjub.Point.Fp.ORDER || p.y >= jubjub.Point.Fp.ORDER) {
-    throw new Error('noncanonical temporary Jubjub point');
-  }
-  const result = jubjub.Point.fromAffine(p);
-  result.assertValidity();
-  if (result.is0() || !result.isTorsionFree()) throw new Error('temporary Jubjub point must be nonidentity prime subgroup');
-  return result;
+  return checkedJubjubPoint(p, 'temporary Jubjub point');
 }
 function scalar(): bigint {
   for (;;) {

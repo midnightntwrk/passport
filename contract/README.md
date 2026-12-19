@@ -412,10 +412,14 @@ while a trusted device is available. The default deployment discards the
 generated birth secret.
 
 **Schema 9 publishes a 32-byte hash of the recovery verification key.**
-The wallet hashes the birth point with `recoveryKeyHash(pk)` before
-deployment. A guardian session
-publishes a new hash, and submission proves that the reconstructed point
-opens the current hash. A veto clears the pending hash. Finalisation
+For both fixed-key and passkey deployments, the wallet checks that the
+recovery point is a nonidentity member of the Jubjub prime-order subgroup
+before hashing it with `recoveryKeyHash(pk)`. Clients that call the
+constructor directly must perform the same check because it receives only
+the digest.
+
+A guardian session publishes a new hash, and submission proves that the
+reconstructed point opens the current hash. A veto clears the pending hash. Finalisation
 promotes it without asking for the point again. See the
 [encoding and compatibility notes](../docs/mps-mip/mips/mip-xxxx-account-recovery.md#schema-9-recovery-key-commitments).
 
