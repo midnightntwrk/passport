@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CustodyAccount } from '../wallet/account.js';
+import type { JubjubPoint } from '../wallet/contract.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { deriveShare, fieldToBytes, sealWrap, split } from '../wallet/recovery.js';
+import { deriveShare, fieldToBytes, FQ, sealWrap, split } from '../wallet/recovery.js';
 import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { coinId, emptyCoinStore, withCoin, withoutCoin, type MultiCoinStore } from '../wallet/witnesses.js';
 import { ViewingRecoveryError, type PersistedViewingKey, type ViewingKeyStore } from '../wallet/viewing-recovery.js';
+import { softwarePasskey } from './p256-fixtures.js';
 
 const bytes = (n: number): Uint8Array => new Uint8Array(32).fill(n);
 const address = 'a1'.repeat(32), networkId = 'viewing-account-fixture';
@@ -264,6 +266,49 @@ test('opaque raw publication cannot claim its new recovery wrap has been verifie
   await f.account.publishRecoverySession(f.sim.device, { recoveryPk: recoveryKey(secret).pk,
     sessionNonce: sid, phi: split(59n, shares, 1), wrap: sealWrap(secret, f.sim.address, f.keys.secretKey) });
   assert.equal((await f.account.viewingRecoveryStatus()).wrap, 'unknown');
+});
+
+function invalidRecoveryKeys({ x, y }: JubjubPoint) {
+  return [
+    { x: FQ - x, y: FQ - y }, // P + (0,-1) has mixed torsion.
+    { x: FQ + x, y }, { x: 1n, y: 1n }, { x: 0n, y: 1n }, { x: 0n, y: FQ - 1n },
+  ];
+}
+
+test('publishRecoverySession rejects invalid or reused keys before prompting the passkey', async t => {
+  const f = await generatedFixture();
+  await f.account.publishViewingRecoverySession(f.sim.device, f.options);
+  const { device } = await f.account.addDevice(f.sim.device, softwarePasskey().device);
+  const sign = t.mock.method(device, 'sign'), before = f.counts.submits;
+  const fresh = recoveryKey(83n).pk;
+  const publish = (recoveryPk: JubjubPoint) => f.account.publishRecoverySession(device, {
+    recoveryPk, sessionNonce: bytes(16), phi: [1n], wrap: new Uint8Array(64),
+  });
+  for (const pk of invalidRecoveryKeys(fresh)) await assert.rejects(publish(pk), /invalid session recovery key/);
+  await assert.rejects(publish(recoveryKey(f.options.recoverySecret).pk), /session recovery key must differ/);
+  assert.equal(sign.mock.callCount(), 0);
+  assert.equal(f.counts.submits, before);
+
+  await publish(fresh);
+  assert.equal(sign.mock.callCount(), 1);
+  assert.equal(f.counts.submits, before + 1);
+  assert.deepEqual(f.sim.ledger().recovery_key_hash, recoveryKeyHash(fresh));
+});
+
+test('recoverSubmit rejects invalid or reused successor recovery keys before dispatch', async () => {
+  const f = await generatedFixture();
+  await f.account.publishViewingRecoverySession(f.sim.device, f.options);
+  const { JubjubDevice } = await import('../wallet/signer.js');
+  const before = f.counts.submits, fresh = recoveryKey(83n).pk, successor = new JubjubDevice(79n);
+  const submit = (pk: JubjubPoint) => f.account.recoverSubmit(f.options.recoverySecret, successor, pk, BigInt(f.sim.now));
+  for (const pk of invalidRecoveryKeys(fresh)) await assert.rejects(submit(pk), /invalid successor recovery key/);
+  await assert.rejects(submit(recoveryKey(f.options.recoverySecret).pk), /successor recovery key equals/);
+  assert.equal(f.counts.submits, before);
+  assert.equal(f.sim.ledger().pending_recovery, false);
+
+  await submit(fresh);
+  assert.equal(f.counts.submits, before + 1);
+  assert.deepEqual(f.sim.ledger().pending_recovery_key_hash, recoveryKeyHash(fresh));
 });
 
 test('lost publication acknowledgement preserves uncertainty even when generated state changed', async () => {
