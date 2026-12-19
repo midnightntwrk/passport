@@ -932,6 +932,12 @@ after changing the keys or roster. Activation follows key installation.
 The budget covers only verifier bytes. Actual transaction sizes and node
 limits must be checked separately.
 
+On node 2.1.300, a DUST double spend can reach Midnight JS 6 as RPC error
+1010 with [custom code 196](https://github.com/midnightntwrk/midnight-node/blob/runtime-2.1.300/ledger/src/ledger_9/types.rs#L432).
+The wallet checks nested causes for this code and the named DUST errors.
+It waits ten seconds before retrying a refused wave, up to three retries.
+A lost acknowledgement alone does not trigger another submission.
+
 ### The maintenance authority sits above the seam, so the last wave retires it
 
 By default the last maintenance update retires the authority by setting an
