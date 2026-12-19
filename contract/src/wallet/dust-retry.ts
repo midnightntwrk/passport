@@ -36,21 +36,37 @@ export function isSubmissionFailure(error: unknown): boolean {
 }
 
 export function isNodeRefusal(error: unknown): boolean {
+  let sdkWrapped = false;
   for (const cause of errorCauses(error)) {
+    if (cause instanceof ProviderFailedError) sdkWrapped = true;
     if (typeof cause === 'object' && cause !== null &&
         (('code' in cause && cause.code === 1010) || ('_tag' in cause && cause._tag === 'TransactionInvalidError'))) return true;
-    if (/(?:^|:\s*)Invalid Transaction\b|\b1010:\s*Malformed\b|\bMalformed\(|\b(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized)\b/i.test(messageOf(cause))) return true;
+    // Only SDK 6's sanitized causes get the extra Error prefix. A raw
+    // "submitTx: invalid transaction response" leaves inclusion unknown.
+    const raw = messageOf(cause);
+    const message = sdkWrapped ? raw.replace(/^Error:\s*/, '') : raw;
+    if (/^Invalid Transaction(?=:|$)|\b1010:\s*(?:Invalid Transaction(?=:|$)|Malformed\b)/i.test(message)) return true;
+    if (/^Malformed\(|^(?:OutsideTimeToDismiss|DustDoubleSpend|NotNormalized|OutOfDustValidityWindow)(?=\(|$)/i.test(message)) return true;
   }
   return false;
 }
 
+// midnight-node runtime-2.1.300, ledger/src/ledger_9/types.rs.
+// A fresh balance can rebuild empty, expired or already spent DUST actions.
+// Code 238 instead describes a malformed Zswap offer.
+const dustRetryCodes = new Set([
+  '117', // MalformedError::NotNormalized
+  '171', // MalformedError::OutOfDustValidityWindow
+  '196', // InvalidError::DustDoubleSpend
+]);
+
 export function isDustRace(error: unknown): boolean {
   for (const cause of errorCauses(error)) {
     const message = messageOf(cause);
-    if (/\b(?:DustDoubleSpend|NotNormalized|could not balance dust|insufficient dust)\b/i.test(message)) return true;
-    // Node 2.1.300 reports DustDoubleSpend as a numeric RPC refusal. SDK 6
-    // preserves this message on a nested cause, without the symbolic name.
-    if (/\b1010:\s*Invalid Transaction:\s*Custom error:\s*196\b/i.test(message)) return true;
+    if (/\b(?:DustDoubleSpend|OutOfDustValidityWindow|could not balance dust|insufficient dust)\b/i.test(message)) return true;
+    if (/\bNotNormalized\b/i.test(message) && !/\b(?:Zswap|MalformedZswapErrorCode)\b/i.test(message)) return true;
+    const rpc = /\b1010:\s*Invalid Transaction:\s*Custom error:\s*(\d+)\b/i.exec(message);
+    if (rpc && dustRetryCodes.has(rpc[1])) return true;
   }
   return false;
 }

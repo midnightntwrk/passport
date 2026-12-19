@@ -932,11 +932,21 @@ after changing the keys or roster. Activation follows key installation.
 The budget covers only verifier bytes. Actual transaction sizes and node
 limits must be checked separately.
 
-On node 2.1.300, a DUST double spend can reach Midnight JS 6 as RPC error
-1010 with [custom code 196](https://github.com/midnightntwrk/midnight-node/blob/runtime-2.1.300/ledger/src/ledger_9/types.rs#L432).
-The wallet checks nested causes for this code and the named DUST errors.
-It waits ten seconds before retrying a refused wave, up to three retries.
-A lost acknowledgement alone does not trigger another submission.
+The wallet checks nested SDK causes for named DUST errors and RPC 1010
+refusals with these [Ledger 9 codes on node 2.1.300](https://github.com/midnightntwrk/midnight-node/blob/runtime-2.1.300/ledger/src/ledger_9/types.rs#L432-L489).
+
+| Code | Ledger error | Retry decision |
+| --- | --- | --- |
+| 117 | `MalformedError::NotNormalized` | Retry because an empty DUST action set can cause this refusal. |
+| 171 | `MalformedError::OutOfDustValidityWindow` | Retry with newly balanced DUST actions. Persistent clock skew can still cause refusal. |
+| 196 | `InvalidError::DustDoubleSpend` | Retry after the fee wallet catches up with the spent DUST coin. |
+| 238 | `MalformedZswapErrorCode::NotNormalized` | Stop. Rebalancing fees cannot repair a malformed Zswap offer. |
+
+The wallet waits ten seconds between attempts and retries at most three
+times. A lost acknowledgement alone does not trigger another submission.
+For an unshielded contract payment, an unreadable submission response
+leaves the outcome unknown. Check the transaction IDs carried by
+`ContractPaymentOutcomeUnknown` before paying again.
 
 ### The maintenance authority sits above the seam, so the last wave retires it
 

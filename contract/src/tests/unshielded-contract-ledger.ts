@@ -291,6 +291,19 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     assert.deepEqual(order, []);
     assert.deepEqual([payer, payee].map(sim => states.get(sim.addressHex)!.serialize()), before);
   });
+  await t.test('an invalid submission response preserves the payment ID and never resubmits', async t => {
+    const submission = t.mock.method(providers.midnightProvider, 'submitTx', async () => {
+      throw new Error('submitTx: invalid transaction response');
+    });
+    const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
+    await assert.rejects(payFromWallet, (error: unknown) => {
+      assert.ok(error instanceof ContractPaymentOutcomeUnknown);
+      assert.deepEqual(error.transactionIds, [finalId]);
+      return true;
+    });
+    assert.equal(submission.mock.callCount(), 1);
+    assert.equal(observe.mock.callCount(), 0);
+  });
   await t.test('a definite node refusal reaches the caller without an indexer lookup or retry', async t => {
     // The pinned node client carries the RPC error through Effect's FiberFailure.
     const rpc = Object.assign(new Error('1010: Invalid Transaction: Malformed(FeeCalculation(OutsideTimeToDismiss))'),
