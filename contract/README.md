@@ -793,6 +793,37 @@ revocation. Fixture migrations retain deliberate circuit and admission
 negative controls through raw authorisations. This is client and generated-
 runtime evidence, with no new proof, real-browser, or node admission run.
 
+### Shielded withdrawal rules
+
+For Jubjub, K256 and P-256, every owner and grant withdrawal to a user or
+contract must satisfy `held_coin(color).color == color` in the circuit.
+Signing the selected coin and the requested colour binds both values.
+The equality check ensures the signer approves the asset that moves.
+
+Shielded grants also require the following before settlement.
+
+- `amount > 0`, so a grantee cannot consume a coin without using any allowance.
+- `coin.value <= max_coin_value` and `enc_pk == enc_key`, even on an exact spend.
+- For a contract destination, `recipient != kernel.self()` under both a wildcard
+  and a matching pin. The inbox records only change, so a payment to the
+  account itself would leave the sent coin undiscoverable via the inbox.
+
+A successful grant spend advances the grant nonce once and commits to
+`spent_prev + amount`. An exact spend leaves the inbox unchanged. A partial
+spend appends the signed `change_entry` once. The circuit cannot tell whether
+that ciphertext describes the actual change. Rejection leaves account state
+unchanged. The new amount and recipient rules apply only to shielded grants.
+
+Run `npm run test:grants-offline` after compilation. [Reference CI](scripts/ci-reference.mjs)
+executes all six shielded grant circuits locally. The tests cover the sending
+account. They do not establish proof admission or a receiving contract's claim.
+
+These checks preserve the signing bytes and ledger layout but change all
+twelve shielded withdrawal circuits. Regenerate their proving and verifier
+keys together. Existing accounts retain their installed verifiers. If the
+[maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
+has retired, migrate to a fresh deployment to adopt these checks.
+
 ### Multiple shielded coins per asset
 
 The private coin store now retains separate same-colour holdings and binds

@@ -618,11 +618,18 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePassk
         assert.equal(sim.ledger().unshielded_balances.lookup(color), 4n);
       } else {
         const method = operation === 'withdraw_shielded' ? 'withdrawShielded' : 'withdrawShieldedToContract';
-        const auth = device.arm === 'jubjub'
-          ? device.sign(jubjubChallenges[method](ctx, device.pk, recipient, color, amount, coin), 0n)
-          : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
-            [method](ctx, device.pk, recipient, color, amount, coin), 0n);
-        await sim.call(name, { bytes: recipient }, color, amount, ...authArgs(auth));
+        const withdraw = async (signedColor: Uint8Array) => {
+          const auth = device.arm === 'jubjub'
+            ? device.sign(jubjubChallenges[method](ctx, device.pk, recipient, signedColor, amount, coin), 0n)
+            : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
+              [method](ctx, device.pk, recipient, signedColor, amount, coin), 0n);
+          await sim.call(name, { bytes: recipient }, signedColor, amount, ...authArgs(auth));
+        };
+        const store = structuredClone(sim.privateState);
+        await rejectsUnchanged(sim, () => sim.withWitnessColor(coin.color, () => withdraw(bytes(7))),
+          /^CompactError: failed assert: shielded coin color mismatch$/);
+        assert.deepEqual(sim.privateState, store);
+        await withdraw(color);
         assert.ok(sim.privateState.spentCoins?.[coinId(coin)]);
       }
     });

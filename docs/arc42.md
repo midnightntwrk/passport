@@ -279,8 +279,10 @@ sequenceDiagram
 ```
 
 Local execution can also reject before proving/submission. Shielded signatures
-bind the qualified coin, including `mt_index`; changing a candidate requires
-new approval. A valid proof alone does not guarantee admission or settlement.
+bind the qualified coin, including `mt_index`. Changing a candidate requires
+new approval. Every owner and grant circuit checks that the selected coin's
+colour matches the signed `color`. A valid proof alone does not guarantee
+admission or settlement.
 
 The optional [durable change client](../contract/DURABLE-CHANGE.md) records the
 submission boundary and reconciles complete, partial, rejected, and unknown
@@ -356,6 +358,11 @@ account checks scope openings, nonce, expiry, signature, and an optional
 immediate-caller pin before custody mutations. It updates grant-local state
 without rolling device entries or advancing any device nonce. Revocation can target
 one grant or clear the register and advance `grant_generation`.
+
+[Shielded grants](../contract/README.md#shielded-withdrawal-rules) require
+a positive amount and reject the sending account as a contract recipient.
+The account checks the entire input coin against the grant's value bound
+and requires the live encryption key even when no change is due.
 
 `kernel.caller()` identifies the immediate claiming contract, not its circuit,
 the root caller, browser origin, or fee payer. The caller's own claim policy

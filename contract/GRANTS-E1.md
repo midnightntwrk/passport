@@ -129,6 +129,10 @@ additions above.
 
 ## 3. Off-node execution (compact-runtime local simulator, no node, no proof)
 
+> This section records the original experiment. The current [offline grant
+> suite](src/tests/grants-offline.ts) executes all six shielded grant circuits
+> in [reference CI](REFERENCE-CI.md), superseding the arity checks below.
+
 `local-exec.ts` runs the k256 device arm and the k256 grantee arm through
 `createCircuitContext` with the simulator's `time` parameter as block time.
 51 of 51 checks pass. What it establishes:

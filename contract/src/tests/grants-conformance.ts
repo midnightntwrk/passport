@@ -60,15 +60,8 @@ import { randomBytes } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 
-import {
-  transientHash,
-  degradeToTransient,
-  upgradeFromTransient,
-  convertBytesToUint,
-  CompactTypeVector,
-  CompactTypeField,
-  ChargedState,
-} from '@midnight-ntwrk/compact-runtime';
+import { predictChangeCoin, predictSentCoin } from './grant-coins.js';
+import { ChargedState } from '@midnight-ntwrk/compact-runtime';
 import { ContractState, Transaction } from '@midnightntwrk/ledger-v9';
 import {
   createUnprovenCallTx,
@@ -313,47 +306,6 @@ async function withConsoleCapture<T>(sink: string[], fn: () => Promise<T>): Prom
     console.log = original;
   }
 }
-
-// ── The standard library's nonce evolution (MIP section 6.5) ────────────────
-//
-// `send` derives both output coins' nonces from the input coin's nonce by
-// the kernel's nonce-evolution rule, so a grantee CAN precompute the change
-// coin's description before it proves. The two tags and the widths below are
-// read off the compiled contract (contracts/managed/account/contract/
-// index.js, the inlined `send`): the sent coin evolves under
-// "midnight:kernel:nonce_evolve" (28 bytes) and the change coin under
-// "midnight:kernel:nonce_evolve/2" (30 bytes), each hashed transiently with
-// the degraded input nonce. Predicting it is what makes the same-transaction
-// change append of Testing 10 realisable: the entry must be sealed BEFORE
-// the grantee signs, since the challenge binds it.
-
-const FIELD_MAX =
-  52435875175126190479447740508185965837690552500527637822603658699938581184512n;
-const NONCE_EVOLVE_SENT = 'midnight:kernel:nonce_evolve';
-const NONCE_EVOLVE_CHANGE = 'midnight:kernel:nonce_evolve/2';
-const VECTOR2_FIELD = new CompactTypeVector(2, CompactTypeField);
-
-function evolveNonce(tag: string, nonce: Uint8Array): Uint8Array {
-  const tagBytes = new TextEncoder().encode(tag);
-  return upgradeFromTransient(
-    transientHash(VECTOR2_FIELD as any, [
-      convertBytesToUint(FIELD_MAX, tagBytes.length, tagBytes, 'Field', '<standard library>'),
-      degradeToTransient(nonce),
-    ] as any),
-  );
-}
-
-const predictChangeCoin = (coin: PlainCoin, amount: bigint): PlainCoin => ({
-  nonce: evolveNonce(NONCE_EVOLVE_CHANGE, coin.nonce),
-  color: coin.color,
-  value: coin.value - amount,
-});
-
-const predictSentCoin = (coin: PlainCoin, amount: bigint): PlainCoin => ({
-  nonce: evolveNonce(NONCE_EVOLVE_SENT, coin.nonce),
-  color: coin.color,
-  value: amount,
-});
 
 // ── Small helpers ───────────────────────────────────────────────────────────
 

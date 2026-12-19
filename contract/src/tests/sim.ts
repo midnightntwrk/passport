@@ -22,7 +22,7 @@ import {
   proofDataIntoSerializedPreimage,
 } from '@midnight-ntwrk/compact-runtime';
 
-import { Contract, type Ledger, type JubjubPoint } from '../wallet/contract.js';
+import { Contract, type Ledger, type JubjubPoint, type Witnesses } from '../wallet/contract.js';
 import {
   recoveryKey,
   signRecoverSubmit,
@@ -103,6 +103,19 @@ export class AccountSim {
   /** Move the simulated wall clock; state carries over. */
   advanceTime(seconds: number): void {
     this.now += seconds;
+  }
+
+  /** Simulate a prover ignoring the requested colour. Keep normal coin
+   * selection and consumption for the actual coin, scoped to this call. */
+  async withWitnessColor<T>(color: Uint8Array, call: () => Promise<T>): Promise<T> {
+    const witnesses: Witnesses<CoinStorePrivateState> = this.contract.witnesses;
+    const original = witnesses.held_coin;
+    witnesses.held_coin = ctx => original(ctx, color);
+    try {
+      return await call();
+    } finally {
+      witnesses.held_coin = original;
+    }
   }
 
   async call(circuit: string, ...args: unknown[]): Promise<unknown> {
