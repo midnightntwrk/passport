@@ -189,10 +189,11 @@ export interface SignedBootstrapRecord {
 export function createSignedBootstrapRecord(network: Uint8Array, address: Uint8Array, boot: Uint8Array,
   Q: JubjubPoint, policy: WebAuthnPolicy): SignedBootstrapRecord {
   bytes(network, 32, 'network'); bytes(address, 32, 'account address'); bytes(boot, 32, 'boot');
-  bytes(policy.rp_id_hash, 32, 'RP hash'); bytes(policy.origin, 21, 'origin'); point(Q);
+  bytes(policy.rp_id_hash, 32, 'RP hash'); bytes(policy.origin, 21, 'origin');
+  const checkedQ = point(Q).toAffine();
   if (network.every(b => b === 0) || boot.every(b => b === 0)) throw new Error('signed bootstrap requires nonzero network and boot');
-  if (!equalBytes(pureCircuits.derive_signed_boot_commitment(network, Q, policy), boot)) throw new Error('bootstrap commitment mismatch');
-  return { version: 1, network: new Uint8Array(network), address: new Uint8Array(address), boot: new Uint8Array(boot), Q: copyPoint(Q), policy: copyPolicy(policy) };
+  if (!equalBytes(pureCircuits.derive_signed_boot_commitment(network, checkedQ, policy), boot)) throw new Error('bootstrap commitment mismatch');
+  return { version: 1, network: new Uint8Array(network), address: new Uint8Array(address), boot: new Uint8Array(boot), Q: checkedQ, policy: copyPolicy(policy) };
 }
 
 /** Check before calling an authenticator, including a different authenticator.

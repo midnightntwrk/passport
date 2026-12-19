@@ -59,6 +59,17 @@ for (const mode of ['fixed key', 'passkey'] as const) {
   });
 }
 
+test('bootstrap records reject unreduced and non-bigint coordinates before persistence', () => {
+  const { record } = fixture();
+  for (const coordinate of ['x', 'y'] as const) {
+    for (const value of [record.Q[coordinate] + FQ, FQ, -1n, 1, record.Q[coordinate].toString()]) {
+      const Q = { ...record.Q, [coordinate]: value };
+      assert.throws(() => serializeSignedBootstrapRecord({ ...record, Q }), /canonical Jubjub coordinates/);
+    }
+  }
+  assert.deepEqual(deserializeSignedBootstrapRecord(serializeSignedBootstrapRecord(record)).Q, record.Q);
+});
+
 test('fixed-key deployment verifies indexed genesis and the configured checkpoint', async () => {
   const heights: number[] = [];
   const observed = { config: { networkId: 'undeployed' }, publicDataProvider: {
