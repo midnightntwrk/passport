@@ -34,6 +34,7 @@
 // upstream-report material (any contract with this many entry points is
 // undeployable in one transaction under the current parameters).
 
+import { submitWithDustRetry } from './dust-retry.js';
 import { queryContractState } from './sdk-state.js';
 import {
   ContractDeploy,
@@ -312,20 +313,6 @@ export function planWaves(
   return waves;
 }
 
-async function withDustRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      const dustRace = /SubmissionError|Invalid Transaction|DustDoubleSpend|NotNormalized/.test(msg);
-      if (!dustRace || attempt >= 3) throw e;
-      console.log(`  (${label}: submission rejected — dust-state race; retrying in 10s)`);
-      await new Promise((r) => setTimeout(r, 10_000));
-    }
-  }
-}
-
 /**
  * The maintenance authority counter AS IT STANDS ON CHAIN.
  *
@@ -503,7 +490,7 @@ export async function deployAccountInWaves(
     `  wave 1: deploying ${waveOne.circuits.length} operations ` +
     `(${options.firstArm}-first roster, ${waveOne.verifierBytes} verifier bytes)`,
   );
-  const finalized: any = await withDustRetry('wave-1 deploy', () =>
+  const finalized: any = await submitWithDustRetry('wave-1 deploy', () =>
     submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }));
   if (finalized.status && String(finalized.status).toLowerCase().includes('fail')) {
     throw new Error(`wave-1 deploy failed: ${JSON.stringify(finalized.status)}`);
@@ -554,7 +541,7 @@ export async function deployAccountInWaves(
     const waveTx = Transaction.fromParts(
       providers.config.networkId, undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
     );
-    const waveFinal: any = await withDustRetry(`wave-${wave.index} maintenance`, () =>
+    const waveFinal: any = await submitWithDustRetry(`wave-${wave.index} maintenance`, () =>
       submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', waveTx) }));
     if (waveFinal.status && String(waveFinal.status).toLowerCase().includes('fail')) {
       throw new Error(`wave-${wave.index} maintenance failed: ${JSON.stringify(waveFinal.status)}`);
@@ -693,7 +680,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
     const signed = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
     const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
     const unprovenTx = Transaction.fromParts(providers.config.networkId, undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed));
-    const result: any = await withDustRetry('resume maintenance', () => submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }));
+    const result: any = await submitWithDustRetry('resume maintenance', () => submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }));
     if (result.status && String(result.status).toLowerCase().includes('fail')) throw new Error('resumed maintenance failed');
     await awaitAuthorityCounter(providers, checkpoint.address, authority.counter + 1n);
   }
