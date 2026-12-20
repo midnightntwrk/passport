@@ -112,8 +112,8 @@ failure. Do not infer a payment or veto from a round change.
 [Baseline cb99af68](https://github.com/midnightntwrk/passport/commit/cb99af6805fea578281e60a4e2f9809ff1e1b674)
 includes #359 so that the comparison isolates the ordering changes.
 [Candidate e6386095](https://github.com/midnightntwrk/passport/commit/e638609531293c48a76f43927c77f30b94a37f2c)
-contains the contract and wallet under test. Run from `contract/` in a
-clean checkout, with the compiler's own directory first on PATH. The
+contains the contract and wallet under test. Run from `contract/` at a
+clean checkout of the PR tip, which also contains the measurement script, with the compiler's own directory first on PATH. The
 recorded run used macOS arm64, Node 22.22.2, npm 10.9.7, Compact 0.37.0
 (`60d8bf03033698ffcad47d905f861fcfae639859`), language 0.29.0,
 runtime 0.22.0, bundled midnight-zkir 3.2.0 (IR 3.1), Compact JS 6.1.0,
@@ -133,8 +133,8 @@ npm run test:durable-change-sdk-keyed
 CI_EVIDENCE_DIR="$(mktemp -d)" npm run ci:reference
 
 # Keep the second bundle outside the provider registry, under this package.
-base="$(mktemp -d "$PWD/node_modules/benchmark.XXXXXXXX")"
-git archive cb99af6805fea578281e60a4e2f9809ff1e1b674:contract/contracts | tar -x -C "$base"
+base="$(mktemp -d "$PWD/.benchmark.XXXXXXXX")"
+git -C .. archive cb99af6805fea578281e60a4e2f9809ff1e1b674:contract/contracts | tar -x -C "$base"
 compactc "$base/account.compact" "$base/managed"
 node --import tsx scripts/measure-deposit-freshness.mjs "$base/managed" contracts/managed/account > "$base/comparison.json"
 diff -u evidence/deposit-freshness/circuits.json "$base/comparison.json"
@@ -160,3 +160,91 @@ No circuit changed `k`. Each deposit saves 61 rows and each veto saves
 19. Recovery submission grows by six rows and each ordinary grant issuer
 by ten. The 66-byte minimum packing margin is a verifier budget, not a
 measurement of available block space.
+
+The comparison was repeated with two unmodified, full `compactc` builds.
+Every binary IR and key hash in the candidate build matched the artifacts
+installed by the reference SDK. The independent comparison output matched
+`circuits.json` byte for byte. The localnet deployed all 73 of those keys.
+
+## Transcript and node evidence
+
+The required pull-request reference job runs
+[`test:deposit-freshness`](src/tests/deposit-freshness.ts) through
+`ci:reference`. All 17 transcript cases pass on schema 10. These cases
+replay the exact prepared reads and budget after intervening deposits.
+They include all three owner arms, both supported grant authentication
+arms, a veto, finalisation, activation, replay, issuance reset, overflow,
+same-colour and inbox conflicts. The [offline record](evidence/deposit-freshness/offline.json)
+also runs the five-deposit veto case on #359. Its prepared veto reads
+round 20 and fails after deposits advance round to 25. On this branch,
+the same test settles and consumes the owner's nonce.
+
+The [controlled localnet receipt](evidence/deposit-freshness/localnet.json)
+was captured from clean source `4d16b5035a17ec7d0288ff9c6bc2c5329ac31c5c`.
+Only documentation and offline tests changed after that revision. The
+candidate keys still match the receipt through
+[`check-deposit-freshness-evidence.mjs`](scripts/check-deposit-freshness-evidence.mjs).
+Node `2.1.300-7de85eaf`, indexer `4.4.200` and proof server `9.0.2`
+ran in the isolated CI Compose stack with the image digests in
+[`docker-compose.ci.yml`](infra/docker-compose.ci.yml). The node genesis
+hash, ledger-parameter hash, source commit, account address, all installed
+verifier hashes and receipt block hashes are in the JSON. The test checks
+each receipt block against the node, as well as the account's native
+balance mirror. All seven calls were submitted with the originally
+prepared proof, apart from the explicit veto rebuild. All submissions
+were acknowledged by the node. Fees below are the receipt's raw
+`paidFees` units. The JSON also records proof time, transaction size,
+modelled fee, DUST offered, preparation hash and each account snapshot.
+
+| Prepared call after intervening deposit | Node result | Paid fee | Key state after settlement |
+| --- | --- | ---: | --- |
+| Empty-map veto, other-colour unshielded credit | `FailFallible`, budget exhausted | 216,920,779,823,344 | Recovery remains pending, nonce unchanged |
+| Same approval, newly proved veto | `SucceedEntirely` | 1,156,192,794,971,018 | Pending cleared, nonce and revision advance |
+| Owner withdrawal, other-colour credit | `SucceedEntirely` | 326,938,087,240,435 | Owner nonce advances |
+| Grant withdrawal, other-colour credit | `SucceedEntirely` | 329,115,225,210,301 | Grant nonce advances |
+| Recovery veto, other-colour credit | `SucceedEntirely` | 257,019,739,817,403 | Pending cleared, owner nonce advances |
+| Recovery veto, shielded inbox deposit | `SucceedEntirely` | 257,774,998,965,586 | Pending cleared, owner nonce advances |
+| Owner withdrawal, same-colour credit | `FailFallible`, stale balance read | 327,336,773,405,663 | Balance credit remains, nonce unchanged |
+
+The cold-account transcript control shows which budget actually grows.
+After a first unshielded colour, the veto's modelled write allowance
+changes from 1,816 to 2,362 bytes. After a first inbox entry, its
+compute allowance changes from 10,162,442,737 to 10,241,276,296
+picoseconds. Both original proofs run out of budget. A new proof with
+the same approval settles in the simulator. These failures are
+independent of the former shared-round read. Even on a warm account,
+same-colour credits and the next inbox position retain genuine conflicts.
+
+To reproduce the node run after the keyed build above, start a fresh
+isolated CI network with the pinned Compose file. The test creates
+disposable local credentials and never exports their secrets to the
+receipt.
+
+```sh
+export APP__INFRA__SECRET="$(openssl rand -hex 32)"
+docker compose -p passport-freshness -f infra/docker-compose.ci.yml up -d
+export MIDNIGHT_NETWORK=local
+export WALLET_SEED=0000000000000000000000000000000000000000000000000000000000000001
+export FRESHNESS_OUTPUT="$PWD/evidence/deposit-freshness/localnet.json"
+npm run test:deposit-freshness-localnet
+node scripts/check-deposit-freshness-evidence.mjs
+docker compose -p passport-freshness -f infra/docker-compose.ci.yml down -v
+```
+
+## Finding resolution and open work
+
+| Finding | Result and remaining work |
+| --- | --- |
+| [#21](https://github.com/midnightntwrk/passport-security-audits/issues/21) | Shared-round interference with a warm veto is removed, including both deposit paths. Cold-account budget changes still require a timely rebuild. Recovery inclusion within the window cannot be guaranteed. Keep open for the full availability claim. |
+| [#9](https://github.com/midnightntwrk/passport-security-audits/issues/9) | Independent owner and grant proofs settle after intervening deposits. Same-colour balance, inbox and budget dependencies remain. The shared-round part is addressed. |
+| [#41](https://github.com/midnightntwrk/passport-security-audits/issues/41) | Required offline replay cases and finalised node conflicts now record acceptance, state and charged fees. The five-deposit veto is a baseline-failing control. |
+| [#35](https://github.com/midnightntwrk/passport-security-audits/issues/35) | Same-colour mirror updates still conflict. A deferred-credit design needs its own solvency and reconciliation rules. |
+| [#36](https://github.com/midnightntwrk/passport-security-audits/issues/36) | The next inbox ordinal remains shared by deposits and owner appends. Changing it needs an ordering and discovery design. |
+| [#67](https://github.com/midnightntwrk/passport-security-audits/issues/67) | Payment retry rebuilds both roots from one block and reuses a valid approval after unrelated activity. A changed payer colour or authority stops reuse. The local payment amendment still needs upstream agreement. |
+| [#68](https://github.com/midnightntwrk/passport-security-audits/issues/68) | A finalised failed fallible call paid a fee in both the budget and balance controls. Contention and charged failures remain possible. |
+| [#75](https://github.com/midnightntwrk/passport-security-audits/issues/75) | [Wallet guidance](README.md#transaction-freshness) now covers owner, grant, recovery and deposit paths, including definite failure and unknown-outcome handling. |
+
+The changes to the MIP language, ledger layout migration, privacy of
+aggregate version counts and accepted draft rules need upstream
+agreement. The [separate assessment](../docs/deposit-freshness-mip.md)
+records those decisions without editing upstream documents or statuses.

@@ -179,7 +179,9 @@ settlement under concurrent payers still need separate evidence. Run
 regressions alongside the new offline cases.
 
 Run `npm run test:unshielded-contract-keyed` after a keyed build to test payments
-between two schema 10 accounts. The proving provider needs the payer's proving keys.
+between two schema 10 accounts. This suite uses real verifiers and simulates
+proving, balancing and submission. Live payments need proving keys for
+both the payer withdrawal and the payee deposit.
 
 For public reads, use `readAccountLedger(state.data)` to check the layout and
 `spec_version` before reading fields. For example,
@@ -188,9 +190,12 @@ The raw generated `ledger` export assumes the current compiled layout.
 Use the corresponding archived revision to reproduce older results. The
 [schema 5 archive](vendor/passport-reference-account-schema5.tgz) remains
 available for historical verification with the [reproduction script](scripts/package-schema5-payment-runtime.py).
-The wallet no longer installs or loads it. See the
-[merged amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md) and
-[signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json).
+The wallet no longer installs or loads it. The
+[local payment amendment](../docs/mps-mip/mips/unshielded-contract-withdrawal-amendment.md)
+still requires stopping when either round changes. Schema 10 departs from
+that rule pending upstream agreement. The
+[signing vectors](../docs/mps-mip/mips/unshielded-contract-signing-vectors.json)
+document the payment inputs.
 
 | Arm | Signature and binding | Implementation boundary |
 |---|---|---|
@@ -630,8 +635,8 @@ guidance below.
 | [MIP-0012 — Contract Custody](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0012-native-asset-custody.md) | Native unshielded/shielded custody, encrypted inbox, discovery and payment modes. |
 | [MIP-0013 — Account Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0013-account-authorisation.md) | JubJub device authorisation, rolling entries, lifecycle and revocation. See the unresolved device-identity issue below. |
 | [MIP-0022 — Account Recovery](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0022-account-recovery.md) | Recovery publication, submission, veto/cancel and finalisation. Atomic entry retirement is implemented. |
-| [MIP-0030 — ECDSA Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) | Draft extension for ECDSA/WebAuthn; the fixed implementation profile is not a general WebAuthn baseline. |
-| [Scoped Grants and dApp Connection](../docs/mps-mip/mips/mip-xxxx-scoped-grants.md) | Local Draft covering bounded grants plus the wider connection ceremony. Section 12 specifies combined conformance with MIP-0013. |
+| [MIP-0030 — ECDSA Authorisation](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md) | ECDSA and WebAuthn signing under a bounded implementation profile. |
+| [MIP-0033 — Scoped Grants](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0033-scoped-grants.md) | Bounded grants, connection ceremony and combined conformance with MIP-0013. The draft issuer and reissue rules require review. |
 
 **Historical submission notes from November 2026.** The grants Draft completed Passport review in
 [PR #195](https://github.com/midnightntwrk/passport/pull/195), merged on

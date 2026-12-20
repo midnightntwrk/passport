@@ -128,7 +128,8 @@ visibility under GR-15 and the account privacy requirements.
 * [Unshielded contract payment amendment](mps-mip/mips/unshielded-contract-withdrawal-amendment.md),
   §§1–3 and conformance cases. Replace the mandatory stop on either round
   change. Prepare both roots again at one indexed block, checking both
-  verifiers, solvency and current authority. Reuse approval only for
+  verifiers, the unchanged payer balance for this colour, solvency and
+  current authority. Reuse approval only for
   identical signed inputs and valid authority. Resolve uncertain outcomes
   before trying again. Preserve atomic debit and credit. A fallible
   execution can still incur fees on conflict. Update the account nonce,

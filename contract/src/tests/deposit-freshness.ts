@@ -253,19 +253,23 @@ test('same-colour and inbox races retain their own conflicting reads', async () 
   (await prepare(sim, 'withdraw_unshielded_with_jubjub', [payerColor, 1n, { bytes: recipient }, ...args])).settle();
 });
 
-test('first balance increases the veto write budget without invalidating the signed approval', async t => {
-  const sim = await account(false);
-  await sim.recoverSubmit(recovery, successor, nextKey.pk, BigInt(sim.now));
-  const args = authArgs(await veto(sim, sim.device));
-  const cancel = await prepare(sim, 'recover_cancel_with_jubjub', args);
-  await sim.call('deposit_unshielded', otherColor, 1n);
-  cancel.reject(/ran out of gas budget/);
-  const rebuilt = await prepare(sim, 'recover_cancel_with_jubjub', args);
-  assert.ok(rebuilt.tx.gas.bytesWritten > cancel.tx.gas.bytesWritten);
-  t.diagnostic(`veto bytesWritten: ${cancel.tx.gas.bytesWritten} -> ${rebuilt.tx.gas.bytesWritten}`);
-  rebuilt.settle();
-  assert.equal(sim.ledger().pending_recovery, false);
-});
+for (const deposit of ['balance', 'inbox entry']) {
+  test(`first ${deposit} increases the veto write budget without invalidating the signed approval`, async t => {
+    const sim = await account(false);
+    await sim.recoverSubmit(recovery, successor, nextKey.pk, BigInt(sim.now));
+    const args = authArgs(await veto(sim, sim.device));
+    const cancel = await prepare(sim, 'recover_cancel_with_jubjub', args);
+    if (deposit === 'balance') await sim.call('deposit_unshielded', otherColor, 1n);
+    else await sim.call('deposit_shielded', ...shielded(1));
+    cancel.reject(/ran out of gas budget/);
+    const rebuilt = await prepare(sim, 'recover_cancel_with_jubjub', args);
+    const dimensions = ['readTime', 'computeTime', 'bytesWritten', 'bytesDeleted'] as const;
+    assert.ok(dimensions.some(key => rebuilt.tx.gas[key] > cancel.tx.gas[key]));
+    t.diagnostic(`${deposit} veto budget: ${dimensions.map(key => `${key} ${cancel.tx.gas[key]} -> ${rebuilt.tx.gas[key]}`).join(', ')}`);
+    rebuilt.settle();
+    assert.equal(sim.ledger().pending_recovery, false);
+  });
+}
 
 test('finalisation survives deposits but cannot be replayed after an identical new attempt', async () => {
   const sim = await account();
