@@ -107,6 +107,17 @@ async function checkPayeeCreditDuringApproval(ctx: TestContext, payer: CustodyAc
   const payment = await prepared.submit(authArgs(signature));
   const receipt = await ctx.providers.publicDataProvider.watchForTxData(payment.txId);
   assert.equal(receipt.status, SucceedEntirely);
+  const segments = Array.from(receipt.tx.deserialize({ v9: Transaction }).intents as Map<number,
+    { actions: { address?: string; entryPoint?: string | Uint8Array }[] }>, ([segment, intent]) => ({ segment,
+    calls: intent.actions.filter(action => action.entryPoint !== undefined).map(action => ({
+      address: action.address, circuit: typeof action.entryPoint === 'string'
+        ? action.entryPoint : new TextDecoder().decode(action.entryPoint),
+    })) })).filter(item => item.calls.length > 0);
+  assert.equal(segments.length, 1);
+  assert.deepEqual(segments[0].calls, [
+    { address: payer.address, circuit: 'withdraw_unshielded_to_contract_with_k256' },
+    { address: payee.address, circuit: 'deposit_unshielded' },
+  ]);
   const settled = await Promise.all([payer, payee].map(account => snapshot(account, color, receipt.blockHash)));
   assert.deepEqual(settled, deposited.map((s, index) => ({
     balance: s.balance + (index ? 10n : -10n),
@@ -116,8 +127,8 @@ async function checkPayeeCreditDuringApproval(ctx: TestContext, payer: CustodyAc
   })));
   assert.equal(await payer.resolveUseCounter(device), counter + 1n);
   observations.push({ stage: 'rebuilt payment with the original approval after payee deposit', ...payment,
-    txHash: receipt.txHash, blockHash: receipt.blockHash, status: receipt.status, fees: receipt.fees,
-    before: deposited, after: settled });
+    txHash: receipt.txHash, blockHash: receipt.blockHash, blockHeight: receipt.blockHeight,
+    status: receipt.status, fees: receipt.fees, segments, before: deposited, after: settled });
 }
 
 await runScenario('unshielded-contract-localnet', async () => {
