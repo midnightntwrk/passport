@@ -111,8 +111,10 @@ failure. Do not infer a payment or veto from a round change.
 
 [Baseline cb99af68](https://github.com/midnightntwrk/passport/commit/cb99af6805fea578281e60a4e2f9809ff1e1b674)
 includes #359 so that the comparison isolates the ordering changes.
-[Candidate e6386095](https://github.com/midnightntwrk/passport/commit/e638609531293c48a76f43927c77f30b94a37f2c)
-contains the contract and wallet under test. Run from `contract/` at a
+[Signed candidate 168c1be7](https://github.com/midnightntwrk/passport/commit/168c1be7615700bd086c949080604635c2eac6e0)
+contains the contract and wallet under test. It has the same Git source
+tree as original candidate `e638609531293c48a76f43927c77f30b94a37f2c`.
+Run from `contract/` at a
 clean checkout of the PR tip, which also contains the measurement script, with the compiler's own directory first on PATH. The
 recorded run used macOS arm64, Node 22.22.2, npm 10.9.7, Compact 0.37.0
 (`60d8bf03033698ffcad47d905f861fcfae639859`), language 0.29.0,
@@ -200,6 +202,11 @@ Subsequent changes refine the offline tests, evidence checks and
 documentation. The contract and wallet code stayed identical. The
 candidate keys still match the receipt through
 [`check-deposit-freshness-evidence.mjs`](scripts/check-deposit-freshness-evidence.mjs).
+The receipts retain their original run commit identifiers. DCO sign-off
+rewrote commit metadata after the measurements. The
+[source revision map](evidence/deposit-freshness/source-revisions.json)
+records the signed replacement and identical Git tree hash for each
+recorded commit. The checker verifies those trees as well as the keys.
 Node `2.1.300-7de85eaf`, indexer `4.4.200` and proof server `9.0.2`
 ran in the isolated CI Compose stack with the image digests in
 [`docker-compose.ci.yml`](infra/docker-compose.ci.yml). The node genesis

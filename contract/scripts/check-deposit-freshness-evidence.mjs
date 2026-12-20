@@ -13,14 +13,25 @@ const [raceFile = resolve(contract, 'evidence/deposit-freshness/localnet.json'),
   paymentFile = resolve(contract, 'evidence/deposit-freshness/payment-localnet.json')] = process.argv.slice(2);
 const evidence = JSON.parse(readFileSync(raceFile));
 const manifest = JSON.parse(readFileSync(resolve(contract, 'contracts/managed/account/compiler/contract-manifest.json')));
+const recordedRevisions = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/source-revisions.json')));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const big = value => BigInt(value);
+function sourceCommit(recorded) {
+  const mapped = recordedRevisions.find(row => row.recordedCommit === recorded);
+  const commit = mapped?.signedCommit ?? recorded;
+  execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root });
+  if (mapped) {
+    const tree = execFileSync('git', ['rev-parse', `${commit}^{tree}`], { cwd: root, encoding: 'utf8' }).trim();
+    assert.equal(tree, mapped.sourceTree, recorded);
+  }
+  return commit;
+}
 
 assert.equal(evidence.complete, true);
 assert.equal(evidence.status, '');
 assert.ok(Number.isSafeInteger(evidence.finalizedHeight));
 assert.match(evidence.source, /^[0-9a-f]{40}$/);
-execFileSync('git', ['merge-base', '--is-ancestor', evidence.source, 'HEAD'], { cwd: root });
+sourceCommit(evidence.source);
 assert.equal(Object.keys(evidence.verifiers).length, 73);
 for (const [name, installedHash] of Object.entries(evidence.verifiers)) {
   const filename = `${name}.verifier`;
@@ -79,9 +90,9 @@ const payment = JSON.parse(readFileSync(paymentFile));
 assert.equal(payment.verdict, 'PASS');
 const provenance = payment.details.provenance;
 assert.equal(provenance.gitStatus, '');
-execFileSync('git', ['merge-base', '--is-ancestor', provenance.gitCommit, 'HEAD'], { cwd: root });
+const paymentSource = sourceCommit(provenance.gitCommit);
 for (const [file, digest] of Object.entries(provenance.sources)) {
-  const original = execFileSync('git', ['show', `${provenance.gitCommit}:contract/${file}`], { cwd: root });
+  const original = execFileSync('git', ['show', `${paymentSource}:contract/${file}`], { cwd: root });
   assert.equal(sha(original), digest, file);
 }
 assert.equal(Object.keys(provenance.deployment.verifierKeySha256).length, 73);
@@ -110,4 +121,11 @@ for (let index = 0; index < 2; index++) {
 assert.equal(payment.validation.genesis, evidence.genesis);
 assert.equal(transfer.blockHeight, payment.validation.paymentBlockHeight);
 assert.ok(transfer.blockHeight <= payment.validation.finalizedHeight);
-console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, 73 deployed verifier hashes`);
+const offline = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/offline.json')));
+sourceCommit(offline.candidateSource);
+sourceCommit(offline.baselineSource);
+assert.equal(offline.requiredReferenceCommands.passed, 38);
+assert.equal(offline.transcript.passed, 17);
+assert.equal(offline.transcript.failed, 0);
+assert.equal(offline.transcript.tapSha256, sha(readFileSync(resolve(contract, 'evidence/deposit-freshness/offline.tap'))));
+console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, 17 offline cases, 73 deployed verifier hashes`);
