@@ -1,0 +1,119 @@
+
+> midnight-account-custody@0.1.0 test:deposit-freshness
+> node --import tsx --test src/tests/deposit-freshness.ts
+
+TAP version 13
+# Subtest: jubjub: owner and grant withdrawals on different colours survive both deposits
+ok 1 - jubjub: owner and grant withdrawals on different colours survive both deposits
+  ---
+  duration_ms: 676.6435
+  type: 'test'
+  ...
+# Subtest: jubjub: a prepared veto survives deposits and invalidates a competing finalisation
+ok 2 - jubjub: a prepared veto survives deposits and invalidates a competing finalisation
+  ---
+  duration_ms: 742.252292
+  type: 'test'
+  ...
+# Subtest: k256: owner and grant withdrawals on different colours survive both deposits
+ok 3 - k256: owner and grant withdrawals on different colours survive both deposits
+  ---
+  duration_ms: 564.292875
+  type: 'test'
+  ...
+# Subtest: k256: a prepared veto survives deposits and invalidates a competing finalisation
+ok 4 - k256: a prepared veto survives deposits and invalidates a competing finalisation
+  ---
+  duration_ms: 561.803666
+  type: 'test'
+  ...
+# Subtest: p256: owner and grant withdrawals on different colours survive both deposits
+ok 5 - p256: owner and grant withdrawals on different colours survive both deposits
+  ---
+  duration_ms: 742.730958
+  type: 'test'
+  ...
+# Subtest: p256: a prepared veto survives deposits and invalidates a competing finalisation
+ok 6 - p256: a prepared veto survives deposits and invalidates a competing finalisation
+  ---
+  duration_ms: 572.286917
+  type: 'test'
+  ...
+# Subtest: jubjub: authentication grant issue and use survive deposits, reissue rejects the old use
+ok 7 - jubjub: authentication grant issue and use survive deposits, reissue rejects the old use
+  ---
+  duration_ms: 689.185209
+  type: 'test'
+  ...
+# Subtest: k256: authentication grant issue and use survive deposits, reissue rejects the old use
+ok 8 - k256: authentication grant issue and use survive deposits, reissue rejects the old use
+  ---
+  duration_ms: 737.651375
+  type: 'test'
+  ...
+# Subtest: same-colour and inbox races retain their own conflicting reads
+ok 9 - same-colour and inbox races retain their own conflicting reads
+  ---
+  duration_ms: 555.470625
+  type: 'test'
+  ...
+# Subtest: first balance increases the veto write budget without invalidating the signed approval
+ok 10 - first balance increases the veto write budget without invalidating the signed approval
+  ---
+  duration_ms: 575.361625
+  type: 'test'
+  ...
+# balance veto budget: readTime 8364000000 -> 8364000000, computeTime 10162442737 -> 10210768735, bytesWritten 1816 -> 2362, bytesDeleted 1858 -> 171
+# Subtest: first inbox entry increases the veto write budget without invalidating the signed approval
+ok 11 - first inbox entry increases the veto write budget without invalidating the signed approval
+  ---
+  duration_ms: 439.471959
+  type: 'test'
+  ...
+# inbox entry veto budget: readTime 8364000000 -> 8364000000, computeTime 10162442737 -> 10241276296, bytesWritten 1816 -> 180, bytesDeleted 1858 -> 171
+# Subtest: finalisation survives deposits but cannot be replayed after an identical new attempt
+ok 12 - finalisation survives deposits but cannot be replayed after an identical new attempt
+  ---
+  duration_ms: 623.0585
+  type: 'test'
+  ...
+# Subtest: execution checks counter overflow without pinning a previous value
+ok 13 - execution checks counter overflow without pinning a previous value
+  ---
+  duration_ms: 309.41525
+  type: 'test'
+  ...
+# Subtest: revision exhaustion cannot wrap a key version or strand pending recovery
+ok 14 - revision exhaustion cannot wrap a key version or strand pending recovery
+  ---
+  duration_ms: 517.0075
+  type: 'test'
+  ...
+# Subtest: activation remains single-use after funding a dormant account
+ok 15 - activation remains single-use after funding a dormant account
+  ---
+  duration_ms: 223.359875
+  type: 'test'
+  ...
+# Subtest: identical ID, scope, salt and nonce never revive a grant signature across resets
+ok 16 - identical ID, scope, salt and nonce never revive a grant signature across resets
+  ---
+  duration_ms: 852.659875
+  type: 'test'
+  ...
+# Subtest: funded veto after five one-unit deposits
+ok 17 - funded veto after five one-unit deposits
+  ---
+  duration_ms: 557.054833
+  type: 'test'
+  ...
+# prepared at 20, replay at 25, budget 2283 bytes
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 10576.217166

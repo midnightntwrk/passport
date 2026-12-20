@@ -223,7 +223,12 @@ await runScenario('deposit-freshness-localnet', async () => {
   await race('owner same colour', ownerCall, await withdraw(), () => credit(color), 'conflict');
   const finalized = await fetch(CONFIG.node, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', method: 'chain_getFinalizedHead', params: [], id: 1 }) });
-  Object.assign(evidence, { finalizedHead: (await finalized.json()).result });
+  const finalizedHead = (await finalized.json()).result;
+  const header = await fetch(CONFIG.node, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'chain_getHeader', params: [finalizedHead], id: 1 }) });
+  const finalizedHeight = Number.parseInt((await header.json()).result.number, 16);
+  assert.ok(scenarios.every(row => !row.receipt || (row.receipt as { blockHeight: number }).blockHeight <= finalizedHeight));
+  Object.assign(evidence, { finalizedHead, finalizedHeight });
   evidence.complete = true;
   save();
 });

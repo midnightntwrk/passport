@@ -175,13 +175,29 @@ replay the exact prepared reads and budget after intervening deposits.
 They include all three owner arms, both supported grant authentication
 arms, a veto, finalisation, activation, replay, issuance reset, overflow,
 same-colour and inbox conflicts. The [offline record](evidence/deposit-freshness/offline.json)
-also runs the five-deposit veto case on #359. Its prepared veto reads
+and [full test transcript](evidence/deposit-freshness/offline.tap)
+include a five-deposit veto case. Run on #359, its prepared veto reads
 round 20 and fails after deposits advance round to 25. On this branch,
 the same test settles and consumes the owner's nonce.
 
+To reproduce that negative control from the candidate checkout, compile
+the #359 sources into a separate directory and run the same test against
+its own generated runtime. The expected result is one failed test with a
+round read mismatch.
+
+```sh
+baseline="$(mktemp -d "$PWD/.control.XXXXXXXX")"
+git -C .. archive cb99af6805fea578281e60a4e2f9809ff1e1b674:contract | tar -x -C "$baseline"
+cp src/tests/deposit-freshness.ts "$baseline/src/tests/"
+ln -s ../node_modules "$baseline/node_modules"
+compactc --skip-zk "$baseline/contracts/account.compact" "$baseline/contracts/managed/account"
+(cd "$baseline" && node --import tsx --test --test-name-pattern='funded veto after five one-unit deposits' src/tests/deposit-freshness.ts)
+```
+
 The [controlled localnet receipt](evidence/deposit-freshness/localnet.json)
 was captured from clean source `4d16b5035a17ec7d0288ff9c6bc2c5329ac31c5c`.
-Only documentation and offline tests changed after that revision. The
+Subsequent changes refine the offline tests, evidence checks and
+documentation. The contract and wallet code stayed identical. The
 candidate keys still match the receipt through
 [`check-deposit-freshness-evidence.mjs`](scripts/check-deposit-freshness-evidence.mjs).
 Node `2.1.300-7de85eaf`, indexer `4.4.200` and proof server `9.0.2`
@@ -190,7 +206,8 @@ ran in the isolated CI Compose stack with the image digests in
 hash, ledger-parameter hash, source commit, account address, all installed
 verifier hashes and receipt block hashes are in the JSON. The test checks
 each receipt block against the node, as well as the account's native
-balance mirror. All seven calls were submitted with the originally
+balance mirror. Every receipt was at or below the captured finalised
+height 435. All seven calls were submitted with the originally
 prepared proof, apart from the explicit veto rebuild. All submissions
 were acknowledged by the node. Fees below are the receipt's raw
 `paidFees` units. The JSON also records proof time, transaction size,

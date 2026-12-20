@@ -1,0 +1,59 @@
+{
+  "candidateSource": "5bae0d280e428d647dd2694da42c2b1119cb9dca",
+  "baselineSource": "cb99af6805fea578281e60a4e2f9809ff1e1b674",
+  "compiler": "0.37.0",
+  "compilerCommit": "60d8bf03033698ffcad47d905f861fcfae639859",
+  "runtime": "0.22.0",
+  "zkir": "3.2.0",
+  "node": "v22.22.2",
+  "requiredReferenceCommands": {
+    "passed": 38,
+    "total": 38
+  },
+  "transcript": {
+    "command": "npm run test:deposit-freshness",
+    "startedAt": "2026-12-20T08:44:23.143Z",
+    "completedAt": "2026-12-20T08:44:33.829Z",
+    "passed": 17,
+    "failed": 0,
+    "tapSha256": "fd94685e4247548a9d72bc3b55eb6244af9d71b7a7b610c547a08d14b9d6116f"
+  },
+  "baselineControl": {
+    "test": "funded veto after five one-unit deposits",
+    "command": "node --import tsx --test --test-name-pattern=\"funded veto\" src/tests/deposit-freshness.ts",
+    "passed": 0,
+    "failed": 1,
+    "preparedRound": "20",
+    "settlementRound": "25",
+    "failure": "mismatch between expected (<[14]: b8>) and actual (<[19]: b8>) read"
+  },
+  "candidateControl": {
+    "preparedRound": "20",
+    "settlementRound": "25",
+    "vetoSettled": true,
+    "ownerNonceBefore": "0",
+    "ownerNonceAfter": "1"
+  },
+  "coldBudget": {
+    "firstBalance": {
+      "before": {
+        "computeTime": "10162442737",
+        "bytesWritten": "1816"
+      },
+      "after": {
+        "computeTime": "10210768735",
+        "bytesWritten": "2362"
+      }
+    },
+    "firstInboxEntry": {
+      "before": {
+        "computeTime": "10162442737",
+        "bytesWritten": "1816"
+      },
+      "after": {
+        "computeTime": "10241276296",
+        "bytesWritten": "180"
+      }
+    }
+  }
+}

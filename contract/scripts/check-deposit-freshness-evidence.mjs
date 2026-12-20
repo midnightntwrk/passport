@@ -16,6 +16,7 @@ const big = value => BigInt(value);
 
 assert.equal(evidence.complete, true);
 assert.equal(evidence.status, '');
+assert.ok(Number.isSafeInteger(evidence.finalizedHeight));
 assert.match(evidence.source, /^[0-9a-f]{40}$/);
 execFileSync('git', ['merge-base', '--is-ancestor', evidence.source, 'HEAD'], { cwd: root });
 assert.equal(Object.keys(evidence.verifiers).length, 73);
@@ -41,6 +42,7 @@ assert.deepEqual(evidence.scenarios.map(row => row.label), Object.keys(expected)
 for (const row of evidence.scenarios) {
   assert.equal(row.receipt.status, expected[row.label], row.label);
   assert.ok(row.receipt.blockHash && row.receipt.txHash && row.receipt.blockHeight > 0, row.label);
+  assert.ok(row.receipt.blockHeight <= evidence.finalizedHeight, row.label);
   assert.ok(big(row.receipt.fees.paidFees) > 0n, row.label);
   const submitted = evidence.submissions.find(item => item.acknowledged === row.receipt.txId);
   assert.ok(submitted && submitted.stage === row.label, row.label);
@@ -54,6 +56,7 @@ for (const row of evidence.scenarios) {
     assert.equal(row.between.grantNonce, row.before.grantNonce, row.label);
     assert.equal(row.between.revision, row.before.revision, row.label);
     assert.equal(row.deposit.status, 'SucceedEntirely', row.label);
+    assert.ok(row.deposit.blockHeight <= evidence.finalizedHeight, row.label);
   }
 }
 for (const label of ['owner independent', 'grant independent', 'veto unshielded', 'veto shielded']) {
