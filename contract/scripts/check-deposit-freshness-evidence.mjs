@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const contract = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const root = resolve(contract, '..');
-const evidence = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/localnet.json')));
+const [raceFile = resolve(contract, 'evidence/deposit-freshness/localnet.json'),
+  paymentFile = resolve(contract, 'evidence/deposit-freshness/payment-localnet.json')] = process.argv.slice(2);
+const evidence = JSON.parse(readFileSync(raceFile));
 const manifest = JSON.parse(readFileSync(resolve(contract, 'contracts/managed/account/compiler/contract-manifest.json')));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const big = value => BigInt(value);
@@ -72,4 +74,40 @@ assert.match(evidence.scenarios[0].preview, /ran out of gas budget/);
 assert.equal(evidence.scenarios[0].after.pending, true);
 assert.equal(evidence.scenarios[1].after.pending, false);
 assert.match(evidence.scenarios.at(-1).preview, /mismatch between expected/);
-console.log(`PASS ${evidence.scenarios.length} localnet outcomes, 73 deployed verifier hashes, source ${evidence.source}`);
+
+const payment = JSON.parse(readFileSync(paymentFile));
+assert.equal(payment.verdict, 'PASS');
+const provenance = payment.details.provenance;
+assert.equal(provenance.gitStatus, '');
+execFileSync('git', ['merge-base', '--is-ancestor', provenance.gitCommit, 'HEAD'], { cwd: root });
+for (const [file, digest] of Object.entries(provenance.sources)) {
+  const original = execFileSync('git', ['show', `${provenance.gitCommit}:contract/${file}`], { cwd: root });
+  assert.equal(sha(original), digest, file);
+}
+assert.equal(Object.keys(provenance.deployment.verifierKeySha256).length, 73);
+for (const [name, digest] of Object.entries(provenance.deployment.verifierKeySha256)) {
+  assert.equal(digest, evidence.verifiers[name], name);
+}
+const [deployment, credit, transfer] = payment.details.observations;
+assert.equal(deployment.payerSchema, '10');
+assert.equal(deployment.payeeSchema, '10');
+assert.equal(transfer.status, 'SucceedEntirely');
+assert.ok(big(transfer.fees.paidFees) > 0n);
+assert.deepEqual(transfer.before, credit.afterDeposit);
+assert.equal(transfer.segments.length, 1);
+assert.deepEqual(transfer.segments[0].calls, [
+  { address: deployment.payer, circuit: 'withdraw_unshielded_to_contract_with_k256' },
+  { address: deployment.payee, circuit: 'deposit_unshielded' },
+]);
+for (let index = 0; index < 2; index++) {
+  const before = transfer.before[index], after = transfer.after[index];
+  const delta = index ? 10n : -10n;
+  assert.equal(big(after.balance), big(before.balance) + delta);
+  assert.equal(after.balance, after.mirror);
+  assert.equal(big(after.round), big(before.round) + 1n);
+  assert.equal(big(after.authNonce), big(before.authNonce) + (index ? 0n : 1n));
+}
+assert.equal(payment.validation.genesis, evidence.genesis);
+assert.equal(transfer.blockHeight, payment.validation.paymentBlockHeight);
+assert.ok(transfer.blockHeight <= payment.validation.finalizedHeight);
+console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, 73 deployed verifier hashes`);

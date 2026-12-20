@@ -232,6 +232,23 @@ the same approval settles in the simulator. These failures are
 independent of the former shared-round read. Even on a warm account,
 same-colour credits and the next inbox position retain genuine conflicts.
 
+A separate [two-account payment receipt](evidence/deposit-freshness/payment-localnet.json)
+comes from clean source `e74c2c54f09f16e12913aa59a8225632905600e4`.
+The K256 payer approved a 10-unit withdrawal when it held 20 units and
+the payee held none. The payee then received a one-unit permissionless
+credit. The wallet built fresh payer and payee transcripts with the
+original approval. The finalised transaction contains the payer's
+`withdraw_unshielded_to_contract_with_k256` and the payee's
+`deposit_unshielded` in one intent. The payer's balance and mirror went
+from 20 to 10 with nonce 0 to 1. The payee's balance and mirror went from
+1 to 11 with nonce unchanged. Both rounds advanced once. The node
+reported `SucceedEntirely` and charged 338,627,885,714,286 raw fee units.
+The recorded payment block 5841 was below finalised height 5842. The
+receipt and checker include the source file hashes and verify both
+accounts' 73 deployed keys against the keyed build. K256 payment and
+JubJub custody races were exercised on localnet. P-256 and the other
+owner and grant arms were covered by the deterministic transcript suite.
+
 To reproduce the node run after the keyed build above, start a fresh
 isolated CI network with the pinned Compose file. The test creates
 disposable local credentials and never exports their secrets to the
@@ -242,9 +259,12 @@ export APP__INFRA__SECRET="$(openssl rand -hex 32)"
 docker compose -p passport-freshness -f infra/docker-compose.ci.yml up -d
 export MIDNIGHT_NETWORK=local
 export WALLET_SEED=0000000000000000000000000000000000000000000000000000000000000001
-export FRESHNESS_OUTPUT="$PWD/evidence/deposit-freshness/localnet.json"
+export EVIDENCE_DIR="$(mktemp -d)"
+export FRESHNESS_OUTPUT="$EVIDENCE_DIR/localnet.json"
 npm run test:deposit-freshness-localnet
-node scripts/check-deposit-freshness-evidence.mjs
+PASSPORT_PAYMENT_STALE_ONLY=1 npm run test:unshielded-contract-localnet
+node scripts/record-deposit-freshness-payment.mjs "$EVIDENCE_DIR/localnet-stale.json" "$EVIDENCE_DIR/payment-localnet.json" "$FRESHNESS_OUTPUT"
+node scripts/check-deposit-freshness-evidence.mjs "$FRESHNESS_OUTPUT" "$EVIDENCE_DIR/payment-localnet.json"
 docker compose -p passport-freshness -f infra/docker-compose.ci.yml down -v
 ```
 
@@ -257,7 +277,7 @@ docker compose -p passport-freshness -f infra/docker-compose.ci.yml down -v
 | [#41](https://github.com/midnightntwrk/passport-security-audits/issues/41) | Required offline replay cases and finalised node conflicts now record acceptance, state and charged fees. The five-deposit veto is a baseline-failing control. |
 | [#35](https://github.com/midnightntwrk/passport-security-audits/issues/35) | Same-colour mirror updates still conflict. A deferred-credit design needs its own solvency and reconciliation rules. |
 | [#36](https://github.com/midnightntwrk/passport-security-audits/issues/36) | The next inbox ordinal remains shared by deposits and owner appends. Changing it needs an ordering and discovery design. |
-| [#67](https://github.com/midnightntwrk/passport-security-audits/issues/67) | Payment retry rebuilds both roots from one block and reuses a valid approval after unrelated activity. A changed payer colour or authority stops reuse. The local payment amendment still needs upstream agreement. |
+| [#67](https://github.com/midnightntwrk/passport-security-audits/issues/67) | Payment retry rebuilds both roots from one block and reuses a valid approval after unrelated activity. The K256 localnet payment settled after a payee credit. A changed payer colour or authority stops reuse. The local payment amendment still needs upstream agreement. |
 | [#68](https://github.com/midnightntwrk/passport-security-audits/issues/68) | A finalised failed fallible call paid a fee in both the budget and balance controls. Contention and charged failures remain possible. |
 | [#75](https://github.com/midnightntwrk/passport-security-audits/issues/75) | [Wallet guidance](README.md#transaction-freshness) now covers owner, grant, recovery and deposit paths, including definite failure and unknown-outcome handling. |
 

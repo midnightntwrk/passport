@@ -1,0 +1,240 @@
+{
+  "testId": "224",
+  "name": "unshielded-contract-localnet",
+  "verdict": "PASS",
+  "description": "Unshielded contract payments authorised by a device or grant, with two root calls in one intent",
+  "note": "payee deposit and payment with one approval",
+  "details": {
+    "provenance": {
+      "gitCommit": "e74c2c54f09f16e12913aa59a8225632905600e4",
+      "gitStatus": "",
+      "sources": {
+        "contracts/account.compact": "0ee4fc8a82f7807dfaaa2586a6ce51aef54c4d4f91bb263cba5a02f2d409a1f3",
+        "contracts/account-p256.compact": "d9893a27477f13baa268b00dcc65f76bb0646e925e2321331ce1e43bbe597edc",
+        "contracts/account-bootstrap.compact": "33af8e8d48a6c0119c1410e548ea025f872a9036668d83ce9672977897618ef9",
+        "contracts/account-auth-grants.compact": "892731db42b1836679ccc6cd2a897a1d4ba7eba92f6d0f07aa5f668f91db4fc2",
+        "contracts/account-auth-grant-use.compact": "8e9d0b0ff1decda055263a38ba46e1d90c4e8f631c12f168a9140ac0a2c95a08",
+        "contracts/webauthn.compact": "91f6fd20efe297dd28923d39d2ad5752e4a57e855e5b6dd18e137381c5dda4f0",
+        "contracts/faucet.compact": "1834ad2a49235cc405390f22fdd3e9480bfe66ebf88817947e4250d400b95f71",
+        "package-lock.json": "d0f971e65c944bfd0e8e67a4455c0efeff622ec771a0615c4781c92469b9d29b",
+        "src/wallet/account.ts": "9b2566d87666067065cb167d52f349f66cab02acbaa59549cd6665feb07801e1",
+        "src/wallet/account-ledger.ts": "f7b120bad1af748b20348bea1c98cdbb56036922537e401153c66fbfcd8e83d3",
+        "src/wallet/unshielded-contract-payment.ts": "decc29347f574c3531b8672769b2a6deec364e46f95764833dd5e60a72a74d4b",
+        "src/wallet/dust-retry.ts": "16794c02b0ded5f393826df7f57ddcdf795099c8d4e3078624174822ecf6426f",
+        "src/tests/unshielded-contract-localnet.ts": "7f73ad96152c24da2c1357b59c7d23511c6e37a756149255f2c3431efb7d0ca4"
+      },
+      "deployment": {
+        "payer": "ad8178764740f0f050201d0877aace84581aa5826bd3f91180b3c5cbb802edd7",
+        "payee": "fce8399890b136a328234802bd134e4d8b02798117b55d43711c98f19faf6fa9",
+        "blockHash": "0fbb30a04b698fe9592a50161679e68f71d81346a81f2eac3fbc26aaf80dbe25",
+        "verifierKeySha256": {
+          "activate_initial_device_with_jubjub": "e71637742ab62912c095b53550feb261feede9af533a42f49cc4947aba5731f9",
+          "activate_initial_device_with_k256": "f1c530491cdea58e8dd995d2b045d068479d0423948da2f37bf520085576ff88",
+          "activate_initial_device_with_p256": "8583ad1ca1fe203fb7d239c85fea2b9c2fac7b2f3b6375897041c461eb8e9f6b",
+          "activate_initial_passkey": "e07c90985b30521de5418cdc700f9b02347abc10dbcdedfbe47f3c3058b25db2",
+          "add_device_with_jubjub": "55f2280bd5d11fa24662b2aae32b12a6d0adf18a01a842393395ec368cfdbd3c",
+          "add_device_with_k256": "b76c7278a52cc50774283fecee887968e65a2555272eb89b1669f1a4ef670b21",
+          "add_device_with_p256": "55a021a8c88dc744c07d8425618a91ae6e0b6488feafc9c51d0a92f9edd2c9d5",
+          "append_inbox_with_jubjub": "8ff67d49c111ddc7793770254a5dd966bff4933f7808d7c849e97a7b3d01e9a8",
+          "append_inbox_with_k256": "3a1fd85c8867e9f64219cf1a6cb808847014c8a402c6721863bbec3002f4e451",
+          "append_inbox_with_p256": "829ba2bada89affa9f4f56abfbc9d6a5193a85d66446e85f006781abffd6349d",
+          "authenticate_with_grant_jubjub": "a398ef3e431db5c57d1f76750fa964f35cb202f46ad0c76641d360375b4aff21",
+          "authenticate_with_grant_k256": "1c79208a150bac937a48b56fc236ef4df40d1dbc9f6f944abc787c020d21884a",
+          "confirm_rotation_with_jubjub": "b2def8437ef61c2f723835ab680b913959499531e2e46136e387fdd94eb5c961",
+          "confirm_rotation_with_k256": "7da8e216baaebd15f868ecaee7722c90ef3928d7207e950ac90a50e647d7a1e6",
+          "confirm_rotation_with_p256": "023256719d436fbfcc884a41e1e6aab237fd698520676bc9ce9cab101bcfbb2c",
+          "deposit_shielded": "a1545b5eae248029be8a6569d83e519dc5e57ff0a33e776ef84725f402408dc6",
+          "deposit_unshielded": "46012e06972353499e9e0b04cbf2146e56d322f8dd3a1f9f248782e313aa6003",
+          "issue_auth_grant_with_jubjub": "b3e82aa75dc2db798c45ddb09a3f4ec7cda4c5146265590e4305f490baf00425",
+          "issue_auth_grant_with_k256": "be3d29f95b991ef4b1035f92e3c5bc499ffd4e95a70d40f4f5e828604484fa3d",
+          "issue_auth_grant_with_p256": "89d47612b80d2c01dc275ddd9cf302fc761dabdce4930dc3153c052116652158",
+          "issue_grant_v3_with_jubjub": "8b88960e9f54ea46b96274182cb20110a8cf7be6186035a7ff19ed708a5a9f5e",
+          "issue_grant_v3_with_k256": "a03e4d45eb3a486c375e4f45a1988040e2f8a22342acbb0479e7564de2154557",
+          "issue_grant_v3_with_p256": "975065205b4176410cd692c0420f85112ed6e27ba6c1f98ca706d4be303130b9",
+          "issue_grant_with_jubjub": "5483b63b310843beb9bfadb34d0361e0963bfa047ed3127825c41e5decbfdf7f",
+          "issue_grant_with_k256": "0cd9e3fae4521fc343cd5bed1ffe82d7bd9481f161e95a5442c46811b68c72b0",
+          "issue_grant_with_p256": "712316e91128cd2e818f05680bfb2e29052dd4ea21b75968dd6c611ae32b7d9e",
+          "propose_rotation_with_jubjub": "f937afea6811b4a51625f01ef3c9fcd7b22b20a745d3e497e54c8b4614a6fc65",
+          "propose_rotation_with_k256": "8e3d4c5dcf4d074606f1a141345bc8083c709a1c623cc149e93183f894d471e4",
+          "propose_rotation_with_p256": "7d28fe67e2eabf6fa139dd5da00e1a0ce06b6b850610ab14cd584e3d61463a16",
+          "publish_recovery_session_with_jubjub": "e1d7220ea108b146e0500f0f5c464e053b68ee5240d1a4cfb6e743481d8401ab",
+          "publish_recovery_session_with_k256": "092f8be90fc6a57c22a2b48fc51985cdfafebbc7c903bb9da16e53d98d2a0d2d",
+          "publish_recovery_session_with_p256": "1c4b1680009f084de152f8bcd1ad9eec967c4bd034f0fa48cb31feb6abe43027",
+          "recover_cancel_with_jubjub": "8d71662f4052440ac9d62e4d2ae150fe92e39ff6ba0491429d345072c383deba",
+          "recover_cancel_with_k256": "7325507afbbd6b562396409a7c6e16686eceb2e4a8dde66c02a2e6a70d0bd7dd",
+          "recover_cancel_with_p256": "100f6b22fcc0c166f562c9cf83c4732cc4c078d3974829829ca27e0f147b6c4c",
+          "recover_finalise": "2adb9f3ca2c3656866c610e160c65cf6a83c326e8917c7725d3ed98c8f2a5bbf",
+          "recover_submit": "159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927",
+          "remove_device_with_jubjub": "899fbfff3406435fb61a41479b2da8b7ec0e7c2f3ebe6f463e2ab4852652e785",
+          "remove_device_with_k256": "5db4e40ab7cc086369970c8d73acff5442e06a2a5c023c55d7921311390347ff",
+          "remove_device_with_p256": "93ec56aa2e0edfd9eef588a96391cc2e7c744cd873934ccc069fe498ab292389",
+          "revoke_all_grants_with_jubjub": "645c9a459ce437db947bcfe9205e88a4279de4b7857a11e028ea6c5525866ab2",
+          "revoke_all_grants_with_k256": "23081f6c5f0022228bab5a88d70c363e841a01ab1b2cb1f653bbee4d2aa1fa9b",
+          "revoke_all_grants_with_p256": "472ba161f37e9ac882cc51fe6b47ba802fde6711b10b63ca997a832141d9d38c",
+          "revoke_grant_with_jubjub": "c26c9f8e7ea2fd9a1e95ec444457bab7afff9efc6bb9e51283ca4bcf9ab1139f",
+          "revoke_grant_with_k256": "6856f22cc63dd69ea23a4ed7aaf3f489c3a63073856666628327a880ab5a95b0",
+          "revoke_grant_with_p256": "6337de0e25f8a6defc023c8c9161730e03d748ecbf8b43566d3f67b4c0141106",
+          "rotate_enc_key_with_jubjub": "748ca6c0024d7d705789025122b02d9a092bcd6a4a8bc242b9cb2f21021845b9",
+          "rotate_enc_key_with_k256": "c2ce373844ea421345813a4d9b081678f1689c3f554c8cdf41ec2424c9a8637a",
+          "rotate_enc_key_with_p256": "1a488c59cefa0c17f635e71a8175a41731e896f39aa0b5b7ef1d797945760b7b",
+          "withdraw_shielded_to_contract_with_grant_jubjub": "3e56f156db473953a454d54c6c2815f9a006dc9d89956689811e6dce79a1e761",
+          "withdraw_shielded_to_contract_with_grant_k256": "274dcb42b4fdb3b6d04e8de59aae030c6e19c00bf6cbce54b92b2b7e6f756159",
+          "withdraw_shielded_to_contract_with_grant_p256": "adc91b68bb5f67e533df8ddc2beef34523f45f9ca45b5caf7e708b265363301f",
+          "withdraw_shielded_to_contract_with_jubjub": "6751bb3f351515e9df33ac7501fc3ac705c3566b12ef22e927a1ac1393873399",
+          "withdraw_shielded_to_contract_with_k256": "0cd291e8bcefe9f9afb38a45ed1e7f599479f0bca0348cc9d3a25c0af9725352",
+          "withdraw_shielded_to_contract_with_p256": "b55620552ebd8aedf05c32abdf836551cb59969325b7bae0a9c9c02bf9929a15",
+          "withdraw_shielded_with_grant_jubjub": "335c7c3a7f5df7499886ce400d7db04ebc8bf6b23110d91a162223e5c93353d0",
+          "withdraw_shielded_with_grant_k256": "fe09bd5881c52467e3fb339ec67e1df2015fd2d63b32cceaa3f8928be0fff139",
+          "withdraw_shielded_with_grant_p256": "1ec7ad5f6b38e26bd15916df732fb08c3b712c68a091e3af38d20e30b5690ce1",
+          "withdraw_shielded_with_jubjub": "6e08b82d124b96b8bd00ff8ff9b23276998e49db143783193cd268d330073494",
+          "withdraw_shielded_with_k256": "57dedfc311e514f58c07c4386549e182c7f7c1fdada4cf7c4884c1670200f6bb",
+          "withdraw_shielded_with_p256": "5569fb4c97a5ed9b7e1206e8be2ff16576f99ef018caa6618417aea387870868",
+          "withdraw_unshielded_to_contract_with_grant_jubjub": "39d4ad852db50ddc446f1e1f38a9a8ea04f2e7881da7fbf696d581c85450f8db",
+          "withdraw_unshielded_to_contract_with_grant_k256": "a2c7b7e3919a2fd43900459831da7eec33c318e2bc28ceb1047213c07e6cf290",
+          "withdraw_unshielded_to_contract_with_grant_p256": "de4cbfb5bc78f0834f03bd96404b806284e140508931fbad0a730cb43b0e7c01",
+          "withdraw_unshielded_to_contract_with_jubjub": "65e78b5e420add3c42b4db34e38e849aa1e017b662066cb4fe57561aa620bdbd",
+          "withdraw_unshielded_to_contract_with_k256": "5cf3b824a56628863fec22522b2886d6ad45a4f1eda4293aa986b6b72951b2b2",
+          "withdraw_unshielded_to_contract_with_p256": "1feeedb35614f8ed359698502c2cfe4db4bd3bc515dfe743d16326f145e5141b",
+          "withdraw_unshielded_with_grant_jubjub": "b002cd23729abcf8d1635a4ccd6aed716c74deb85788165048884abae5a04569",
+          "withdraw_unshielded_with_grant_k256": "2b128bad82d62fe71a71f1ed8eac5c79a79ddbd70dc6be50861e85bc9349872c",
+          "withdraw_unshielded_with_grant_p256": "a7a5a39b2bc3292a766c94a49804052de2f249918c04d7bc36396a7b8617568e",
+          "withdraw_unshielded_with_jubjub": "c1b62118ac6b59a7be2145702df4fdc38900fd9bc9aa812d23f769a670cca133",
+          "withdraw_unshielded_with_k256": "b004566471471612059da1b03e4b86c524fe2c4dabb4629b5afbc8732e2450fd",
+          "withdraw_unshielded_with_p256": "d1368451d1c3af1447f06a369431c1982aa0f55b9bab2123c4bd8d30958eab56"
+        }
+      }
+    },
+    "observations": [
+      {
+        "stage": "deploy two reference accounts",
+        "payer": "ad8178764740f0f050201d0877aace84581aa5826bd3f91180b3c5cbb802edd7",
+        "payee": "fce8399890b136a328234802bd134e4d8b02798117b55d43711c98f19faf6fa9",
+        "payerSchema": "10",
+        "payeeSchema": "10"
+      },
+      {
+        "stage": "payee deposit after payment approval",
+        "color": "fe9f56084f82d84c5fb7628ebb6f684fe1becc70902907492ab2b01d1cf3082a",
+        "funding": {
+          "txId": "00188ac77754b85a09fbc5e3a118a4d7aa3d7495a91b8476c41c7fdb56da1b942e",
+          "txHash": "ac0d1475b521b1a5057973b9229f25b9ae90236b9be7244fe859e8b42d2ecfc0",
+          "blockHash": "71ec37a1cb1b0184c285eed8d12983a896fa22a0db50ce1e2a850e036419c747",
+          "status": "SucceedEntirely",
+          "fees": {
+            "estimatedFees": "291648914285715",
+            "paidFees": "291648914285715"
+          }
+        },
+        "before": [
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "2",
+            "authNonce": "0"
+          },
+          {
+            "balance": "0",
+            "mirror": "0",
+            "round": "1",
+            "authNonce": "0"
+          }
+        ],
+        "deposit": {
+          "txId": "007e2c72961b7bd14c5937aae3418d9a26180447565bb89aed58e3d937c5c1ebb3",
+          "txHash": "cee97920cf95c5bff8a5cf9ba417448931b7417bb7a3ed9aabbb3ad90e74c581",
+          "blockHash": "5a8f77d198d712e47e72d846adfe5afe629541a7f93bf3537a0840751ba208ff",
+          "status": "SucceedEntirely",
+          "fees": {
+            "estimatedFees": "291654628571429",
+            "paidFees": "291654628571429"
+          }
+        },
+        "afterDeposit": [
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "2",
+            "authNonce": "0"
+          },
+          {
+            "balance": "1",
+            "mirror": "1",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ]
+      },
+      {
+        "stage": "rebuilt payment with the original approval after payee deposit",
+        "txId": "00edb608c55ccf26ae5b292e57ce7e9aeacf48da53fb6ff65bef8eef160e5d13b5",
+        "txHash": "86a4f78c397fe4ec96bae47e801a2d2eaa9afc82a04977c4b3e40154d376d82c",
+        "blockHash": "3a761c99b70a4343ff905970effcc74d201ed49d50a9c9f2a2312335853a51e5",
+        "blockHeight": 5841,
+        "status": "SucceedEntirely",
+        "fees": {
+          "estimatedFees": "338627885714286",
+          "paidFees": "338627885714286"
+        },
+        "segments": [
+          {
+            "segment": 190,
+            "calls": [
+              {
+                "address": "ad8178764740f0f050201d0877aace84581aa5826bd3f91180b3c5cbb802edd7",
+                "circuit": "withdraw_unshielded_to_contract_with_k256"
+              },
+              {
+                "address": "fce8399890b136a328234802bd134e4d8b02798117b55d43711c98f19faf6fa9",
+                "circuit": "deposit_unshielded"
+              }
+            ]
+          }
+        ],
+        "before": [
+          {
+            "balance": "20",
+            "mirror": "20",
+            "round": "2",
+            "authNonce": "0"
+          },
+          {
+            "balance": "1",
+            "mirror": "1",
+            "round": "2",
+            "authNonce": "0"
+          }
+        ],
+        "after": [
+          {
+            "balance": "10",
+            "mirror": "10",
+            "round": "3",
+            "authNonce": "1"
+          },
+          {
+            "balance": "11",
+            "mirror": "11",
+            "round": "3",
+            "authNonce": "0"
+          }
+        ]
+      }
+    ]
+  },
+  "ranAt": "2026-12-20T09:12:27.084Z",
+  "stack": {
+    "node": "midnightntwrk/midnight-node:2.1.300",
+    "indexer": "midnightntwrk/indexer-standalone:4.4.200",
+    "proofServer": "midnightntwrk/proof-server:9.0.2"
+  },
+  "validation": {
+    "genesis": "0xf3a7309e820d5aacbdbca8d8ce06df3e69868d42b10139eb4cd95e707360f18d",
+    "nodeVersion": "2.1.300-7de85eaf",
+    "finalizedHead": "0x0145e3b9568ebf2a9bb765c92fa1496fba16ee62c49963bfa0c23c283d640f68",
+    "finalizedHeight": 5842,
+    "depositBlockHeight": 5835,
+    "paymentBlockHeight": 5841,
+    "sourceHashesChecked": 13,
+    "deployedVerifierHashesChecked": 73
+  }
+}
