@@ -6,105 +6,105 @@ TAP version 13
 # Subtest: jubjub: owner and grant withdrawals on different colours survive both deposits
 ok 1 - jubjub: owner and grant withdrawals on different colours survive both deposits
   ---
-  duration_ms: 676.6435
+  duration_ms: 964.791084
   type: 'test'
   ...
 # Subtest: jubjub: a prepared veto survives deposits and invalidates a competing finalisation
 ok 2 - jubjub: a prepared veto survives deposits and invalidates a competing finalisation
   ---
-  duration_ms: 742.252292
+  duration_ms: 652.387208
   type: 'test'
   ...
 # Subtest: k256: owner and grant withdrawals on different colours survive both deposits
 ok 3 - k256: owner and grant withdrawals on different colours survive both deposits
   ---
-  duration_ms: 564.292875
+  duration_ms: 714.378042
   type: 'test'
   ...
 # Subtest: k256: a prepared veto survives deposits and invalidates a competing finalisation
 ok 4 - k256: a prepared veto survives deposits and invalidates a competing finalisation
   ---
-  duration_ms: 561.803666
+  duration_ms: 766.921209
   type: 'test'
   ...
 # Subtest: p256: owner and grant withdrawals on different colours survive both deposits
 ok 5 - p256: owner and grant withdrawals on different colours survive both deposits
   ---
-  duration_ms: 742.730958
+  duration_ms: 931.464208
   type: 'test'
   ...
 # Subtest: p256: a prepared veto survives deposits and invalidates a competing finalisation
 ok 6 - p256: a prepared veto survives deposits and invalidates a competing finalisation
   ---
-  duration_ms: 572.286917
+  duration_ms: 1023.831667
   type: 'test'
   ...
 # Subtest: jubjub: authentication grant issue and use survive deposits, reissue rejects the old use
 ok 7 - jubjub: authentication grant issue and use survive deposits, reissue rejects the old use
   ---
-  duration_ms: 689.185209
+  duration_ms: 821.202625
   type: 'test'
   ...
 # Subtest: k256: authentication grant issue and use survive deposits, reissue rejects the old use
 ok 8 - k256: authentication grant issue and use survive deposits, reissue rejects the old use
   ---
-  duration_ms: 737.651375
+  duration_ms: 786.667959
   type: 'test'
   ...
 # Subtest: same-colour and inbox races retain their own conflicting reads
 ok 9 - same-colour and inbox races retain their own conflicting reads
   ---
-  duration_ms: 555.470625
+  duration_ms: 611.369875
   type: 'test'
   ...
 # Subtest: first balance increases the veto write budget without invalidating the signed approval
 ok 10 - first balance increases the veto write budget without invalidating the signed approval
   ---
-  duration_ms: 575.361625
+  duration_ms: 396.964083
   type: 'test'
   ...
 # balance veto budget: readTime 8364000000 -> 8364000000, computeTime 10162442737 -> 10210768735, bytesWritten 1816 -> 2362, bytesDeleted 1858 -> 171
 # Subtest: first inbox entry increases the veto write budget without invalidating the signed approval
 ok 11 - first inbox entry increases the veto write budget without invalidating the signed approval
   ---
-  duration_ms: 439.471959
+  duration_ms: 734.454167
   type: 'test'
   ...
 # inbox entry veto budget: readTime 8364000000 -> 8364000000, computeTime 10162442737 -> 10241276296, bytesWritten 1816 -> 180, bytesDeleted 1858 -> 171
 # Subtest: finalisation survives deposits but cannot be replayed after an identical new attempt
 ok 12 - finalisation survives deposits but cannot be replayed after an identical new attempt
   ---
-  duration_ms: 623.0585
+  duration_ms: 1203.035334
   type: 'test'
   ...
 # Subtest: execution checks counter overflow without pinning a previous value
 ok 13 - execution checks counter overflow without pinning a previous value
   ---
-  duration_ms: 309.41525
+  duration_ms: 397.18725
   type: 'test'
   ...
 # Subtest: revision exhaustion cannot wrap a key version or strand pending recovery
 ok 14 - revision exhaustion cannot wrap a key version or strand pending recovery
   ---
-  duration_ms: 517.0075
+  duration_ms: 763.789083
   type: 'test'
   ...
 # Subtest: activation remains single-use after funding a dormant account
 ok 15 - activation remains single-use after funding a dormant account
   ---
-  duration_ms: 223.359875
+  duration_ms: 298.772916
   type: 'test'
   ...
 # Subtest: identical ID, scope, salt and nonce never revive a grant signature across resets
 ok 16 - identical ID, scope, salt and nonce never revive a grant signature across resets
   ---
-  duration_ms: 852.659875
+  duration_ms: 1199.588709
   type: 'test'
   ...
 # Subtest: funded veto after five one-unit deposits
 ok 17 - funded veto after five one-unit deposits
   ---
-  duration_ms: 557.054833
+  duration_ms: 702.898208
   type: 'test'
   ...
 # prepared at 20, replay at 25, budget 2283 bytes
@@ -116,4 +116,4 @@ ok 17 - funded veto after five one-unit deposits
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 10576.217166
+# duration_ms 14061.712042
