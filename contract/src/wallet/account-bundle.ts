@@ -31,6 +31,7 @@ export function accountVerifierHashes(state: ContractState): Record<string, stri
 interface BundleErrorOptions extends ErrorOptions {
   missingCircuitIds?: readonly string[];
   extraCircuitIds?: readonly string[];
+  unavailableCircuitIds?: readonly string[];
 }
 
 export class AccountBundleError extends Error {
@@ -38,6 +39,8 @@ export class AccountBundleError extends Error {
   readonly missingCircuitIds: readonly string[];
   /** Circuits installed on chain but absent from the local build. */
   readonly extraCircuitIds: readonly string[];
+  /** Local verifier files that could not be loaded for comparison. */
+  readonly unavailableCircuitIds: readonly string[];
 
   constructor(
     readonly requiredBundleId: string,
@@ -45,20 +48,18 @@ export class AccountBundleError extends Error {
     readonly mismatchedCircuitIds: readonly string[],
     options: BundleErrorOptions = {},
   ) {
-    const { missingCircuitIds = [], extraCircuitIds = [] } = options;
+    const { missingCircuitIds = [], extraCircuitIds = [], unavailableCircuitIds = [] } = options;
     const details = [`This deployment requires account bundle ${requiredBundleId}.`];
-    if (localBundleId) {
-      details.push(`Local bundle ${localBundleId}.`);
-      if (mismatchedCircuitIds.length) details.push(`Different verifiers for ${mismatchedCircuitIds.join(', ')}.`);
-    } else {
-      details.push(`Could not load the local verifier for ${mismatchedCircuitIds[0]}.`);
-    }
+    if (localBundleId) details.push(`Local bundle ${localBundleId}.`);
+    if (unavailableCircuitIds.length) details.push(`Could not load local verifiers for ${unavailableCircuitIds.join(', ')}.`);
+    if (mismatchedCircuitIds.length) details.push(`Different verifiers for ${mismatchedCircuitIds.join(', ')}.`);
     if (missingCircuitIds.length) details.push(`Missing on chain (${missingCircuitIds.join(', ')}).`);
     if (extraCircuitIds.length) details.push(`Extra on chain (${extraCircuitIds.join(', ')}).`);
     super(details.join(' '), options);
     this.name = 'AccountBundleError';
     this.missingCircuitIds = missingCircuitIds;
     this.extraCircuitIds = extraCircuitIds;
+    this.unavailableCircuitIds = unavailableCircuitIds;
   }
 }
 
@@ -73,17 +74,26 @@ export async function checkAccountBundle(
   const localIds = new Set(ids);
   const missingCircuitIds = ids.filter(id => !Object.hasOwn(deployed, id));
   const extraCircuitIds = Object.keys(deployed).filter(id => !localIds.has(id)).sort();
-  const local = Object.fromEntries(await Promise.all(ids.map(async id => {
-    try {
-      const key = await getVerifierKey(id);
-      if (!key?.length) throw new Error('empty verifier key');
-      return [id, digest(key)] as const;
-    } catch (cause) {
-      throw new AccountBundleError(required, undefined, [id], { cause, missingCircuitIds, extraCircuitIds });
+  const results = await Promise.allSettled(ids.map(async id => {
+    const key = await getVerifierKey(id);
+    if (!key?.length) throw new Error('empty verifier key');
+    return digest(key);
+  }));
+  const local: Record<string, string> = Object.create(null);
+  const unavailableCircuitIds: string[] = [], mismatches: string[] = [];
+  for (const [i, result] of results.entries()) {
+    const id = ids[i];
+    if (result.status === 'rejected') {
+      unavailableCircuitIds.push(id);
+      continue;
     }
-  })));
-  const mismatches = ids.filter(id => Object.hasOwn(deployed, id) && local[id] !== deployed[id]);
-  if (missingCircuitIds.length || extraCircuitIds.length || mismatches.length) {
-    throw new AccountBundleError(required, accountBundleId(local), mismatches, { missingCircuitIds, extraCircuitIds });
+    local[id] = result.value;
+    if (Object.hasOwn(deployed, id) && result.value !== deployed[id]) mismatches.push(id);
+  }
+  if (missingCircuitIds.length || extraCircuitIds.length || mismatches.length || unavailableCircuitIds.length) {
+    const failed = results.find(result => result.status === 'rejected');
+    throw new AccountBundleError(required, failed ? undefined : accountBundleId(local), mismatches, {
+      missingCircuitIds, extraCircuitIds, unavailableCircuitIds, cause: failed?.reason,
+    });
   }
 }

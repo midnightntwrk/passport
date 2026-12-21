@@ -432,7 +432,7 @@ test('connect identifies the deployed verifier bundle before accessing private s
     CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets('contracts/managed/account'));
   const { first, second } = verifierFixtures();
   const grant = 'withdraw_shielded_to_contract_with_grant_p256', deposit = 'deposit_unshielded';
-  const local = Object.fromEntries(allCircuits().map(id => [id, id === grant ? second : first]));
+  const local: Record<string, Uint8Array> = Object.fromEntries(allCircuits().map(id => [id, id === grant ? second : first]));
   const bundleId = (keys: Record<string, Uint8Array>) => accountBundleId(Object.fromEntries(
     Object.entries(keys).map(([id, key]) => [id, createHash('sha256').update(key).digest('hex')])));
   const localId = bundleId(local);
@@ -464,6 +464,7 @@ test('connect identifies the deployed verifier bundle before accessing private s
       assert.deepEqual(error.missingCircuitIds, missing);
       assert.deepEqual(error.extraCircuitIds, extra);
       assert.deepEqual(error.mismatchedCircuitIds, mismatched);
+      assert.deepEqual(error.unavailableCircuitIds, []);
       return true;
     });
     assert.deepEqual(fetched.sort(), Object.keys(local).sort());
@@ -489,8 +490,24 @@ test('connect identifies the deployed verifier bundle before accessing private s
     assert.ok(error instanceof AccountBundleError);
     assert.equal(error.requiredBundleId, localId);
     assert.equal(error.localBundleId, undefined);
-    assert.deepEqual(error.mismatchedCircuitIds, [deposit]);
+    assert.deepEqual(error.mismatchedCircuitIds, []);
+    assert.deepEqual(error.unavailableCircuitIds, [deposit]);
     assert.equal(error.cause, cause);
+    return true;
+  });
+  const mixed = { ...partial, ...extra, ...swapped };
+  await assert.rejects(connect(mixed, async id => {
+    if (id === deposit) throw cause;
+    if (id === 'deposit_shielded') return new Uint8Array();
+    return local[id];
+  }), error => {
+    assert.ok(error instanceof AccountBundleError);
+    assert.equal(error.requiredBundleId, bundleId(mixed));
+    assert.equal(error.localBundleId, undefined);
+    assert.deepEqual(error.missingCircuitIds, missingIds);
+    assert.deepEqual(error.extraCircuitIds, extraIds);
+    assert.deepEqual(error.unavailableCircuitIds, ['deposit_shielded', deposit]);
+    assert.deepEqual(error.mismatchedCircuitIds, [grant]);
     return true;
   });
   await assert.rejects(connect({ ...local, [grant]: undefined }), /account_not_capable: missing deployed verifier/);

@@ -1003,8 +1003,16 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
 
     type Change = { is_some: boolean; value: PlainCoin };
     const result = await call() as Change | [PlainCoin, Change];
+    const zswap = sim.lastZswap;
+    assert.ok(zswap);
+    assert.deepEqual(zswap.inputs, [coin]);
+    assert.equal(zswap.outputs.length, hasChange ? 2 : 1);
+    const [sent, returned] = zswap.outputs;
+    assert.deepEqual(sent.coinInfo, predictSentCoin(coin, amount));
+    assert.equal(sent.recipient.is_left, !toContract);
+    assert.deepEqual((toContract ? sent.recipient.right : sent.recipient.left).bytes, dest);
     assert.equal(Array.isArray(result), toContract);
-    if (Array.isArray(result)) assert.deepEqual(result[0], predictSentCoin(coin, amount));
+    if (Array.isArray(result)) assert.deepEqual(result[0], sent.coinInfo);
     const change = Array.isArray(result) ? result[1] : result;
     const after = sim.ledger(), updated = after.grants.lookup(id);
     opening.spentPrev += amount;
@@ -1017,6 +1025,9 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
     assert.equal(after.inbox_count, before.inbox_count + (hasChange ? 1n : 0n));
     assert.equal(after.inbox.member(before.inbox_count), hasChange);
     if (hasChange) {
+      assert.equal(returned.recipient.is_left, false);
+      assert.deepEqual(returned.recipient.right.bytes, sim.address);
+      assert.deepEqual(returned.coinInfo, change.value);
       const appended = after.inbox.lookup(before.inbox_count);
       assert.deepEqual(appended, entry);
       assert.deepEqual(openInboxEntry(secretKey, appended), change.value);

@@ -231,8 +231,11 @@ installed only on chain (`extraCircuitIds`) and present on both sides with
 different keys (`mismatchedCircuitIds`). Only local circuit names go to the
 ZK provider.
 
-If a local key cannot be loaded, the required ID is still available and the
-local ID is undefined. Load the matching archived client and assets and retry.
+If a local key cannot be loaded, `unavailableCircuitIds` identifies it
+separately from confirmed mismatches. The required ID is still available and
+the local ID is undefined. The comparison uses the ZK provider's keys. Keep
+the generated JavaScript, ZKIR and keys from the same build together.
+Load the matching archived client and assets and retry.
 The wallet does not download or switch bundles automatically. The SDK also
 verifies the keys during attachment.
 

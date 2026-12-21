@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import {
   ChargedState,
   CompactTypeUnsignedInteger,
+  type EncodedZswapLocalState,
   StateValue,
   createConstructorContext,
   createCircuitContext,
@@ -63,6 +64,7 @@ export class AccountSim {
   now: number;
   lastProofPreimage?: Uint8Array;
   lastPublicTranscript?: unknown;
+  lastZswap?: EncodedZswapLocalState;
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
@@ -130,6 +132,7 @@ export class AccountSim {
       time: this.now,
     });
     const r = await this.impure[circuit](ctx, ...args);
+    this.lastZswap = r.context.callContext.currentZswapLocalState;
     const proof = r.context.callProofDataTrace.at(-1);
     this.lastPublicTranscript = proof?.publicTranscript;
     if (proof) this.lastProofPreimage = proofDataIntoSerializedPreimage(
