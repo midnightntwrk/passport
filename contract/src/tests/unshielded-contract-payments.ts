@@ -21,9 +21,9 @@ test('payments reject retired payer and recipient accounts before loading keys',
   const archived = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
   const providers = { zkConfigProvider: { getVerifierKey: () => assert.fail('unexpected key lookup') } } as any;
   await assert.rejects(requirePaymentOperation(providers, 'old', 'withdraw_unshielded_to_contract_with_jubjub', 'payer', archived),
-    /account_not_capable: schema 8 required/);
+    /account_not_capable: schema 9 required/);
   await assert.rejects(requirePaymentOperation(providers, 'old', 'deposit_unshielded', 'recipient', archived),
-    /unsupported_recipient: schema 8 required/);
+    /unsupported_recipient: schema 9 required/);
 });
 
 const fixtures = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json',

@@ -1,5 +1,6 @@
 // Keyed cross-contract conformance. With PASSPORT_GRANT_PROOF_SERVER the same
 // transactions are also proved and applied by ledger-v9 with proof checks on.
+import { contractRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -8,9 +9,9 @@ import test from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import * as rt from '@midnight-ntwrk/compact-runtime';
 import * as ledger from '@midnightntwrk/ledger-v9';
-import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import { encodeContractKeyLocation, hashVerifierKey } from '@midnightntwrk/midnight-js-types';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { nodeZkConfigRegistry } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import * as Account from '../../contracts/managed/account/contract/index.js';
 import * as Registry from '../../contracts/managed/probe-grant-authentication/contract/index.js';
 import { CustodyAccount } from '../wallet/account.js';
@@ -20,7 +21,7 @@ import { AUTHENTICATE, authenticationIdentity, authenticationPolicy, signAuthent
 import { deviceAtId, authArgs, JubjubDevice, JubjubGrantee, K256Grantee, jubjubChallenges } from '../wallet/signer.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit } from '../wallet/recovery-gate.js';
+import { recoveryKeyHash, recoverSubmitArgs, recoverSubmitChallenge, signRecoverSubmit } from '../wallet/recovery-gate.js';
 import { deriveBootstrapNetwork } from '../wallet/signed-bootstrap.js';
 
 const bytes = (value: number) => new Uint8Array(32).fill(value);
@@ -68,12 +69,12 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   const account = new Account.Contract(makeWitnesses());
   const trustedNetwork = { network: configuration, observeNetwork: async () => configuration };
   const providers = {
-    publicDataProvider: { queryContractState: async (address: string) => states.get(address) },
+    publicDataProvider: { queryContractState: async (address: string) => states.has(address) ? contractRead(states.get(address)!) : null },
     zkConfigProvider: { getVerifierKey: (id: string) => readFile(new URL('account/keys/' + id + '.verifier', managed)) },
   };
   async function passport(owner: JubjubDevice) {
     const birth = await account.initialState(rt.createConstructorContext(emptyCoinStore(), coin),
-      owner.bootCommitment(salt), bytes(17), recovery.pk, new Uint8Array(64), 60n, 0n, bytes(0), N);
+      owner.bootCommitment(salt), bytes(17), recoveryKeyHash(recovery.pk), new Uint8Array(64), 60n, 0n, bytes(0), N);
     const address = await deploy('account', Account, birth.currentContractState, ['activate_initial_device_with_jubjub',
       'issue_auth_grant_with_jubjub', 'revoke_grant_with_jubjub', 'revoke_all_grants_with_jubjub', 'authenticate_with_grant_jubjub',
       'authenticate_with_grant_k256', 'recover_submit', 'recover_finalise']);
@@ -250,7 +251,10 @@ test('both grantee profiles authenticate a resolver update atomically across rot
     const roots = [root(firstResolver), root(last)];
     const batch = [await prepare(target, name, firstResolver), await prepare(target, name, last, 1n)];
     const beforeBatch = statesBefore();
-    await assert.rejects(executeBatch(roots, [batch[0], batch[0]]), k256 ? /prepared call/ : /invalid authentication challenge scalar/);
+    // Replaying the JubJub witness under the next nonce changes the
+    // challenge. It may still be in range, in which case the signature fails.
+    await assert.rejects(executeBatch(roots, [batch[0], batch[0]]),
+      k256 ? /prepared call/ : /invalid authentication (challenge scalar|signature)/);
     assert.deepEqual(statesBefore(), beforeBatch);
     const roundBeforeBatch = current().round;
     const batchTrace = await executeBatch(roots, batch);

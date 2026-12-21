@@ -1,0 +1,779 @@
+{
+  "scenario": "viewing-recovery-localnet",
+  "steps": [
+    {
+      "phase": "provision",
+      "result": "PASS",
+      "staleWrapDetected": true,
+      "staleRestorationRefused": true,
+      "unavailableFullRosterRefused": true,
+      "freshSessionPublished": true,
+      "guardianProfile": "indexed paper shares, n=3, t+1=2",
+      "deposits": 2,
+      "expectedValue": "800",
+      "originalViewingSecretsAbsentFromRecoveryProfiles": true
+    },
+    {
+      "phase": "restore",
+      "result": "PASS",
+      "noOriginalInventoryOrViewingSecret": true,
+      "insufficientQuorumRefused": true,
+      "restoredFromGuardianQuorum": true,
+      "persistedBeforeSubmission": true,
+      "viewingOnlySubmissions": 0,
+      "verifiedValue": "800",
+      "recoveryPending": true,
+      "publicCommitmentFound": true,
+      "recoveryCoordinatesAbsent": true
+    },
+    {
+      "phase": "finalise-spend",
+      "result": "PASS",
+      "keyReloadedWithoutGuardianMaterial": true,
+      "emptyPrivateStoreReconstructed": true,
+      "finalisationPreservedCurrentViewing": true,
+      "consumedBackupReportedAbsent": true,
+      "successorSpentRecoveredCoin": true,
+      "durableChangeBackfilled": true,
+      "sameColourSiblingPreserved": true,
+      "verifiedValue": "700",
+      "freshSuccessorSessionPublished": true
+    }
+  ],
+  "transactions": [
+    {
+      "txId": "00f0bb8108c17862fcfaaa87e371c36a94897648365fecaceb3a2329e4603a1cb2",
+      "startIndex": 28,
+      "endIndex": 28,
+      "blockHeight": 153,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 41,
+        "hash": "bc90afa3fcaa3408b492de32ea6cd57da7a2fe984f889def1b9c91a8e1fa8acc",
+        "startIndex": 28,
+        "endIndex": 28,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 153,
+          "hash": "5be726b7914c9648e1c520af427040ba4613b73b16df90366a94e5400325e3be"
+        }
+      },
+      "nodeBlockHash": "0x5be726b7914c9648e1c520af427040ba4613b73b16df90366a94e5400325e3be",
+      "identifiers": [
+        "003fa5d06648efcce2fe89dfc683f04081bfdfbd4fd904e9defcdd7bf5f952462c",
+        "00f0bb8108c17862fcfaaa87e371c36a94897648365fecaceb3a2329e4603a1cb2"
+      ]
+    },
+    {
+      "txId": "000f5318c6b9bcc5b417a209a0c383e05781d97c8ad0bdbf6011539756667ba02b",
+      "startIndex": 28,
+      "endIndex": 28,
+      "blockHeight": 157,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 42,
+        "hash": "8f80b96629ea5a3c1a716d622fac66309f687d78a2c50f51bd108cf38f5590d1",
+        "startIndex": 28,
+        "endIndex": 28,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 157,
+          "hash": "0050ed6e2e69cf9f4ef40882bba5bda95deab73e6b20063449a7e08996164d98"
+        }
+      },
+      "nodeBlockHash": "0x0050ed6e2e69cf9f4ef40882bba5bda95deab73e6b20063449a7e08996164d98",
+      "identifiers": [
+        "000d0e1ff680292b8ffb85ff0e7de384425e0b540c7eaaaf65a4e58cb65292949b",
+        "000f5318c6b9bcc5b417a209a0c383e05781d97c8ad0bdbf6011539756667ba02b"
+      ]
+    },
+    {
+      "txId": "002c0fd3b6118c92f3ad6e9ff4f1de0af2c4e51dd61fd15634d7628ec49f99a2be",
+      "startIndex": 28,
+      "endIndex": 28,
+      "blockHeight": 161,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 43,
+        "hash": "c43e073a4bf6aa839fffb1064d287d5192b613e8807fadf0208c9cea2c9b929a",
+        "startIndex": 28,
+        "endIndex": 28,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 161,
+          "hash": "ea248b2220a8a8e240cc92b35344e338a2e08230d5a141f68c91ddd6bcdac2cc"
+        }
+      },
+      "nodeBlockHash": "0xea248b2220a8a8e240cc92b35344e338a2e08230d5a141f68c91ddd6bcdac2cc",
+      "identifiers": [
+        "00437330233a59af4e47a4655381b6bbcf91bdeeeb6bc7e8b71c666372c8af0704",
+        "002c0fd3b6118c92f3ad6e9ff4f1de0af2c4e51dd61fd15634d7628ec49f99a2be"
+      ]
+    },
+    {
+      "txId": "002b224f7b6329bddf342dbb277eaba7ec86b9d64e56e0cd5c9a2ba4fcd0eb5aa7",
+      "startIndex": 29,
+      "endIndex": 30,
+      "blockHeight": 173,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 46,
+        "hash": "f158a867e31b879631c46dbfb61fd7da97b0a6c9b26be71e19ee564336593f96",
+        "startIndex": 29,
+        "endIndex": 30,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 173,
+          "hash": "34f0ed7b9c3b919b835922b234160794e6bcebdca3ea7daf4f01827dbf93c600"
+        }
+      },
+      "nodeBlockHash": "0x34f0ed7b9c3b919b835922b234160794e6bcebdca3ea7daf4f01827dbf93c600",
+      "identifiers": [
+        "000eb1db3c72ccafdd29a9a936da433ee7920a67aa560ff2b8d0e6d5226973599b",
+        "000b2b6607b7548b83c9e1237255f1f726a672d43e449260b080c7f534f187873a",
+        "00b81b991fcf050809745b251366c82b917e31d5c0ef158af914f328b215faebd1",
+        "002b224f7b6329bddf342dbb277eaba7ec86b9d64e56e0cd5c9a2ba4fcd0eb5aa7"
+      ]
+    },
+    {
+      "txId": "003b402cdc1b82ad11f6996dd077bdd1ff987f6e568dc13b094273d8982b2ad01f",
+      "startIndex": 31,
+      "endIndex": 32,
+      "blockHeight": 182,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 48,
+        "hash": "09d1ebfc04f2465cd078fa4555b13cb6ddf99dd1835080c4768d2b33be8117bc",
+        "startIndex": 31,
+        "endIndex": 32,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 182,
+          "hash": "4f20162e67cc05f7e7fb0e683e6d602f61ab33dd29cdcf8923597dd1bd50f92e"
+        }
+      },
+      "nodeBlockHash": "0x4f20162e67cc05f7e7fb0e683e6d602f61ab33dd29cdcf8923597dd1bd50f92e",
+      "identifiers": [
+        "0073bf7189f16d64b91cbf8818f9aa271db5a012beb59be0c63152ec23e4623543",
+        "00f7e64a33639b5c180da13e3a7b7cead888db10b886d648a7191a874d15bd2f31",
+        "00b4ff15cd84fa71d1807687ba4d5ecb07ad3aa225dc8e25227a4cb08d80d0fbb2",
+        "003b402cdc1b82ad11f6996dd077bdd1ff987f6e568dc13b094273d8982b2ad01f"
+      ]
+    },
+    {
+      "txId": "0098b0708c745d39afde8893bbf9e268e94316c89c15f930d6599d4b1a25fe5491",
+      "startIndex": 32,
+      "endIndex": 32,
+      "blockHeight": 192,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 49,
+        "hash": "69e6aaef025a657a85305c5a81811055627fbbe7cdf70af6d1c41a429c2058eb",
+        "startIndex": 32,
+        "endIndex": 32,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 192,
+          "hash": "15bda7beb2bddd2d2612f442a4ec98f4ad62f15289205ab7f6ea5592103ac99d"
+        }
+      },
+      "nodeBlockHash": "0x15bda7beb2bddd2d2612f442a4ec98f4ad62f15289205ab7f6ea5592103ac99d",
+      "identifiers": [
+        "00d2170f1d9495531722daa951ec74296904e56e381845624c39be98f8e7d75cc5",
+        "0098b0708c745d39afde8893bbf9e268e94316c89c15f930d6599d4b1a25fe5491"
+      ]
+    },
+    {
+      "txId": "00fac442dcaee6d3cd76bcb14ea1bd399a6cc83f38806f42b78ffba4a4c91fdf35",
+      "startIndex": 32,
+      "endIndex": 32,
+      "blockHeight": 204,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 50,
+        "hash": "04861923324ef0c30edf9ed8d24339caaa2f807d229bed52892ef7e5b4bba96e",
+        "startIndex": 32,
+        "endIndex": 32,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 204,
+          "hash": "74fa9e9d00b4aa466be35377f637f6b5b2859efac05895946372c1142f34ed6b"
+        }
+      },
+      "nodeBlockHash": "0x74fa9e9d00b4aa466be35377f637f6b5b2859efac05895946372c1142f34ed6b",
+      "identifiers": [
+        "0011524d0c1912a5ad63bdf0e84b631a18cfe7f4733460d4ce27944f101211d02c",
+        "00fac442dcaee6d3cd76bcb14ea1bd399a6cc83f38806f42b78ffba4a4c91fdf35"
+      ]
+    },
+    {
+      "txId": "001c4a93ceb95ea38050a6373c1cb7d0650012947ab7ba928cce6d599f2992e644",
+      "startIndex": 32,
+      "endIndex": 34,
+      "blockHeight": 210,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 51,
+        "hash": "361fadcffc924fd3e9fed91a0b86f240b7cd70ce0334a6e1c257103c5fa6c79c",
+        "startIndex": 32,
+        "endIndex": 34,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 210,
+          "hash": "59f3d2b212894bc52fe2de938e8ee7e88490bb7ed9d056396592801e9aafdc20"
+        }
+      },
+      "nodeBlockHash": "0x59f3d2b212894bc52fe2de938e8ee7e88490bb7ed9d056396592801e9aafdc20",
+      "identifiers": [
+        "001c4a93ceb95ea38050a6373c1cb7d0650012947ab7ba928cce6d599f2992e644",
+        "009bcf0f7929349d3b849f6acf7b68e459925cbb637c402df8242f4f7b0ae5bbf1",
+        "00b79451e6304af35f4e04926f4c5fb9e0f8b91e9fd8879e48d2bf4659dc8eac32",
+        "0031faf5c6b9ce1b007b4674cee724d36ca232ce8080e5854fb84fa319324f4056",
+        "0005ae5c0729546033420b94cdffd406559f2f8c3ae2e126fec3fdda554ebb07bc"
+      ]
+    },
+    {
+      "txId": "00d4d742d40ebfdbf43d07e27afc89736efe5c101bb0bef8fd6a3cf2b892f0fab8",
+      "startIndex": 34,
+      "endIndex": 34,
+      "blockHeight": 214,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 52,
+        "hash": "7fb4bab623e5168044eba105a2f6b2dbd867659ce2cea3af428718e90854c5fb",
+        "startIndex": 34,
+        "endIndex": 34,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 214,
+          "hash": "fc6157d00edeab1a444f22aa44d1fb3ba56f4ce740f631dd64a56a69fc39a940"
+        }
+      },
+      "nodeBlockHash": "0xfc6157d00edeab1a444f22aa44d1fb3ba56f4ce740f631dd64a56a69fc39a940",
+      "identifiers": [
+        "00d4d742d40ebfdbf43d07e27afc89736efe5c101bb0bef8fd6a3cf2b892f0fab8",
+        "00ff72d3376fc7346b1c8a608d942212a44e4d5b5967fedafbc3a8c1831f202967"
+      ]
+    },
+    {
+      "txId": "0061598df19fd6a0d14d5f296dce4f9fa9902f9ec5ea00cbd3b607103171eb15cd",
+      "startIndex": 34,
+      "endIndex": 34,
+      "blockHeight": 219,
+      "status": "SUCCESS",
+      "raw": {
+        "id": 53,
+        "hash": "0d6dc6ac116f6145ba15eaa4abc440c44530c2cbacc8857618a1636fd31e9be9",
+        "startIndex": 34,
+        "endIndex": 34,
+        "transactionResult": {
+          "status": "SUCCESS"
+        },
+        "block": {
+          "height": 219,
+          "hash": "7ae7b07cdd5cd48b868a8480658e1b79d37355151ecd6004db88f3d6e93a9f0b"
+        }
+      },
+      "nodeBlockHash": "0x7ae7b07cdd5cd48b868a8480658e1b79d37355151ecd6004db88f3d6e93a9f0b",
+      "identifiers": [
+        "00c2abeb41f52d58476a74634885311cb25245572b3914f8f88c7e1013f9e2f3ca",
+        "0061598df19fd6a0d14d5f296dce4f9fa9902f9ec5ea00cbd3b607103171eb15cd"
+      ]
+    }
+  ],
+  "sources": {
+    "provision": {
+      "src/tests/viewing-recovery-localnet.ts": "3ee86b15437708cefd5545cb54bdc52aed3ba99c35bb14564babfe8517f91a08",
+      "src/wallet/account.ts": "9a698ee5caa1c863232f9a00023dcad2ecea435992234cd887b1d6b1e00b4334",
+      "src/wallet/viewing-recovery.ts": "739cd23124155c43a14a6ddc39ae69953cae4bc90cbf14ee8369f5e0b11935bb",
+      "src/node/viewing-key-store.ts": "22f26cccdfc76c7c332b32de5d1fba489ac50a1c28f1c59a156c3a60e646880a",
+      "src/wallet/chain-recovery.ts": "365d911f90d84333e560eb59c8834d6765b46e7e26165125e8b082f4e4a1067e",
+      "src/wallet/sdk-chain-recovery.ts": "b91ba712badf60333cdc8f57fb10c7ccf169017e31f9cf74f5d393329e3f8c07"
+    },
+    "restore": {
+      "src/tests/viewing-recovery-localnet.ts": "3ee86b15437708cefd5545cb54bdc52aed3ba99c35bb14564babfe8517f91a08",
+      "src/wallet/account.ts": "9a698ee5caa1c863232f9a00023dcad2ecea435992234cd887b1d6b1e00b4334",
+      "src/wallet/viewing-recovery.ts": "739cd23124155c43a14a6ddc39ae69953cae4bc90cbf14ee8369f5e0b11935bb",
+      "src/node/viewing-key-store.ts": "22f26cccdfc76c7c332b32de5d1fba489ac50a1c28f1c59a156c3a60e646880a",
+      "src/wallet/chain-recovery.ts": "365d911f90d84333e560eb59c8834d6765b46e7e26165125e8b082f4e4a1067e",
+      "src/wallet/sdk-chain-recovery.ts": "b91ba712badf60333cdc8f57fb10c7ccf169017e31f9cf74f5d393329e3f8c07"
+    },
+    "finalise-spend": {
+      "src/tests/viewing-recovery-localnet.ts": "3ee86b15437708cefd5545cb54bdc52aed3ba99c35bb14564babfe8517f91a08",
+      "src/wallet/account.ts": "9a698ee5caa1c863232f9a00023dcad2ecea435992234cd887b1d6b1e00b4334",
+      "src/wallet/viewing-recovery.ts": "739cd23124155c43a14a6ddc39ae69953cae4bc90cbf14ee8369f5e0b11935bb",
+      "src/node/viewing-key-store.ts": "22f26cccdfc76c7c332b32de5d1fba489ac50a1c28f1c59a156c3a60e646880a",
+      "src/wallet/chain-recovery.ts": "365d911f90d84333e560eb59c8834d6765b46e7e26165125e8b082f4e4a1067e",
+      "src/wallet/sdk-chain-recovery.ts": "b91ba712badf60333cdc8f57fb10c7ccf169017e31f9cf74f5d393329e3f8c07"
+    }
+  },
+  "deployment": {
+    "address": "97b2e125c63f3ad1bf4d3542415b9495d498d11f165839934738c31a184bb47c",
+    "networkId": "f3a7309e820d5aacbdbca8d8ce06df3e69868d42b10139eb4cd95e707360f18d",
+    "genesisHash": "f3a7309e820d5aacbdbca8d8ce06df3e69868d42b10139eb4cd95e707360f18d",
+    "anchor": {
+      "height": 182,
+      "hash": "4f20162e67cc05f7e7fb0e683e6d602f61ab33dd29cdcf8923597dd1bd50f92e"
+    },
+    "verifiers": [
+      {
+        "circuit": "activate_initial_device_with_jubjub",
+        "bytes": 2313,
+        "sha256": "832ecccdaa3fb4c8293e212ecc1405ff95fa13a03aca40bb560f2533f199929d",
+        "identical": true
+      },
+      {
+        "circuit": "activate_initial_device_with_k256",
+        "bytes": 2745,
+        "sha256": "865ba74bab5552416ee96e30ce63cbb0e560d82d2a1d5134b6e73f9881b407df",
+        "identical": true
+      },
+      {
+        "circuit": "activate_initial_device_with_p256",
+        "bytes": 2745,
+        "sha256": "074400f3278019d05c8e60bd0013ff40efaf386c56ad4ab5f0c26a7b79a6fe9a",
+        "identical": true
+      },
+      {
+        "circuit": "activate_initial_passkey",
+        "bytes": 2889,
+        "sha256": "9ccb381c0df4b7b1f59fc954940ec5aa7952c098a5ee08600d2117e6a60eeb2c",
+        "identical": true
+      },
+      {
+        "circuit": "add_device_with_jubjub",
+        "bytes": 2313,
+        "sha256": "c8f2e9ba668b309b8d7982e8b6475ceb3fef8e9d1dc182c763b2240eda83cd0d",
+        "identical": true
+      },
+      {
+        "circuit": "add_device_with_k256",
+        "bytes": 2745,
+        "sha256": "ddef2d1512efd1551bbe2368bd405bca05fc0760f98f4daf8810b7627ba5b92b",
+        "identical": true
+      },
+      {
+        "circuit": "add_device_with_p256",
+        "bytes": 2745,
+        "sha256": "7336f3bcd4ab33e77128a8971c80e7e87f25cd9ab90059ef5167a639c5e63b38",
+        "identical": true
+      },
+      {
+        "circuit": "append_inbox_with_jubjub",
+        "bytes": 2313,
+        "sha256": "28d7b1989f37d8f8c049f65b7a2236473c085c3aebb4b2b1ca05b882315f4322",
+        "identical": true
+      },
+      {
+        "circuit": "append_inbox_with_k256",
+        "bytes": 2745,
+        "sha256": "b77e80143f051e9631a09677db229a5f9151ff74c49d36e67d8a8ec6afabb2d4",
+        "identical": true
+      },
+      {
+        "circuit": "append_inbox_with_p256",
+        "bytes": 2745,
+        "sha256": "4bdfd3121c340114d420bd31482bde6007d52de97825de4794eaffdad226148d",
+        "identical": true
+      },
+      {
+        "circuit": "authenticate_with_grant_jubjub",
+        "bytes": 2313,
+        "sha256": "2716646a98f03de17d093e530d90955368bd12da0f596eed7c6ca3a9f9f03470",
+        "identical": true
+      },
+      {
+        "circuit": "authenticate_with_grant_k256",
+        "bytes": 2745,
+        "sha256": "666078b10892e87e47991b007e5ef75511d5ccfacec196693211a3719337c575",
+        "identical": true
+      },
+      {
+        "circuit": "confirm_rotation_with_jubjub",
+        "bytes": 2313,
+        "sha256": "f2f2d638d4cbcee6ddc26b7ba255bc63c73e8b0d8a9d27d0862de610f75b67fc",
+        "identical": true
+      },
+      {
+        "circuit": "confirm_rotation_with_k256",
+        "bytes": 2745,
+        "sha256": "3749a8d7c8593bb0b46c46430ad168949e0b4798c18ceb6c40b820618c5193d6",
+        "identical": true
+      },
+      {
+        "circuit": "confirm_rotation_with_p256",
+        "bytes": 2745,
+        "sha256": "373461f0e180df6a1bd843b1c8a7073937966e5ece3bf9045499c6478d134830",
+        "identical": true
+      },
+      {
+        "circuit": "deposit_shielded",
+        "bytes": 2121,
+        "sha256": "8c3616170ca0e44ff607bd2050127cd17677e52b52caac9094c92b014b080d31",
+        "identical": true
+      },
+      {
+        "circuit": "deposit_unshielded",
+        "bytes": 1353,
+        "sha256": "af0919a4c30ffe44882aeace60812164bc486cc12f221d6679b96db01c0418ae",
+        "identical": true
+      },
+      {
+        "circuit": "issue_auth_grant_with_jubjub",
+        "bytes": 2313,
+        "sha256": "c67cbc7d2b555162ffc357835e1b8f5552f1e268b6e9e94ed6d5062c680c5133",
+        "identical": true
+      },
+      {
+        "circuit": "issue_auth_grant_with_k256",
+        "bytes": 2745,
+        "sha256": "83003c2b0ead02f4fa2fbc2d8efe477da7fe48aaf29407bfa3c6264bca91bc2b",
+        "identical": true
+      },
+      {
+        "circuit": "issue_auth_grant_with_p256",
+        "bytes": 2745,
+        "sha256": "a31e4d41cd832c9ff7348e0ab4fa125ab8fa2f8ff78b665801dfee245a1a7af0",
+        "identical": true
+      },
+      {
+        "circuit": "issue_grant_v3_with_jubjub",
+        "bytes": 2313,
+        "sha256": "d05019ee3ceb69746d5143a464555cd66ef4018f57a7670ced2301df964a18a8",
+        "identical": true
+      },
+      {
+        "circuit": "issue_grant_v3_with_k256",
+        "bytes": 2745,
+        "sha256": "be3393ddb75530ec01a6737c313061047f6e125e8142ddbc93ff5ffba9154145",
+        "identical": true
+      },
+      {
+        "circuit": "issue_grant_v3_with_p256",
+        "bytes": 2745,
+        "sha256": "dfd7aa0aaf8dd91d7c9dd1cd80d9a28b01b4560358c93a751e6a0af8710a98d0",
+        "identical": true
+      },
+      {
+        "circuit": "issue_grant_with_jubjub",
+        "bytes": 2313,
+        "sha256": "6f5b426ae208f9bc95c265b75c038b76e5ef59bf994155c5264e2206613e48c9",
+        "identical": true
+      },
+      {
+        "circuit": "issue_grant_with_k256",
+        "bytes": 2745,
+        "sha256": "999d7c23de5a8e81d218f859b889c070df8cd83f3ec5512265c64b9d06791039",
+        "identical": true
+      },
+      {
+        "circuit": "issue_grant_with_p256",
+        "bytes": 2745,
+        "sha256": "3efff306a89f8ad064473ebbb2543cddd6a284f65e6b7ff5ae4f4f01b4f6e083",
+        "identical": true
+      },
+      {
+        "circuit": "propose_rotation_with_jubjub",
+        "bytes": 2313,
+        "sha256": "bb27f015829ef6a266357d270584c70bf679ec711a6c2f105a82a51d600a7c94",
+        "identical": true
+      },
+      {
+        "circuit": "propose_rotation_with_k256",
+        "bytes": 2745,
+        "sha256": "95fd4ed2d042df0ba90e123ed1c1c209e86ed1ff73ac897af90077dbd16184c8",
+        "identical": true
+      },
+      {
+        "circuit": "propose_rotation_with_p256",
+        "bytes": 2745,
+        "sha256": "65c196adb9da58d2660a9b02f24141f6b326ae3410d1102b818419d98b3e1ef2",
+        "identical": true
+      },
+      {
+        "circuit": "publish_recovery_session_with_jubjub",
+        "bytes": 2313,
+        "sha256": "6cda7cb9ea58682ac333ebbdf4cdec6e4827fe66172ced569936371629232c1b",
+        "identical": true
+      },
+      {
+        "circuit": "publish_recovery_session_with_k256",
+        "bytes": 2889,
+        "sha256": "9cbfc8fa64a5c4b9608fee9619d87a0904d0c405210a4736802ffaf3ff8fb2a9",
+        "identical": true
+      },
+      {
+        "circuit": "publish_recovery_session_with_p256",
+        "bytes": 2889,
+        "sha256": "bbd1e02629c4280233603202ffeec4141988d715c8ff43b5356744c0a94901a7",
+        "identical": true
+      },
+      {
+        "circuit": "recover_cancel_with_jubjub",
+        "bytes": 2313,
+        "sha256": "cf536e1f4b11ae286d0f532faca18d81729a330c77375f7e46da3d0a8c34239c",
+        "identical": true
+      },
+      {
+        "circuit": "recover_cancel_with_k256",
+        "bytes": 2745,
+        "sha256": "c7868ea4b1ed761fd1ffd6f3976eb1a353528b6b16206da5905772d21f90379b",
+        "identical": true
+      },
+      {
+        "circuit": "recover_cancel_with_p256",
+        "bytes": 2745,
+        "sha256": "41d4076fc2b5cdb05b3f6666e3ccd6c4ed59fc8da092ef210b3ee136c9bb8ce6",
+        "identical": true
+      },
+      {
+        "circuit": "recover_finalise",
+        "bytes": 1353,
+        "sha256": "0491d405a08f29cf1a8ef374f614378304310873023a9df3a02d664c97471ec3",
+        "identical": true
+      },
+      {
+        "circuit": "recover_submit",
+        "bytes": 2313,
+        "sha256": "95ebcbdfeb8b2ecc57aafd88039565cec53b00285771b408367edde08a310e3f",
+        "identical": true
+      },
+      {
+        "circuit": "remove_device_with_jubjub",
+        "bytes": 2313,
+        "sha256": "3e4ca188d712832d7b7d45f9180d0fbc281b28b8879340b47c9a5e63c0859841",
+        "identical": true
+      },
+      {
+        "circuit": "remove_device_with_k256",
+        "bytes": 2745,
+        "sha256": "f48bb3651a958fb434a025605a0aca149a123861ca374b0178cfde5334d46f0d",
+        "identical": true
+      },
+      {
+        "circuit": "remove_device_with_p256",
+        "bytes": 2745,
+        "sha256": "831586de0bc96e054b7743341034cadfee46b5f63cff4a9c5dc74620b3d5efd0",
+        "identical": true
+      },
+      {
+        "circuit": "revoke_all_grants_with_jubjub",
+        "bytes": 2313,
+        "sha256": "9cb5afbe4d49a4f8ae77826590381b1fda4de833f8d80b4f3e70785b4e4fcd0d",
+        "identical": true
+      },
+      {
+        "circuit": "revoke_all_grants_with_k256",
+        "bytes": 2745,
+        "sha256": "b9d79afd88651ac82ce85122b904df0457693c458b1b87c0eed64038a18c282e",
+        "identical": true
+      },
+      {
+        "circuit": "revoke_all_grants_with_p256",
+        "bytes": 2745,
+        "sha256": "bb46a868144ad95a0d4e87e40056e6f4a5ee17869bb29e3b7ab2d0e133938a5d",
+        "identical": true
+      },
+      {
+        "circuit": "revoke_grant_with_jubjub",
+        "bytes": 2313,
+        "sha256": "aa4a1c3d07121d44e0739af214e0b91fefe4126cb974bcc88fa21075829df4d0",
+        "identical": true
+      },
+      {
+        "circuit": "revoke_grant_with_k256",
+        "bytes": 2745,
+        "sha256": "fbd13e0d8149c7c599e61388fd1e212091279d1d041ddc0a1233b43863e9226c",
+        "identical": true
+      },
+      {
+        "circuit": "revoke_grant_with_p256",
+        "bytes": 2745,
+        "sha256": "bc284563a8258eedc7f1bad4356556f652f19b62f21f6d69c81704ef0597ccbd",
+        "identical": true
+      },
+      {
+        "circuit": "rotate_enc_key_with_jubjub",
+        "bytes": 2313,
+        "sha256": "5a286f1bd4d1446c32d20d15326616e58b99c4123cd3a6584d5a53b3a0413241",
+        "identical": true
+      },
+      {
+        "circuit": "rotate_enc_key_with_k256",
+        "bytes": 2745,
+        "sha256": "9128f377b2fbeb5de4d317595fc3a303e64224b9c372f291805f7a06f002b9f2",
+        "identical": true
+      },
+      {
+        "circuit": "rotate_enc_key_with_p256",
+        "bytes": 2745,
+        "sha256": "6ad848beb104cae1959b308d954b618ad9885a2e3fc2c62c1db75504c5d7c800",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_to_contract_with_grant_jubjub",
+        "bytes": 2313,
+        "sha256": "e14649fc601a33471a4728b2c45c4860dbf4be14ff6ad74cba2db1cef619b0f7",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_to_contract_with_grant_k256",
+        "bytes": 2745,
+        "sha256": "4fb1ae6e37b9b469aedb8bbe8ad61b7b15ad53fc58dc0ccfe426829eabaad970",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_to_contract_with_grant_p256",
+        "bytes": 2745,
+        "sha256": "004674edc06675c2cdfa893a8fb874a5ca1e5ce316851ca6070d49b706a7bae6",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_to_contract_with_jubjub",
+        "bytes": 2313,
+        "sha256": "9de02d5f66581b8298d2ce885e1a73447e7f2e6a625bf8fabeaf2a29cec36781",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_to_contract_with_k256",
+        "bytes": 2745,
+        "sha256": "98470353c90bce5ccf3b7c8eccee8716966990434e546e4332a8524cbbbe80b4",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_to_contract_with_p256",
+        "bytes": 2745,
+        "sha256": "5c10697edbc0c1239f14f231c7c75f7697c9ed0e53050dc5b3cdb4e2d5a5bdd4",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_with_grant_jubjub",
+        "bytes": 2313,
+        "sha256": "dbb1b282077b26afe20c6e3413325cd2cef5fe47a7b2581152cd21f63026843f",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_with_grant_k256",
+        "bytes": 2745,
+        "sha256": "b15abe390f32c8e7b809c3f4ba1e04e2e17094d59d1d09764cd892571e7a9604",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_with_grant_p256",
+        "bytes": 2745,
+        "sha256": "dcb9455b113441bc793171fc11b31ac8d28e834523bdfede79521fd087fa362b",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_with_jubjub",
+        "bytes": 2313,
+        "sha256": "aebbc18c85da9f0f29d0e04986930cd08fdbda53797e3551aa9754b0437cc3b0",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_with_k256",
+        "bytes": 2745,
+        "sha256": "1eb0123c32ad0ebefc8d5879c4393a05645047bc4e3c678edcd1c0efd259fd12",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_shielded_with_p256",
+        "bytes": 2745,
+        "sha256": "247ee97d095d7d9e132fb20b4beafd0749c7adf066b30bd524d197d75890a02a",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_to_contract_with_grant_jubjub",
+        "bytes": 2313,
+        "sha256": "0c6c8ea99fb6af9e82bc0b6b9c32e9873f77b6e4f6435b52e5f93fcdeaaca728",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_to_contract_with_grant_k256",
+        "bytes": 2745,
+        "sha256": "e7cb33f62615e8aca9ac63f9a70548c3da93525acb9332cab6873e7d8cdde652",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_to_contract_with_grant_p256",
+        "bytes": 2745,
+        "sha256": "0071c3ce2fb5488f05e728e0911816693a26c2dafa41ddb2610f0b44258dbe11",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_to_contract_with_jubjub",
+        "bytes": 2313,
+        "sha256": "0f677e7d3740f57d8f693b95fad94dec1e8dacfc3243c3f86cee4b8a2164c0a6",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_to_contract_with_k256",
+        "bytes": 2745,
+        "sha256": "10de86a51f8504ca97f9a58058e3de322dad7851b61c3a761cb07d66d70d06c3",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_to_contract_with_p256",
+        "bytes": 2745,
+        "sha256": "5d6d953859da2f56e7b7128e146f0e32de39b06272f41d9b4e1098013cd0b945",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_with_grant_jubjub",
+        "bytes": 2313,
+        "sha256": "331db014b8c2f21fc81b6f516e2d66ea2340924fb10f7f0012068703f7cb82c9",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_with_grant_k256",
+        "bytes": 2745,
+        "sha256": "6df73c6d639d7c7347cc1f604a8b5eb959e1ba0140a7820867bcab21405cf4c9",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_with_grant_p256",
+        "bytes": 2745,
+        "sha256": "3e4f52e051ead32f885670feeac2606aeae4067d3e03ba6cec666db5f6527ac8",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_with_jubjub",
+        "bytes": 2313,
+        "sha256": "840082b66273ddf1b4db981f383c9ed768d9bc2c0c7064c3254b470272e3b793",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_with_k256",
+        "bytes": 2745,
+        "sha256": "b00a4f72fe04871f708a5b70b589ef1655a662263952654cefa14724a21b2fbb",
+        "identical": true
+      },
+      {
+        "circuit": "withdraw_unshielded_with_p256",
+        "bytes": 2745,
+        "sha256": "477199884876cc20599902efad34df41a2d9834206242ca93fe1d900d76d6fac",
+        "identical": true
+      }
+    ]
+  },
+  "status": "PASS",
+  "lastUpdated": "2026-12-21T12:30:27.011Z"
+}

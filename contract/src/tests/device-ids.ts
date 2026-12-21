@@ -1,4 +1,4 @@
-// Schema 8 enrolments and issuer liveness in the generated Compact runtime.
+// Schema 9 enrolments and issuer liveness in the generated Compact runtime.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -673,7 +673,7 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePassk
       const phi = [1n, 2n, 0n, 0n] as const;
       const challenge = k256Challenges.publishRecoverySession(sim.callContext(device), device.pk, pk, session, phi, 2n, wrap);
       await sim.call(name, pk, session, ...phi, 2n, wrap, ...authArgs(device.sign(challenge, 0n)));
-      assert.deepEqual(sim.ledger().recovery_pk, pk);
+      assert.deepEqual(sim.ledger().recovery_key_hash, c.recovery_key_hash_with_jubjub(pk));
       assert.deepEqual(sim.ledger().recovery_session, session);
     });
   }
@@ -705,8 +705,8 @@ test('changing only the viewing revision invalidates an unsubmitted recovery', a
   const domain = nextViewingDomain(sim);
   const approval = canonicalAfterRotation(() => signRecoverSubmit(recovery, successor, challenge, {
     successorRecoveryPk: next, expectedEpoch: 0n, expectedNonce: ctx.authNonce, nowUpper,
-  }), a => c.challenge_recover_submit(domain, recovery.pk, a.sig_r_recovery, successor.pk,
-    a.sig_r_successor, next, 1n, ctx.authNonce, nowUpper, a.grind_nonce));
+  }), a => c.challenge_recover_submit(domain, snapshot.recovery_key_hash, a.sig_r_recovery, successor.pk,
+    a.sig_r_successor, c.recovery_key_hash_with_jubjub(next), 1n, ctx.authNonce, nowUpper, a.grind_nonce));
   await changeViewingKey(sim, generateEncKeyPair().publicKey);
   assert.equal(sim.ledger().recovery_revision, ctx.authNonce);
   await rejectsUnchanged(sim, () => sim.call('recover_submit', ...recoverSubmitArgs(approval)), /invalid recovery signature/);

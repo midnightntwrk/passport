@@ -25,6 +25,7 @@ import {
 import { Contract, type Ledger, type JubjubPoint } from '../wallet/contract.js';
 import {
   recoveryKey,
+  recoveryKeyHash,
   signRecoverSubmit,
   recoverSubmitArgs,
   recoverSubmitChallenge,
@@ -61,6 +62,7 @@ export class AccountSim {
   privateState: CoinStorePrivateState;
   now: number;
   lastProofPreimage?: Uint8Array;
+  lastPublicTranscript?: unknown;
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
@@ -89,7 +91,7 @@ export class AccountSim {
       createConstructorContext(sim.privateState, sim.coinPk),
       boot,
       new Uint8Array(randomBytes(32)), // enc_key (X25519 pk; opaque here)
-      opts.initialRecoveryPk,
+      recoveryKeyHash(opts.initialRecoveryPk),
       opts.initialWrap,
       opts.vetoWindowSeconds,
       opts.bootstrapMode ?? 0n,
@@ -116,6 +118,7 @@ export class AccountSim {
     });
     const r = await this.impure[circuit](ctx, ...args);
     const proof = r.context.callProofDataTrace.at(-1);
+    this.lastPublicTranscript = proof?.publicTranscript;
     if (proof) this.lastProofPreimage = proofDataIntoSerializedPreimage(
       proof.input, proof.output, proof.publicTranscript, proof.privateTranscriptOutputs, circuit,
     );
@@ -217,10 +220,11 @@ export class AccountSim {
     const epoch = override?.epoch ?? l.device_epoch;
     const nonce = override?.nonce ?? l.recovery_revision;
     const ctx: CallContext = { contractAddress: this.address, authNonce: nonce, snapshot: l };
+    const recovery = typeof recoverySecret === 'bigint' ? recoveryKey(recoverySecret) : recoverySecret;
     const auth = signRecoverSubmit(
-      typeof recoverySecret === 'bigint' ? recoveryKey(recoverySecret) : recoverySecret,
+      recovery,
       successor,
-      recoverSubmitChallenge(ctx, l.recovery_pk, successor.pk, successorRecoveryPk, epoch + 1n, nowUpper),
+      recoverSubmitChallenge(ctx, recovery.pk, successor.pk, successorRecoveryPk, epoch + 1n, nowUpper),
       { successorRecoveryPk, expectedEpoch: epoch, expectedNonce: nonce, nowUpper },
     );
     return recoverSubmitArgs(auth);

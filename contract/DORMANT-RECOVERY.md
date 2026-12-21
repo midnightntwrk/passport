@@ -8,10 +8,9 @@ and deployment consequences. It does not record a live upgrade.
 
 The constructor in [`account.compact`](contracts/account.compact) stores
 the initial device's salted commitment in `boot`, sets `booted = false`,
-and installs a recovery public key. A valid recovery can therefore begin
-before the initial device activates. Recovery from birth still requires
-usable retained recovery authority; a stored recovery key alone does not
-establish that its secret is available.
+and stores the [hash of the recovery verification key](README.md#signed-and-pending-recovery)
+in schema 9. Recovery can begin before the initial device activates.
+The client must retain the corresponding secret or a way to reconstruct it.
 
 Previously, successful `recover_finalise` installed the authorised successor
 but left an unconsumed bootstrap commitment intact. The original committed

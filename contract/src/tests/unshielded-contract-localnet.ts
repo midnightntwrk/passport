@@ -1,10 +1,11 @@
 // Issue #224. Both legs are submitted through the public wallet payment API.
 // Capture the finalised calls and read both ledger balances and Passport mirrors.
+import { queryContractState } from '../wallet/sdk-state.js';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { filter, firstValueFrom, timeout } from 'rxjs';
-import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
-import { ContractState } from '@midnightntwrk/ledger-v9';
+import { SucceedEntirely } from '@midnightntwrk/midnight-js-types';
+import { ContractState, Transaction } from '@midnightntwrk/ledger-v9';
 import { deployAccount, deployFaucet, setupWallet, type TestContext } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
 import type { CustodyAccount } from '../wallet/account.js';
@@ -39,7 +40,7 @@ function capture(verdict: Verdict, stage: string, detail?: unknown) {
 async function checkDeployedVerifiers(ctx: TestContext, payer: string, payee: string): Promise<PaymentDeployment> {
   const block = await ctx.providers.publicDataProvider.queryBlock();
   const states = await Promise.all([payer, payee].map(async address => {
-    const state = await ctx.providers.publicDataProvider.queryContractState(address, { type: 'blockHash', blockHash: block.hash });
+    const state = await queryContractState(ctx.providers.publicDataProvider, address, { type: 'blockHash', blockHash: block.hash });
     assert.ok(state, `missing deployed account ${address} at ${block.hash}`);
     return ContractState.deserialize(state.serialize());
   }));
@@ -57,7 +58,7 @@ async function checkDeployedVerifiers(ctx: TestContext, payer: string, payee: st
 }
 
 async function snapshot(account: CustodyAccount, color: Uint8Array, blockHash?: string) {
-  const state = await account.providers.publicDataProvider.queryContractState(account.address,
+  const state = await queryContractState(account.providers.publicDataProvider, account.address,
     blockHash ? { type: 'blockHash', blockHash } : undefined);
   assert.ok(state, 'missing account state');
   const l = ledger(state.data);
@@ -224,7 +225,7 @@ await runScenario('unshielded-contract-localnet', async () => {
           observations.push(payment);
           assert.equal(tx.status, SucceedEntirely);
           const names = [`withdraw_unshielded_to_contract_with_${route === 'grant' ? 'grant_' : ''}${device.arm}`, 'deposit_unshielded'];
-          const segments = Array.from(tx.tx.intents as Map<number, { actions: { address?: string; entryPoint?: string | Uint8Array }[] }>,
+          const segments = Array.from(tx.tx.deserialize({ v9: Transaction }).intents as Map<number, { actions: { address?: string; entryPoint?: string | Uint8Array }[] }>,
             ([segment, intent]) => ({ segment, calls: intent.actions.filter(action => action.entryPoint !== undefined)
               .map(action => ({ address: action.address, circuit: typeof action.entryPoint === 'string'
                 ? action.entryPoint : new TextDecoder().decode(action.entryPoint) })) })).filter(s => s.calls.length > 0);

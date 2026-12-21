@@ -6,6 +6,10 @@ for a client-derived device key; the WebAuthn UI is a client responsibility,
 demonstrated separately in the prototype. Direct P-256 WebAuthn is another
 arm with different key custody and bounded profile requirements.
 
+For current deployments, [schema 9](../arc42.md#61-account-creation) takes
+the hash of the recovery verification key and three additional bootstrap
+and network arguments. The diagram below records the earlier schema 3 flow.
+
 For the schema-4 flow that deploys the account before registering its first
 passkey, see [temporary Jubjub bootstrap](02-temporary-jubjub-bootstrap.md).
 

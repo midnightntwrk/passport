@@ -5,9 +5,10 @@ import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { Transaction } from '@midnightntwrk/ledger-v9';
+import { CompiledContract } from '@midnightntwrk/compact-js';
 import { createCallContext } from '@midnight-ntwrk/compact-runtime';
-import { deployContract, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
+import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import * as AccountModule from '../../contracts/managed/account/contract/index.js';
 import * as Proxy from '../../contracts/managed/probe-grant-caller/contract/index.js';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
@@ -34,7 +35,7 @@ await runScenario('caller-bound scoped grants', async () => {
   const ctx = await setupWallet();
   const owner = deviceAtId(JubjubDevice.generate(), 0n);
   const account = await CustodyAccount.deploy(ctx.providers, compiledAccountContract(), owner, generateEncKeyPair());
-  assert.equal((await account.ledgerState()).spec_version, 8n);
+  assert.equal((await account.ledgerState()).spec_version, 9n);
   const proxyPath = path.join(managedPath, 'probe-grant-caller');
   const modules = new Map<string, typeof Proxy | typeof AccountModule>([[account.address, AccountModule]]);
   const contractModuleProvider = { resolve: (address: string) => {
@@ -123,14 +124,15 @@ await runScenario('caller-bound scoped grants', async () => {
     } },
     midnightProvider: { ...ctx.providers.midnightProvider, submitTx: async (...args: any[]) => {
       stage = 'node-submit';
-      forgedTxHash = args[0].tx.transactionHash();
+      forgedTxHash = args[0].deserialize({ v9: Transaction }).transactionHash();
       return ctx.providers.midnightProvider.submitTx(...args);
     } },
   };
   await assert.rejects(() => (submitCallTx as any)(providers, { compiledContract: compiledForged,
     contractAddress: account.address, circuitId: 'withdraw_unshielded_with_grant_jubjub',
     privateStateId: account.privateStateId, args: forged.args }), error => {
-      const message = String(error);
+      // Midnight JS 6 keeps the redacted RPC detail on the provider cause.
+      const message = error instanceof Error && error.cause ? String(error.cause) : String(error);
       assert.equal(stage, 'node-submit', message);
       // RPC exposes guaranteed-execution failure 104; the node log supplies
       // the exact read mismatch. Match the submitted hash, not an older error.
@@ -163,6 +165,6 @@ await runScenario('caller-bound scoped grants', async () => {
     description: 'Callee-enforced immediate contract caller pin on scoped grants',
     note: 'Real unshielded JubJub grant spends; wrong/direct callers fail at build, fabricated caller fails at node admission. Both arms/all six gates are also covered offline.',
     details: { account: account.address, proxyA: a.address, proxyB: b.address, transactions, negatives,
-      compiler: '0.35.0', runtime: '0.20.0', accountZkir: '3.1', proxyZkir: '2.0', schema: 3,
+      compiler: '0.37.0', runtime: '0.22.0', zkir: '3.2.0', accountZkir: '3.1', proxyZkir: '3.1', schema: 9,
       limitation: 'Caller authenticates the ledger claiming contract; a contract exposing arbitrary claimContractCall can lend its identity. It does not attest a browser origin or a calling circuit.' } });
 });

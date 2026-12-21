@@ -258,7 +258,7 @@ export const jubjubChallenges = {
     ): ChallengeBuilder =>
     (sigR, grind) =>
       pureCircuits.challenge_publish_recovery_session_with_jubjub(
-        approvalDomain(ctx, 'publish'), sigR, pk, newRecoveryPk, sessionNonce,
+        approvalDomain(ctx, 'publish'), sigR, pk, pureCircuits.recovery_key_hash_with_jubjub(newRecoveryPk), sessionNonce,
         phi[0], phi[1], phi[2], phi[3], phiLen, wrap, ctx.authNonce, grind,
       ),
 
@@ -443,8 +443,7 @@ export const k256Challenges = {
   revokeAllGrants: (ctx: CallContext, pk: Secp256k1Point): Uint8Array =>
     pureCircuits.challenge_revoke_all_grants_with_k256(approvalDomain(ctx, 'all'), pk, ctx.authNonce),
 
-  // Recovery (recovery MIP section 5, section 6), family
-  // `midnight:account:auth:k1:v1:<op>`; see the jubjub builders.
+  // Publication signs the v2 commitment. Cancellation keeps its v1 encoding.
   publishRecoverySession: (
     ctx: CallContext,
     pk: Secp256k1Point,
@@ -455,7 +454,7 @@ export const k256Challenges = {
     wrap: Uint8Array,
   ): Uint8Array =>
     pureCircuits.challenge_publish_recovery_session_with_k256(
-      approvalDomain(ctx, 'publish'), pk, newRecoveryPk, sessionNonce,
+      approvalDomain(ctx, 'publish'), pk, pureCircuits.recovery_key_hash_with_jubjub(newRecoveryPk), sessionNonce,
       phi[0], phi[1], phi[2], phi[3], phiLen, wrap, ctx.authNonce,
     ),
 

@@ -1,11 +1,11 @@
+import { queryContractState, requireNetworkId } from './sdk-state.js';
 import { fileURLToPath } from 'node:url';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
-import { CompiledContract, type Contract as CompactContract } from '@midnight-ntwrk/compact-js';
-import { getPublicStates, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { asContractAddress, encodeContractKeyLocation, exitResultOrError, hashVerifierKey, makeContractExecutableRuntime, SucceedEntirely, type TxStatus } from '@midnight-ntwrk/midnight-js-types';
+import { CompiledContract, type Contract as CompactContract } from '@midnightntwrk/compact-js';
+import { getPublicStates, submitTx } from '@midnightntwrk/midnight-js-contracts';
+import { asContractAddress, encodeContractKeyLocation, exitResultOrError, hashVerifierKey, makeLedger9ContractExecutableRuntime, LedgerTransaction, SucceedEntirely, type TxStatus } from '@midnightntwrk/midnight-js-types';
 import {
-  ContractState, ContractCallPrototype, Intent, Transaction, communicationCommitmentRandomness,
+  ContractState, LedgerParameters, ContractCallPrototype, Intent, Transaction, communicationCommitmentRandomness,
 } from '@midnightntwrk/ledger-v9';
 import { isDustRace, isNodeRefusal, submitWithDustRetry } from './dust-retry.js';
 import { Contract, type Ledger } from './contract.js';
@@ -49,7 +49,7 @@ async function readPaymentStates(providers: Providers, payer: string, payee: str
   if (!block) throw new Error('no indexed block available');
   const at = { type: 'blockHash' as const, blockHash: block.hash };
   const [sender, receiver] = await Promise.all([payer, payee].map(address =>
-    providers.publicDataProvider.queryContractState(address, at)));
+    queryContractState(providers.publicDataProvider, address, at)));
   return { blockHash: block.hash, sender, receiver };
 }
 
@@ -61,7 +61,7 @@ export async function requirePaymentOperation(providers: Providers, address: str
   try {
     snapshot = readAccountLedger(state.data);
   } catch (cause) {
-    throw new Error(`${reason}: schema 8 required at ${address}`, { cause });
+    throw new Error(`${reason}: schema 9 required at ${address}`, { cause });
   }
   const operation = ContractState.deserialize(state.serialize()).operation(circuit);
   if (!operation?.verifierKey) {
@@ -97,6 +97,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const paymentColor = new Uint8Array(color);
   const payee = bytesToHex(destination);
   if (equalBytes(hexToBytes(payer), destination)) throw new Error('self payment');
+  const networkId = requireNetworkId(providers);
   const { blockHash, sender, receiver } = await readPaymentStates(providers, payer, payee);
   const [{ operation: sendOp, snapshot: payerLedger }, { operation: receiveOp, snapshot: recipientLedger }] = await Promise.all([
     requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
@@ -107,11 +108,13 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const payerBalance = balances.lookup(paymentColor);
   const payerRound = payerLedger.round, payeeRound = recipientLedger.round;
   if (payerBalance < amount) throw new Error('insufficient balance');
-  const { ledgerParameters } = await getPublicStates(providers.publicDataProvider, payer, blockHash);
+  const states = await getPublicStates(providers.publicDataProvider, payer, blockHash);
+  if (states.ledgerParameters.era !== 'v9') throw new Error('contract payment requires Ledger 9 parameters');
+  const ledgerParameters = LedgerParameters.deserialize(states.ledgerParameters.serialize());
   const executable = accountExecutable(compiledContract ?? referenceAccount());
   async function root(address: string, circuitId: Withdrawal | 'deposit_unshielded', state: RuntimeState,
     operation: typeof sendOp, args: unknown[]) {
-    const runtime = makeContractExecutableRuntime(providers.zkConfigProvider, { coinPublicKey: '00'.repeat(32) });
+    const runtime = makeLedger9ContractExecutableRuntime(providers.zkConfigProvider, { coinPublicKey: '00'.repeat(32) });
     const exit = await runtime.runPromiseExit(executable.circuit(executable.circuitId(circuitId), {
       address: asContractAddress(address), contractState: state, privateState: emptyCoinStore(), ledgerParameters, parentBlockHash: blockHash,
     }, ...args)).finally(() => runtime.dispose());
@@ -133,7 +136,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
     const send = await root(payer, withdrawal, sender!, sendOp, [paymentColor, amount, { bytes: destination }, ...auth]);
     const receive = await root(payee, 'deposit_unshielded', receiver!, receiveOp, [paymentColor, amount]);
     const intent = Intent.new(new Date(Date.now() + 3_600_000)).addCall(send).addCall(receive);
-    const tx = Transaction.fromPartsRandomized(getNetworkId(), undefined, undefined, intent);
+    const tx = Transaction.fromPartsRandomized(networkId, undefined, undefined, intent);
     const receipt = await submitWithDustRetry(withdrawal, async () => {
       const current = await readPaymentStates(providers, payer, payee);
       if (!current.sender || !current.receiver) throw new ContractPaymentStaleState('account unavailable');
@@ -145,27 +148,30 @@ export async function prepareContractPayment(providers: Providers, payer: string
       if (!balancesNow.member(paymentColor) || balancesNow.lookup(paymentColor) !== payerBalance) {
         throw new ContractPaymentStaleState('payer balance changed');
       }
-      let acknowledgedIds: string[] = [];
+      let submittedIds: string[] = [];
       try {
         return await submitTx({ ...providers, midnightProvider: {
           supportedEras: providers.midnightProvider.supportedEras,
           async submitTx(balanced) {
-            if (balanced.version !== 'v9') throw new Error('contract payment requires ledger v9');
-            const ids = balanced.tx.identifiers();
+            if (balanced.era !== 'v9') throw new Error('contract payment requires ledger v9');
+            const ids = balanced.deserialize({ v9: Transaction }).identifiers();
             if (!ids.length) throw new Error('balanced payment has no transaction identifiers');
             let acknowledgement: string;
             try {
               acknowledgement = await providers.midnightProvider.submitTx(balanced);
             } catch (error) {
               if (isNodeRefusal(error)) throw error;
-              throw new ContractPaymentOutcomeUnknown(ids, error);
+              // The SDK wraps provider errors. Retain IDs here so an
+              // ambiguous submission never becomes retryable after wrapping.
+              submittedIds = ids;
+              throw error;
             }
-            acknowledgedIds = [...new Set([...ids, acknowledgement])];
+            submittedIds = [...new Set([...ids, acknowledgement])];
             return acknowledgement;
           },
-        } }, { unprovenTx: tx, circuitId: [withdrawal, 'deposit_unshielded'] });
+        } }, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', tx), circuitId: [withdrawal, 'deposit_unshielded'] });
       } catch (error) {
-        if (acknowledgedIds.length) throw new ContractPaymentOutcomeUnknown(acknowledgedIds, error);
+        if (submittedIds.length) throw new ContractPaymentOutcomeUnknown(submittedIds, error);
         throw error;
       }
     }, error => !(error instanceof ContractPaymentOutcomeUnknown) && isDustRace(error));

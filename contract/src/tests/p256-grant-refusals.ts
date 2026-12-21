@@ -3,6 +3,9 @@
 // Deploys only three ORIGINAL account operations, with the original constructor
 // and verifier keys and an unsatisfiable maintenance authority. This unfunded
 // diagnostic fixture is not a full conforming account deployment.
+import { LedgerTransaction } from '@midnightntwrk/midnight-js-types';
+import { queryContractState } from '../wallet/sdk-state.js';
+import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { fixedAccountNetwork } from '../wallet/signed-bootstrap.js';
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
@@ -11,8 +14,7 @@ import { p256 } from '@noble/curves/nist.js';
 import {
   ContractState, ContractDeploy, ContractMaintenanceAuthority, Intent, Transaction,
 } from '@midnightntwrk/ledger-v9';
-import { createUnprovenDeployTx, submitTx, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+import { createUnprovenDeployTx, submitTx, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { setupWallet, compiledAccountContract } from '../node/setup.js';
 import { userAddressBytes } from '../node/wallet.js';
 import { deviceAtId, JubjubDevice, originHash, spendScope, openingOf, jubjubChallenges,
@@ -61,8 +63,8 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   const privateStateId = `p256-refusals-${hex(rnd())}`;
   const prepared = await createUnprovenDeployTx(ctx.providers, {
     compiledContract: compiled, privateStateId, initialPrivateState: privateState,
-    args: [owner.bootCommitment(salt), enc.publicKey, JubjubDevice.generate().pk, new Uint8Array(64), 60n, 0n, new Uint8Array(32),
-      await fixedAccountNetwork(ctx.providers.publicDataProvider)],
+    args: [owner.bootCommitment(salt), enc.publicKey, recoveryKeyHash(JubjubDevice.generate().pk), new Uint8Array(64), 60n, 0n, new Uint8Array(32),
+      await fixedAccountNetwork(ctx.providers)],
   } as any);
   const full = ContractState.deserialize(prepared.public.initialContractState.serialize());
   const minimal = new ContractState();
@@ -74,23 +76,22 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
     minimal.setOperation(circuit, operation);
   }
   const deploy = new ContractDeploy(minimal), address = String(deploy.address);
-  const unprovenTx = Transaction.fromParts(getNetworkId(), undefined, undefined,
+  const unprovenTx = Transaction.fromParts(ctx.providers.config.networkId, undefined, undefined,
     Intent.new(new Date(Date.now() + 60_000)).addDeploy(deploy));
-  const deployed = await submitTx(ctx.providers, { unprovenTx } as any);
+  const deployed = await submitTx(ctx.providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) } as any);
   await record('minimal diagnostic deployment', deployed.txId);
-  await ctx.providers.privateStateProvider.setContractAddress(address);
-  await ctx.providers.privateStateProvider.set(privateStateId, privateState);
+  await ctx.providers.privateStateProvider.forContract(address).set(privateStateId, privateState);
   // The full-account finder deliberately rejects a restricted roster. Use
   // the per-operation API: its circuit and verifier key are still the original
   // compiled account's, while the fixture claims only this three-operation ABI.
   const call = (circuitId: string, args: unknown[]): Promise<any> => submitCallTx(ctx.providers, {
     compiledContract: compiled, contractAddress: address, circuitId, privateStateId, args,
   } as any);
-  const readLedger = async () => ledger((await ctx.providers.publicDataProvider.queryContractState(address)).data);
+  const readLedger = async () => ledger((await queryContractState(ctx.providers.publicDataProvider, address)).data);
   const addressBytes = new Uint8Array(Buffer.from(address, 'hex'));
   const activated = await call('activate_initial_device_with_jubjub', [owner.pk, salt]);
   await record('activate jubjub owner', activated.public.txId);
-  assert.equal((await readLedger()).spec_version, 8n);
+  assert.equal((await readLedger()).spec_version, 9n);
 
   step('issue a real P-256 grant and prepare genuine signed assertions');
   const delegate = softwarePasskey(), origin = originHash(TEST_ORIGIN), scopeSalt = rnd();
@@ -131,7 +132,7 @@ await runScenario('P-256 grant identity and extension refusals', async () => {
   const submit = ctx.providers.midnightProvider.submitTx.bind(ctx.providers.midnightProvider);
   ctx.providers.midnightProvider.submitTx = async (...args: any[]) => { submissions++; return submit(...args); };
   const stateBytes = async () => {
-    const state = await ctx.providers.publicDataProvider.queryContractState(address);
+    const state = await queryContractState(ctx.providers.publicDataProvider, address);
     assert.ok(state);
     return new Uint8Array(state.serialize());
   };

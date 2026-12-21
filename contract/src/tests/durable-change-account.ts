@@ -76,7 +76,7 @@ async function runtimeFixture() {
   };
   const client = () => {
     const account = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address,
-      { privateStateProvider: stateProvider }, 'durable-account-runtime',
+      { privateStateProvider: { forContract: () => stateProvider } }, 'durable-account-runtime',
       { callTx: new Proxy({}, { get: (_target, name: string) => async (...args: unknown[]) => {
         if (name.startsWith('withdraw_')) throw new Error('untracked SDK submission');
         observed.management.push(name);

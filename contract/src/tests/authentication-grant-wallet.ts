@@ -1,3 +1,4 @@
+import { contractRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -104,7 +105,7 @@ test('account issuance matches the published policy, scope, three owner challeng
   const challenge = pureCircuits.challenge_issue_auth_grant_with_k256(a, device.pk, id, digest, U);
   assert.equal(bytesToHex(challenge), issuance.issuance.challenge);
   // This published vector signs the inner hash directly. The wallet must
-  // never silently use that format in place of a schema 8 approval.
+  // never silently use that format in place of a schema 9 approval.
   assert.throws(() => signAuthenticationIssue(device,
     { snapshot: null, contractAddress: account, authNonce: U }, id, digest, BigInt(owner.use_counter)), /ledger snapshot/);
   const sig = device.sign(challenge, BigInt(owner.use_counter));
@@ -128,7 +129,7 @@ test('response must open the live auth map; both use arms reproduce the publicat
     const record = { active: true, epoch: 2n, gen: 1n, policy: hexToBytes(scope.auth_policy),
       expires_at: BigInt(bounds.expires_at), issued_at: BigInt(fixture.issued_at), nonce: BigInt(fixture.nonce) };
     const member = (id: Uint8Array) => bytesToHex(id) === v.grant_id;
-    const snapshot = { spec_version: 8n, device_epoch: 2n, grant_generation: 1n,
+    const snapshot = { spec_version: 9n, device_epoch: 2n, grant_generation: 1n,
       auth_grants: { member, lookup: () => record },
       grant_issuers: { member, lookup: () => 4n },
       devices: { member: (id: bigint) => id === 4n },
@@ -165,7 +166,7 @@ test('response must open the live auth map; both use arms reproduce the publicat
 
 test('an archived schema 5 account fails before grant or recovery fields are read', () => {
   const state = RuntimeContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
-  assert.throws(() => readAccountLedger(state.data), /schema 8/);
+  assert.throws(() => readAccountLedger(state.data), /schema 9/);
 });
 
 test('wallet discovery, consent, confirmed receipt and preparation through the account entry points', async t => {
@@ -176,7 +177,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 121n, networkContext: network });
   assert.equal(ledger, generatedLedger);
   const current = { ...ledger(sim.state) };
-  assert.equal(current.spec_version, 8n);
+  assert.equal(current.spec_version, 9n);
   assert.deepEqual(current.network_context, network);
   assert.equal(current.auth_grants.size(), 0n);
   // The serialised verifier must be valid for the ledger codec. Use a committed
@@ -198,7 +199,7 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
         const op = new ContractOperation(); op.verifierKey = fixtureVK;
         deployed.setOperation(id, op);
       }
-      return RuntimeContractState.deserialize(deployed.serialize());
+      return contractRead(deployed);
     } },
   };
   const newWallet = (): CustodyAccount => {

@@ -118,7 +118,7 @@ if (process.argv[2] === 'cleanup') {
       const response = await fetch('http://localhost:6300/version', { signal: AbortSignal.timeout(2_000), redirect: 'error' });
       return response.ok ? response.text() : null;
     });
-    assert.match(evidence.proverVersion, /9\.0\.0-rc\.8/);
+    assert.match(evidence.proverVersion, /\b9\.0\.2\b/);
     // This indexer can exit when started before block 1 exists.
     await run('start-indexer', 'docker', [...compose, 'up', '-d', 'indexer']);
     evidence.indexedAnchor = await until('matching indexed node head', async () => {
@@ -172,6 +172,9 @@ if (process.argv[2] === 'cleanup') {
     }
     const receipt = JSON.parse(await readFile(resolve(fixture, 'receipt.json'), 'utf8'));
     assert.equal(receipt.status, 'PASS'); assert.equal(receipt.steps.length, 3);
+    const restore = receipt.steps.find(step => step.phase === 'restore');
+    assert.equal(restore?.publicCommitmentFound, true);
+    assert.equal(restore?.recoveryCoordinatesAbsent, true);
     assert.equal(receipt.transactions.length, 10); assert.equal(new Set(receipt.transactions.map(t => t.txId)).size, 10);
     assert.equal(receipt.deployment.genesisHash, evidence.genesisHash.replace(/^0x/, ''));
     assert.ok(receipt.deployment.verifiers.length > 0);
@@ -192,6 +195,11 @@ if (process.argv[2] === 'cleanup') {
     const bootstrap = JSON.parse(await readFile(resolve(bootstrapDirectory, 'signed-bootstrap-conformance.json'), 'utf8'));
     assert.equal(bootstrap.verdict, 'PASS');
     assert.ok(bootstrap.details.samples.some(sample => /\/activate_initial_passkey(?:\?|$)/.test(sample.keyLocation)));
+    for (const arm of ['p256', 'k256']) {
+      const label = `publish_recovery_session_with_${arm}`;
+      assert.ok(bootstrap.details.samples.some(sample => sample.label === label && sample.keyLocation.split('?')[0].endsWith('/' + label)));
+      assert.ok(bootstrap.details.transactions.some(tx => tx.label === label && tx.status === 'SUCCESS'));
+    }
     assert.ok(bootstrap.details.transactions.every(tx => tx.status === 'SUCCESS'));
     // Copy only the public result, never the retained onboarding approval.
     await writeFile(resolve(outputDirectory, 'signed-bootstrap.json'), JSON.stringify(bootstrap, null, 2));

@@ -212,7 +212,7 @@ writeFileSync(new URL(reportName, output), JSON.stringify({
   result: failure ? 'FAIL' : 'PASS', startedAt, completedAt: new Date().toISOString(),
   suite, selectedTests,
   baseCommit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  compiler: '0.35.0', runtime: '0.20.0', capacityBytes: 256, originCapacityBytes: 96,
+  compiler: '0.37.0', runtime: '0.22.0', capacityBytes: 256, originCapacityBytes: 96,
   evidenceLayer: 'compiled Compact execution with adversarial witness substitution; no ZK proof or on-node call',
   realBrowserEvidence: 'replayed existing Safari 134-byte assertion; new lengths use software ES256',
   sources, observed, tests: runs, failure,

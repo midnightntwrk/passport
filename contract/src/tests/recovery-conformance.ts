@@ -23,7 +23,7 @@ import {
   k256GrantChallenges, originHash, openingOf, spendScope,
 } from '../wallet/signer.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { recoveryKey, matchesRecoveryPk, eqPoint, readArtefactSet } from '../wallet/recovery-gate.js';
+import { recoveryKey, matchesRecoveryKeyHash, recoveryKeyHash, readArtefactSet } from '../wallet/recovery-gate.js';
 import {
   deriveShare,
   split,
@@ -93,7 +93,7 @@ await runScenario('recovery-conformance', async () => {
   details.account = account.address;
   let l = await account.ledgerState();
   assert(l.recovery_phi_len === 0n, 'no phi at deploy (recovery at birth is commitment-only here)');
-  assert(l.recovery_version === 1n, 'artefact-set version tag present');
+  assert(l.recovery_version === 2n, 'artefact-set version tag present');
 
   step('fund non-native grant spends and issue the pre-recovery grant');
   const faucet = await deployFaucet(ctx.walletCtx);
@@ -273,7 +273,7 @@ await runScenario('recovery-conformance', async () => {
   l = await account.ledgerState();
   const set = readArtefactSet(l);
   const sRec = reconstruct(set.phi, [shares[0], shares[2]], t);
-  assert(matchesRecoveryPk(sRec, set.recoveryPk), 'reconstructed secret opens the stored recovery key');
+  assert(matchesRecoveryKeyHash(sRec, set.recoveryKeyHash), 'reconstructed secret opens the stored recovery key');
   const vk = openWrap(fieldToBytes(sRec), account.addressBytes, set.wrap);
   assert(vk !== null && eqBytes(vk, encKeys.secretKey), 'the on-chain wrap restores the encryption secret (REC-7)');
 
@@ -327,7 +327,7 @@ await runScenario('recovery-conformance', async () => {
       led.device_count === 1n &&
       led.pending_recovery === false &&
       led.recovery_phi_len === 0n &&
-      eqPoint(led.recovery_pk, successorRecoveryPk) &&
+      eqBytes(led.recovery_key_hash, recoveryKeyHash(successorRecoveryPk)) &&
       led.device_nonces.lookup(0n) === 0n &&
       led.round === beforeFinalise.round + 1n,
   );

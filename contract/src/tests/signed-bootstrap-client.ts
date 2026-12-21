@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { Contract, pureCircuits as c } from '../wallet/contract.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
 import { allCircuits, planWaves, VERIFIER_BYTE_BUDGET } from '../wallet/wave-deploy.js';
-import { JUBJUB_R } from '../wallet/signer.js';
+import { CustodyAccount } from '../wallet/account.js';
+import { generateEncKeyPair } from '../wallet/inbox.js';
+import { FQ } from '../wallet/recovery.js';
+import { JUBJUB_R, JubjubDevice } from '../wallet/signer.js';
 import {
   TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork, fixedAccountNetwork,
   createSignedBootstrapRecord, retainBootstrapCredential, assertBootstrapRegistrationAllowed,
@@ -15,7 +17,7 @@ import {
   serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, validateRetainedApproval,
 } from '../wallet/signed-bootstrap.js';
 import { createBrowserCredential } from '../wallet/webauthn.js';
-import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
+import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
 
 const bytes = (n = 32) => new Uint8Array(randomBytes(n));
 const config = { caip2Id: 'midnight:undeployed', genesisHash: bytes(), anchorHeight: 17n, anchorHash: bytes() };
@@ -27,18 +29,80 @@ function fixture() {
 }
 const retain = (f: ReturnType<typeof fixture>) => retainBootstrapCredential(f.record, { credentialId: bytes(41), pk: f.passkey.pk });
 
+for (const mode of ['fixed key', 'passkey'] as const) {
+  test(`${mode} deployment validates the birth recovery key before contacting providers`, async () => {
+    const device = new JubjubDevice(7n), key = TemporaryBootstrapKey.generate(), encKeys = generateEncKeyPair();
+    const networkRead = new Error('reached network verification');
+    const observeNetwork = async (): Promise<never> => { throw networkRead; };
+    const providers = { config: { networkId: 'undeployed' }, privateStateProvider: {}, publicDataProvider: { queryBlock: observeNetwork } };
+    const deploy = (recoveryPk: { x: bigint; y: bigint }) => {
+      const recovery = { recoveryPk, wrap: bytes(64), vetoWindowSeconds: 60n };
+      return mode === 'fixed key'
+        ? CustodyAccount.deploy(providers, {}, device, encKeys, { recovery })
+        : CustodyAccount.deployPasskeyDormant(providers, {}, key, encKeys, {
+          recovery, network: config, rpId: TEST_RP, origin: TEST_ORIGIN, observeNetwork,
+          verifyDeployment: async () => {}, persist: async () => {},
+        });
+    };
+    const valid = new JubjubDevice(11n).pk;
+    for (const [name, pk] of Object.entries({
+      identity: { x: 0n, y: 1n },
+      orderTwo: { x: 0n, y: FQ - 1n },
+      mixedTorsion: { x: FQ - valid.x, y: FQ - valid.y },
+      offCurve: { x: 1n, y: 1n },
+      alteredCoordinate: { x: valid.x + 2n, y: valid.y },
+      noncanonical: { x: FQ + valid.x, y: valid.y },
+    })) {
+      await assert.rejects(deploy(pk), {
+        message: name === 'noncanonical'
+          ? 'invalid birth recovery key: expected canonical Jubjub coordinates'
+          : 'invalid birth recovery key: expected a nonidentity Jubjub point in the prime-order subgroup',
+      }, name);
+    }
+    await assert.rejects(deploy(valid), error => error === networkRead);
+  });
+}
+
+test('bootstrap records reject invalid temporary keys before checking their commitment', () => {
+  const { record } = fixture();
+  for (const Q of [
+    { x: 0n, y: 1n }, { x: 0n, y: FQ - 1n },
+    { x: FQ - record.Q.x, y: FQ - record.Q.y }, { x: 1n, y: 1n },
+  ]) {
+    assert.throws(() => createSignedBootstrapRecord(record.network, record.address, record.boot, Q, record.policy),
+      /invalid temporary Jubjub point/);
+  }
+});
+
+test('bootstrap records reject unreduced and non-bigint coordinates before persistence', () => {
+  const { record } = fixture();
+  for (const coordinate of ['x', 'y'] as const) {
+    for (const value of [record.Q[coordinate] + FQ, FQ, -1n, 1, record.Q[coordinate].toString()]) {
+      const Q = { ...record.Q, [coordinate]: value };
+      assert.throws(() => serializeSignedBootstrapRecord({ ...record, Q }), /canonical Jubjub coordinates/);
+    }
+  }
+  assert.deepEqual(deserializeSignedBootstrapRecord(serializeSignedBootstrapRecord(record)).Q, record.Q);
+});
+
+test('fixed-key deployment rejects a missing or invalid provider network ID before reading genesis', async () => {
+  for (const networkId of [undefined, null, 123, '', 'bad id', 'midnight:test']) {
+    const providers = { config: { networkId }, publicDataProvider: { queryBlock: async () => assert.fail('unexpected network read') } };
+    await assert.rejects(fixedAccountNetwork(providers as Parameters<typeof fixedAccountNetwork>[0]), /provider network ID/);
+  }
+});
+
 test('fixed-key deployment verifies indexed genesis and the configured checkpoint', async () => {
-  setNetworkId('undeployed');
   const heights: number[] = [];
-  const observed = {
+  const observed = { config: { networkId: 'undeployed' }, publicDataProvider: {
     async queryBlock(query: { type: 'blockHeight'; blockHeight: number }) {
       assert.equal(query.type, 'blockHeight');
       const height = query.blockHeight;
       heights.push(height);
       const hash = height === 0 ? config.genesisHash : config.anchorHash;
-      return { height, hash: '0x' + Buffer.from(hash).toString('hex') };
+      return { height, hash: '0x' + Buffer.from(hash).toString('hex'), protocolVersion: 2_000_000 };
     },
-  };
+  } };
   const genesis = { ...config, anchorHeight: 0n, anchorHash: config.genesisHash };
   assert.deepEqual(await fixedAccountNetwork(observed), deriveBootstrapNetwork(genesis));
   assert.deepEqual(heights.splice(0), [0]);
@@ -50,7 +114,7 @@ test('fixed-key deployment verifies indexed genesis and the configured checkpoin
     await assert.rejects(() => fixedAccountNetwork(observed, { ...config, ...change }), /mismatch/);
   }
   for (const block of [null, { height: 10, hash: '11'.repeat(32) }, { height: 0, hash: '11' }]) {
-    await assert.rejects(() => fixedAccountNetwork({ queryBlock: async () => block }, genesis), /cannot resolve block 0/);
+    await assert.rejects(() => fixedAccountNetwork({ ...observed, publicDataProvider: { queryBlock: async () => block && { ...block, protocolVersion: 2_000_000 } } }, genesis), /cannot resolve block 0/);
   }
 });
 
@@ -72,7 +136,7 @@ test('B05: client validates canonical network and independently observed genesis
   // distinguished by this hash; physical chain identity is a client assumption.
 });
 
-test('B11: the wave plan covers exactly the 73 schema 8 circuits', () => {
+test('B11: the wave plan covers exactly the 73 schema 9 circuits', () => {
   const roster = allCircuits();
   assert.equal(roster.length, 73);
   assert.deepEqual(roster.sort(), Object.keys(new Contract(makeWitnesses()).impureCircuits).sort());

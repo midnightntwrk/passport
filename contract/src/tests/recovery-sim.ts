@@ -20,8 +20,8 @@ import {
 } from '../wallet/signer.js';
 import {
   recoveryKey,
-  matchesRecoveryPk,
-  eqPoint,
+  matchesRecoveryKeyHash,
+  recoveryKeyHash,
   readArtefactSet,
   JUBJUB_IDENTITY,
   JUBJUB_ORDER_TWO,
@@ -125,7 +125,7 @@ await runScenario('recovery-sim', async () => {
   const sim = await mkSim();
   let l = sim.ledger();
   assert(l.recovery_phi_len === 0n, 'no phi at deploy');
-  assert(l.recovery_version === 1n, 'artefact set version tag present (§10)');
+  assert(l.recovery_version === 2n, 'artefact set version tag present (§10)');
   assert(l.pending_recovery === false, 'no pending record at deploy');
 
   step('session publish: seam-gated, atomic, fresh (§5)');
@@ -152,7 +152,7 @@ await runScenario('recovery-sim', async () => {
       'session nonce reused',
       'reused session identifier rejected',
     );
-    const storedCommitment = sim.ledger().recovery_pk;
+    const storedCommitment = recoveryKey(session.secretField).pk;
     const freshSid = newSessionNonce();
     await rejects(
       () =>
@@ -185,16 +185,21 @@ await runScenario('recovery-sim', async () => {
     const c3 = recoveryKey(s3.field).pk;
     const w3 = sealWrap(s3.bytes, sim.address, encSecret);
     const sid3 = newSessionNonce();
-    await rejects(
-      () =>
-        sim.authorised(
+    for (const [len, slots] of [
+      [1n, [1n, 2n, 0n, 0n]],
+      [2n, [1n, 2n, 3n, 0n]],
+      [3n, [1n, 2n, 3n, 4n]],
+    ] as const) {
+      await rejects(
+        () => sim.authorised(
           'publish_recovery_session',
-          (ctx, d) => jubjubChallenges.publishRecoverySession(ctx, d.pk, c3, sid3, [1n, 2n, 3n, 0n], 2n, w3),
-          [c3, sid3, 1n, 2n, 3n, 0n, 2n, w3],
+          (ctx, d) => jubjubChallenges.publishRecoverySession(ctx, d.pk, c3, sid3, slots, len, w3),
+          [c3, sid3, ...slots, len, w3],
         ),
-      'unused phi slot 3 not zero',
-      'a non-zero slot beyond the length field is rejected',
-    );
+        `unused phi slot ${len + 1n} not zero`,
+        `a non-zero value in unused slot ${len + 1n} is rejected`,
+      );
+    }
     await rejects(
       () =>
         sim.authorised(
@@ -241,13 +246,35 @@ await runScenario('recovery-sim', async () => {
 
   step('successor validation and the two signatures (§6 step 4, Testing)');
   {
-    // The gate takes the successor key Q and the successor recovery key P'
-    // as public inputs and two signatures as its only private inputs. Each
-    // refusal below leaves no pending state.
+    // An opening is required in addition to both signatures. Failed
+    // checks must leave the active and pending records untouched.
     const good = JubjubDevice.generate();
     const goodNext = recoveryKey(newRecoverySecret().field).pk;
     const now = BigInt(sim.now);
     const sField = session.secretField;
+    const before = sim.state.toString(false);
+    await rejects(
+      () => sim.recoverSubmit(birth.field, good, goodNext, now),
+      'recovery key mismatch',
+      'publication retires the birth recovery key',
+    );
+    const wrongEpoch = sim.recoverSubmitArgs(sField, good, goodNext, now, { epoch: sim.ledger().device_epoch + 1n });
+    await rejects(() => sim.call('recover_submit', ...wrongEpoch), 'stale epoch', 'a different signed epoch is rejected');
+    await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, now - 1n),
+      'now bound is in the past',
+      'a correctly signed submission past its deadline is rejected',
+    );
+    await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, now, a => { a[10] = goodNext; return a; }),
+      'recovery key mismatch',
+      'substituting the opening alone fails before signature verification',
+    );
+    await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, now, a => { a[6] = ((a[6] as bigint) + 1n) % JUBJUB_R; return a; }),
+      'invalid recovery signature',
+      'knowing the opening alone does not authorise recovery',
+    );
     await rejects(
       () => sim.recoverSubmit(sField, good, goodNext, now, (a) => { a[0] = JUBJUB_IDENTITY; return a; }),
       'recovery key is the identity',
@@ -299,11 +326,11 @@ await runScenario('recovery-sim', async () => {
       "the successor recovery key P' is signed: swapping it after signing fails the gate",
     );
     await rejects(
-      () => sim.recoverSubmit(sField, good, sim.ledger().recovery_pk, now),
+      () => sim.recoverSubmit(sField, good, recoveryKey(sField).pk, now),
       'recovery commitment reused',
       "a successor recovery key equal to the key being consumed is rejected (§5 defence in depth on the submit path)",
     );
-    assert(sim.ledger().pending_recovery === false, 'no rejected submission wrote pending state');
+    assert(sim.state.toString(false) === before, 'rejected submissions leave the full account state unchanged');
 
     step('a weak birth key never opens the gate (§6 step 4, Backwards Compatibility)');
     {
@@ -332,7 +359,7 @@ await runScenario('recovery-sim', async () => {
       const sigSSuccessor = (rSuccessor + challenge * successor.sk) % JUBJUB_R;
       await rejects(
         () => weak.call('recover_submit', successor.pk, nextRecoveryPk, state.device_epoch, state.recovery_revision, now,
-          sigRRecovery, rRecovery, sigRSuccessor, sigSSuccessor, grind),
+          sigRRecovery, rRecovery, sigRSuccessor, sigSSuccessor, grind, JUBJUB_IDENTITY),
         'recovery key is the identity',
         'the forgery is refused at the gate: the stored key is checked before any signature is examined',
       );
@@ -342,7 +369,7 @@ await runScenario('recovery-sim', async () => {
     step('delegation safety: the submission carries signatures, not secrets (REC-11)');
     const args = sim.recoverSubmitArgs(sField, good, goodNext, now);
     assert(!args.includes(sField) && !args.includes(good.sk), 'neither the recovery secret nor the successor scalar is an argument');
-    assert(args.length === 10, 'ten arguments: two keys, three bindings, two signatures, one grind nonce');
+    assert(args.length === 11, 'eleven arguments: three keys, three bindings, two signatures, one grind nonce');
   }
 
   step('the gate: wrong secret refused, right secret records the pending recovery (§6)');
@@ -353,13 +380,13 @@ await runScenario('recovery-sim', async () => {
     const l6 = sim.ledger();
     await rejects(
       () => sim.recoverSubmit(newRecoverySecret().field, successor, successorRecoveryPk, BigInt(sim.now)),
-      'invalid recovery signature',
+      'recovery key mismatch',
       'a wrong secret fails the gate (REC-1)',
     );
     const firstArgs = await submitRecovery(sim, session, successor, successorRecoveryPk);
     l = sim.ledger();
     assert(l.pending_recovery === true, 'pending record present');
-    assert(eqPoint(l.pending_recovery_pk, successorRecoveryPk), "the pending record carries P'");
+    assert(eqBytes(l.pending_recovery_key_hash, recoveryKeyHash(successorRecoveryPk)), "the pending record carries only the hash of P'");
     assert(l.device_epoch === l6.device_epoch, 'submission does not bump the epoch');
 
     step('pending exclusivity: no displacement, no session (§5, §6 step 4)');
@@ -391,7 +418,8 @@ await runScenario('recovery-sim', async () => {
     const revisionBeforeCancel = sim.ledger().recovery_revision;
     await sim.authorised('recover_cancel', (ctx, d) => jubjubChallenges.recoverCancel(ctx, d.pk), []);
     l = sim.ledger();
-    assert(l.pending_recovery === false, 'cancel clears the pending record');
+    assert(l.pending_recovery === false && eqBytes(l.pending_recovery_key_hash, new Uint8Array(32)), 'cancel clears the pending hash');
+    assert(eqBytes(l.recovery_key_hash, l6.recovery_key_hash), 'cancel preserves the original commitment');
     assert(l.device_epoch === l6.device_epoch, 'a cancelled attempt leaves the epoch unchanged');
     assert(l.device_nonces.lookup(0n) === nonceBeforeCancel + 1n, 'cancel advances the authorisation nonce through the seam');
     await rejects(
@@ -419,9 +447,9 @@ await runScenario('recovery-sim', async () => {
     // then submits — s is discarded before the window opens (REC-6).
     const lNow = sim.ledger();
     const set = readArtefactSet(lNow);
-    assert(set.version === 1n && set.phi.length === 2, 'the reader accepts the v1 artefact set and returns its two shares');
+    assert(set.version === 2n && set.phi.length === 2, 'the reader accepts the v2 artefact set and returns its two shares');
     const sRec = reconstruct(set.phi, session.shares.slice(0, 2), session.t);
-    assert(matchesRecoveryPk(sRec, set.recoveryPk), 'reconstructed secret opens the stored recovery key');
+    assert(matchesRecoveryKeyHash(sRec, set.recoveryKeyHash), 'reconstructed secret opens the stored recovery key');
     const recoveredVk = openWrap(fieldToBytes(sRec), sim.address, set.wrap);
     assert(recoveredVk !== null && eqBytes(recoveredVk, encSecret), 'the wrap restores the encryption secret (REC-7)');
     assert(fieldFromBytes(fieldToBytes(sRec)) === sRec, 'witness form is canonical');
@@ -439,9 +467,14 @@ await runScenario('recovery-sim', async () => {
     assert(l.device_count === 1n, 'exactly one device at the new epoch (MIP-0013 §8c)');
     assert(l.devices.size() === 1n, 'finalisation replaces the whole device set (AUTH-6)');
     assert(Buffer.from(l.devices.lookup(0n)).equals(successorEntry), 'the sole retained entry is the authorised successor');
-    assert(l.pending_recovery === false, 'pending record cleared');
+    assert(l.pending_recovery === false && eqBytes(l.pending_recovery_key_hash, new Uint8Array(32)), 'pending record cleared');
     assert(l.recovery_phi_len === 0n, 'the published vector is retired with its secret');
-    assert(eqPoint(l.recovery_pk, successorRecoveryPk), 'the recovery key rotated to the successor');
+    assert(eqBytes(l.recovery_key_hash, recoveryKeyHash(successorRecoveryPk)), 'the recovery key rotated to the successor');
+    await rejects(
+      () => sim.recoverSubmit(session.secretField, JubjubDevice.generate(), JubjubDevice.generate().pk, BigInt(sim.now)),
+      'recovery key mismatch',
+      'finalisation retires the previous session key even when signing at the new epoch',
+    );
 
     step('the epoch bump revokes every prior device (AUTH-6)');
     sim.adoptRecoveredDevice(successor);

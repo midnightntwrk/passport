@@ -56,6 +56,7 @@
 // a call failed at, a submission with no rebuild, and two calls on ONE
 // contract in one transaction. See the helper block below `Held`.
 
+import { LedgerTransaction, SerializedContractState, type PublicStatesRead } from '@midnightntwrk/midnight-js-types';
 import { randomBytes } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
@@ -67,16 +68,15 @@ import {
   convertBytesToUint,
   CompactTypeVector,
   CompactTypeField,
-  ChargedState,
+  ChargedState, ContractState as RuntimeContractState,
 } from '@midnight-ntwrk/compact-runtime';
 import { ContractState, Transaction } from '@midnightntwrk/ledger-v9';
 import {
   createUnprovenCallTx,
   createUnprovenCallTxFromInitialStates,
   submitTx,
-} from '@midnight-ntwrk/midnight-js-contracts';
-import { parseCoinPublicKeyToHex } from '@midnight-ntwrk/midnight-js-utils';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+} from '@midnightntwrk/midnight-js-contracts';
+import { parseCoinPublicKeyToHex } from '@midnightntwrk/midnight-js-utils';
 import { rawTokenType, encodeRawTokenType } from '@midnightntwrk/ledger-v9';
 
 import { runScenario, step, waitForLedger, sleep } from './runner.js';
@@ -186,7 +186,7 @@ function instrumentProofProvider(providers: any, tag: string): void {
   if (!pp || typeof pp.proveTx !== 'function' || (pp as any).__instrumented) return;
   const original = pp.proveTx.bind(pp);
   pp.proveTx = async (unprovenTx: any, config?: any) => {
-    const circuits = circuitIdsOf(unprovenTx.tx);
+    const circuits = circuitIdsOf(unprovenTx.deserialize({ v9: Transaction }));
     const t0 = Date.now();
     try {
       const r = await original(unprovenTx, config);
@@ -605,19 +605,13 @@ async function rawSubmit(
  *  "would this witness satisfy the circuit?" without spending anything. */
 async function proveOnly(providers: any, unprovenTx: any): Promise<void> {
   setPhase('prove');
-  await providers.proofProvider.proveTx({ version: 'v9', tx: unprovenTx });
+  await providers.proofProvider.proveTx(unprovenTx);
 }
 
-interface ChainStates {
-  contractState: any;
-  zswap: any;
-  ledgerParameters: any;
-}
-
-async function readStates(providers: any, address: string): Promise<ChainStates> {
-  const [zswap, contractState, ledgerParameters] =
-    await providers.publicDataProvider.queryZSwapAndContractState(address);
-  return { contractState, zswap, ledgerParameters };
+async function readStates(providers: any, address: string): Promise<PublicStatesRead> {
+  const states = await providers.publicDataProvider.queryZSwapAndContractState(address);
+  if (!states) throw new Error('account state unavailable');
+  return states;
 }
 
 /**
@@ -627,10 +621,11 @@ async function readStates(providers: any, address: string): Promise<ChainStates>
  * (the same `device nonce`, the same grant `nonce`) and the node refuses the
  * pair on a transcript read mismatch.
  */
-function successorState(contractState: any, nextStateValue: any): any {
-  const cloned = (contractState.constructor as any).deserialize(contractState.serialize());
+function successorState(contractState: SerializedContractState, nextStateValue: any): SerializedContractState {
+  if (contractState.era !== 'v9') throw new Error('expected Ledger 9 account');
+  const cloned = RuntimeContractState.deserialize(contractState.serialize());
   cloned.data = new ChargedState(nextStateValue);
-  return cloned;
+  return SerializedContractState.fromBytes('v9', cloned.serialize());
 }
 
 // ── Transaction transcripts through the indexer (S12) ──────────────────────
@@ -835,10 +830,10 @@ function setVerdict(name: string, verdict: Verdict): void {
 const GROUP_META: Record<string, { testId: string; description: string; note: string }> = {
   deploy: {
     testId: 'grants-e2-deploy',
-    description: 'Scoped grants Testing 6: the schema 8 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
+    description: 'Scoped grants Testing 6: the schema 9 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
     // `{waveCount}` is substituted by flushEvidence from the plan this run
     // actually followed, so the note can never disagree with the chain again.
-    note: 'The schema 8 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
+    note: 'The schema 9 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
   },
   issue: {
     testId: 'grants-e2-issue',
@@ -1080,14 +1075,14 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   const l0 = await account.ledgerState();
   deployDetails.specVersion = l0.spec_version.toString();
   deployDetails.initialLedger = await snapshot(account);
-  if (l0.spec_version !== 8n) {
+  if (l0.spec_version !== 9n) {
     setVerdict('deploy', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 8`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 9`);
   }
   deployDetails.specVersion1Control =
     'NOT RUN. Testing item 6 also asks that a spec_version = 1 account be shown unable to gain grants. ' +
     'That control needs a compiled v1 (pre-grants) build of the contract, which this tree does not carry: ' +
-    'contracts/account.compact targets schema 8. ' +
+    'contracts/account.compact targets schema 9. ' +
     'The control is therefore outstanding, and the deploy leg of item 6 is reported without it.';
   setVerdict('deploy', 'PARTIAL');
 
@@ -1890,17 +1885,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     let sent: any = null;
     let changeA: any = null;
 
-    const pointAt = async (address: string) => {
-      const p = ctx.providers.privateStateProvider;
-      if (typeof p.setContractAddress === 'function') await p.setContractAddress(address);
-    };
-
     for (const idx of changeFirst(held.candidates)) {
-      // The previous round left the private-state provider pointed at account
-      // B; write and read A's coin store with it pointed at A, or the witness
-      // the circuit consumes is not the coin the grantee signed over and the
-      // seam refuses with `invalid grant signature`.
-      await pointAt(account.address);
       await account.putCoin({ ...held.coin, mtIndex: idx });
       try {
         const gF = await account.grantContext(grantF.id);
@@ -1912,7 +1897,6 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           k256GrantChallenges.withdrawShieldedToContract(
             gF, kGrantee.pk, accountB.addressBytes, held.coin.color, DIRECT, changeEntryF, encF, coinF));
 
-        await pointAt(account.address);
         const callA: any = await timed('withdraw_shielded_to_contract_with_grant_k256 (build)', () =>
           buildSelected(coinF, {
             circuitId: 'withdraw_shielded_to_contract_with_grant_k256',
@@ -1940,7 +1924,6 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         const directEntryB = sealInboxEntry(encKeysB.publicKey, {
           nonce: sent.nonce, color: sent.color, value: sent.value,
         });
-        await pointAt(accountB.address);
         const callB: any = await (createUnprovenCallTx as any)(ctx.providers, {
           compiledContract: compiledAccountContract(),
           circuitId: 'deposit_shielded',
@@ -1949,8 +1932,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           privateStateId: accountB.privateStateId,
         });
 
-        const txA = callA?.private?.unprovenTx;
-        const txB = callB?.private?.unprovenTx;
+        const txA = callA?.private?.unprovenTx?.deserialize({ v9: Transaction });
+        const txB = callB?.private?.unprovenTx?.deserialize({ v9: Transaction });
         if (!txA || !txB) throw new Error('unprovenTx missing from UnsubmittedCallTxData.private');
         const intentB = [...(txB.intents as Map<number, any>).values()][0];
         if (!intentB) throw new Error('cannot extract B’s intent');
@@ -1958,7 +1941,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
 
         const finalized: any = await timed('submit composed direct transfer (grant twin + payee claim)', () =>
           (submitTx as any)(ctx.providers, {
-            unprovenTx: composed,
+            unprovenTx: LedgerTransaction.seal('v9', 'Unproven', composed),
             circuitId: ['withdraw_shielded_to_contract_with_grant_k256', 'deposit_shielded'],
           }));
         composedTxId = finalized?.txId ?? finalized?.transactionHash;
@@ -2096,16 +2079,6 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   // Each is wrapped so that a surprise in one does not cost the evidence of
   // the others; what they share lives here.
 
-  /** Point the private-state provider at account A. Every direct
-   *  `createUnprovenCallTx` below reads the coin store through it. Declared
-   *  as a function so the earlier scenarios can use it too: S8 points the
-   *  provider at account B mid-loop, and whatever runs next must point it
-   *  back before it touches the coin store. */
-  async function pointAtA(): Promise<void> {
-    const p = ctx.providers.privateStateProvider;
-    if (typeof p.setContractAddress === 'function') await p.setContractAddress(account.address);
-  }
-
   /** The coins the S11 refill deposits, in deposit order. */
   const refills: Held[] = [];
 
@@ -2116,9 +2089,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   }
 
   /** Build one call against an explicit contract state (no chain read). */
-  async function buildOn(states: ChainStates, spec: CallSpec): Promise<any> {
-    await pointAtA();
-    const privateState = await ctx.providers.privateStateProvider.get(account.privateStateId);
+  async function buildOn(states: PublicStatesRead, spec: CallSpec): Promise<any> {
+    const privateState = await ctx.providers.privateStateProvider.forContract(account.address).get(account.privateStateId);
     setPhase('build');
     return (createUnprovenCallTxFromInitialStates as any)(
       ctx.providers.zkConfigProvider,
@@ -2127,9 +2099,10 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         circuitId: spec.circuitId,
         contractAddress: account.address,
         args: spec.args,
-        coinPublicKey: parseCoinPublicKeyToHex(ctx.providers.walletProvider.getCoinPublicKey(), getNetworkId()),
+        coinPublicKey: parseCoinPublicKeyToHex(ctx.providers.walletProvider.getCoinPublicKey(), ctx.providers.config.networkId),
         initialContractState: states.contractState,
-        initialZswapChainState: states.zswap,
+        initialZswapChainState: states.zswapChainState,
+        config: ctx.providers.config,
         ledgerParameters: states.ledgerParameters,
         initialPrivateState: spec.coin ? withSelectedCoin(privateState, spec.coin) : privateState,
       },
@@ -2161,8 +2134,8 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     composed: any; segments: number[]; offerMerged: boolean;
     offerShapes: Record<string, unknown>;
   } {
-    const tx1 = first.private.unprovenTx;
-    const tx2 = second.private.unprovenTx;
+    const tx1 = first.private.unprovenTx.deserialize({ v9: Transaction });
+    const tx2 = second.private.unprovenTx.deserialize({ v9: Transaction });
     const s1 = Number([...(tx1.intents as Map<number, any>).keys()][0]);
     const s2 = Number([...(tx2.intents as Map<number, any>).keys()][0]);
     const intent2 = [...(tx2.intents as Map<number, any>).values()][0];
@@ -2225,7 +2198,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       }
     }
     return {
-      composed: out,
+      composed: LedgerTransaction.seal('v9', 'Unproven', out),
       segments: [...(out.intents as Map<number, any>).keys()].map(Number).sort((a, b) => a - b),
       offerMerged,
       offerShapes: {
@@ -2257,7 +2230,6 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
         const auth = (jGrantee as JubjubGrantee).sign(
           jubjubGrantChallenges.withdrawShielded(
             g, jGrantee.pk, userCpk, o.coin.color, o.amount, entry, enc, qualified));
-        await pointAtA();
         const built: any = await buildSelected(qualified, {
           circuitId: 'withdraw_shielded_with_grant_jubjub',
           args: [
@@ -2853,7 +2825,6 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
     const marginAuth = (jGrantee as JubjubGrantee).sign(
       jubjubGrantChallenges.withdrawShielded(
         marginCtx, jGrantee.pk, userCpk, held.coin.color, 30n, marginEntry, marginEnc, marginCoin));
-    await pointAtA();
     const marginBuildStart = Date.now();
     let marginAttempt: Attempted;
     try {
@@ -3631,7 +3602,6 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
           // Rebuilt, never re-signed: `authPre`, `entryPre`, and `encPre` are
           // the ones made before the deposit landed.
           await account.putCoin({ ...preCoin, mtIndex: preRes.mtIndex! });
-          await pointAtA();
           const built: any = await buildSelected(qualifiedPre, {
             circuitId: 'withdraw_shielded_with_grant_jubjub',
             args: [

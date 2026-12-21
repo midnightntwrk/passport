@@ -1,5 +1,6 @@
 // The client must refuse an old account before asking its device to sign,
 // and the externally signed entrypoint must enforce the same schema check.
+import { contractRead } from './sdk-fixtures.js';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
@@ -21,7 +22,8 @@ void runScenario('grants-capability-offline', async () => {
   let state = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema1.bin', import.meta.url)));
   Object.assign(account, {
     privateStateId: 'capability-test',
-    providers: { publicDataProvider: { queryContractState: async () => state }, privateStateProvider: {
+    providers: { publicDataProvider: { queryContractState: async () => contractRead(state) }, privateStateProvider: {
+      forContract() { return this; },
       get: async () => structuredClone(privateState),
       set: async (_id: string, state: CoinStorePrivateState) => { privateState = structuredClone(state); },
     } },
@@ -34,11 +36,11 @@ void runScenario('grants-capability-offline', async () => {
 
   step('archived account refused before collecting or submitting an owner signature');
   device.sign = () => assert.fail('unexpected signing prompt');
-  await assert.rejects(account.issueGrant(device, bytes, scope, bytes), /schema 8/);
-  await assert.rejects(account.issueGrantWithAuth(bytes, scope, bytes, auth), /schema 8/);
+  await assert.rejects(account.issueGrant(device, bytes, scope, bytes), /schema 9/);
+  await assert.rejects(account.issueGrantWithAuth(bytes, scope, bytes, auth), /schema 9/);
   assert.equal(submissions, 0);
 
-  step('schema 8 forwards the enrolment ID on externally signed grants');
+  step('schema 9 forwards the enrolment ID on externally signed grants');
   const sim = await AccountSim.create({ initialRecoveryPk: device.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   state = new ContractState();
   state.data = sim.state;

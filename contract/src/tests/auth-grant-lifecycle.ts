@@ -1,4 +1,4 @@
-// Execute the schema-8 Compact issuers and revocation paths against local ledger state.
+// Execute the schema-9 Compact issuers and revocation paths against local ledger state.
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
