@@ -5,8 +5,12 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { serialize } from 'node:v8';
-import { ContractState } from '@midnight-ntwrk/compact-runtime';
-import { recoveryKeyHash } from '../wallet/recovery-gate.js';
+import {
+  ChargedState, CompactTypeJubjubPoint, ContractState, StateValue, createConstructorContext,
+} from '@midnight-ntwrk/compact-runtime';
+import { Contract, type JubjubPoint } from '../wallet/contract.js';
+import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
+import { JUBJUB_IDENTITY, JUBJUB_ORDER_TWO, recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { fieldToBytes } from '../wallet/recovery.js';
 import { AccountSim } from './sim.js';
 import { softwarePasskey } from './p256-fixtures.js';
@@ -106,6 +110,28 @@ function assertConsumed(sim: AccountSim) {
   assert.equal(sim.ledger().booted, true, 'bootstrap authority is permanently consumed');
   assert.deepEqual(sim.ledger().boot, zero32, 'the initial boot commitment is erased');
 }
+
+test('the constructor refuses an all-zero recovery commitment', async () => {
+  const contract = new Contract(makeWitnesses());
+  await assert.rejects(async () => contract.initialState(
+    createConstructorContext(emptyCoinStore(), { bytes: zero32 }),
+    bytes(), bytes(), zero32, bytes(64), WINDOW, 0n, zero32, bytes(),
+  ), /empty recovery key hash/);
+});
+
+const coordinates = ({ x, y }: JubjubPoint) => [Buffer.from(fieldToBytes(x)), Buffer.from(fieldToBytes(y))];
+
+test('the coordinate scan detects a publicly encoded Jubjub point', () => {
+  const pk = new JubjubDevice(9n).pk;
+  const cell = { alignment: CompactTypeJubjubPoint.alignment(), value: CompactTypeJubjubPoint.toValue(pk) };
+  const state = new ContractState();
+  state.data = new ChargedState(StateValue.newCell(cell));
+  const publicState = Buffer.from(state.serialize());
+  for (const coordinate of coordinates(pk)) {
+    assert.ok(publicState.includes(coordinate), 'coordinate visible in a public ledger cell');
+    assert.ok(serialize(cell).includes(coordinate), 'coordinate visible in a serialized public value');
+  }
+});
 
 for (const profile of profiles) {
   test(`${profile.name}: dormant recovery admits only the successor across later operations and recovery`, async () => {
@@ -213,6 +239,7 @@ for (const profile of profiles) {
     assertConsumed(sim);
     assert.equal(sim.ledger().pending_recovery, false);
     assert.deepEqual(sim.ledger().pending_entry, zero32);
+    assert.deepEqual(sim.ledger().pending_recovery_key_hash, zero32);
     assert.equal(sim.ledger().pending_not_before, 0n);
     assert.deepEqual(sim.ledger().recovery_key_hash, recoveryKeyHash(recovery.pk), 'cancellation preserves the recovery key');
     assert.equal(sim.ledger().device_epoch, 0n);
@@ -244,7 +271,7 @@ for (const profile of profiles) {
   });
 }
 
-for (const { name, device } of profiles) test(name + ': recovery keys stay out of public state and transcripts', async () => {
+for (const { name, device } of profiles) test(name + ': publication binds the recovery key and keeps it private', async () => {
   // Fixed points keep the byte-scan controls deterministic. The prover sees
   // both coordinates in its private input, whereas observers see the digest.
   const birth = new JubjubDevice(7n), current = new JubjubDevice(9n), next = new JubjubDevice(11n);
@@ -257,29 +284,49 @@ for (const { name, device } of profiles) test(name + ': recovery keys stay out o
     state.data = sim.state;
     const publicState = Buffer.from(state.serialize());
     const transcript = serialize(sim.lastPublicTranscript);
+    for (const { pk } of [birth, current, next]) {
+      for (const coordinate of coordinates(pk)) {
+        assert.ok(!publicState.includes(coordinate));
+        assert.ok(!transcript.includes(coordinate));
+      }
+    }
     for (const { pk } of keys) {
       const hash = Buffer.from(recoveryKeyHash(pk));
       assert.ok(publicState.includes(hash), 'positive control for the public state scan');
-      if (withOpening) assert.ok(transcript.includes(hash), 'positive control for the public transcript scan');
-      for (const coordinate of [Buffer.from(fieldToBytes(pk.x)), Buffer.from(fieldToBytes(pk.y))]) {
-        assert.ok(!publicState.includes(coordinate));
-        assert.ok(!transcript.includes(coordinate));
-        if (withOpening) assert.ok(Buffer.from(sim.lastProofPreimage!).includes(coordinate), 'private input control');
+      if (withOpening) {
+        assert.ok(transcript.includes(hash), 'positive control for the public transcript scan');
+        for (const coordinate of coordinates(pk)) {
+          assert.ok(Buffer.from(sim.lastProofPreimage!).includes(coordinate), 'private input control');
+        }
       }
     }
   }
   check([birth]);
   await activate(sim, owner, salt);
+  check([birth]);
   const session = bytes(), wrap = bytes(64), phi = [1n, 0n, 0n, 0n] as const;
   const ctx = sim.callContext(owner);
-  const auth = owner.arm === 'jubjub'
-    ? owner.sign(jubjubChallenges.publishRecoverySession(ctx, owner.pk, current.pk, session, phi, 1n, wrap), 0n)
-    : await owner.sign((owner.arm === 'p256' ? p256Challenges : k256Challenges)
-        .publishRecoverySession(ctx, owner.pk, current.pk, session, phi, 1n, wrap), 0n);
-  await sim.call('publish_recovery_session_with_' + owner.arm, current.pk, session, ...phi, 1n, wrap, ...authArgs(auth));
+  const sign = async (pk: JubjubPoint) => owner.arm === 'jubjub'
+    ? owner.sign(jubjubChallenges.publishRecoverySession(ctx, owner.pk, pk, session, phi, 1n, wrap), 0n)
+    : owner.sign((owner.arm === 'p256' ? p256Challenges : k256Challenges)
+        .publishRecoverySession(ctx, owner.pk, pk, session, phi, 1n, wrap), 0n);
+  const approval = await sign(current.pk);
+  const publish = (pk: JubjubPoint, auth = approval) =>
+    sim.call('publish_recovery_session_with_' + owner.arm, pk, session, ...phi, 1n, wrap, ...authArgs(auth));
+  // The altered Jubjub challenge can fail its scalar cast before signature verification.
+  const mismatch = owner.arm === 'jubjub' ? /invalid signature|range error/
+    : owner.arm === 'p256' ? /invalid WebAuthn signature/ : /invalid signature/;
+  await rejectsUnchanged(sim, () => publish(next.pk), mismatch);
+  await rejectsUnchanged(sim, () => publish(JUBJUB_IDENTITY), /recovery key is the identity/);
+  await rejectsUnchanged(sim, () => publish(JUBJUB_ORDER_TWO), /small order|unreachable/);
+  await rejectsUnchanged(sim, async () => publish(birth.pk, await sign(birth.pk)), /recovery commitment reused/);
+  await publish(current.pk);
   check([current], true);
   await sim.recoverSubmit(current, JubjubDevice.generate(), next.pk, BigInt(sim.now));
   check([current, next], true);
+  await cancel(sim, owner, 1n);
+  check([current]);
+  await sim.recoverSubmit(current, JubjubDevice.generate(), next.pk, BigInt(sim.now));
   sim.advanceTime(Number(WINDOW));
   await sim.call('recover_finalise');
   check([next]);

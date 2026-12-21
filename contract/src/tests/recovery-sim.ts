@@ -185,16 +185,21 @@ await runScenario('recovery-sim', async () => {
     const c3 = recoveryKey(s3.field).pk;
     const w3 = sealWrap(s3.bytes, sim.address, encSecret);
     const sid3 = newSessionNonce();
-    await rejects(
-      () =>
-        sim.authorised(
+    for (const [len, slots] of [
+      [1n, [1n, 2n, 0n, 0n]],
+      [2n, [1n, 2n, 3n, 0n]],
+      [3n, [1n, 2n, 3n, 4n]],
+    ] as const) {
+      await rejects(
+        () => sim.authorised(
           'publish_recovery_session',
-          (ctx, d) => jubjubChallenges.publishRecoverySession(ctx, d.pk, c3, sid3, [1n, 2n, 3n, 0n], 2n, w3),
-          [c3, sid3, 1n, 2n, 3n, 0n, 2n, w3],
+          (ctx, d) => jubjubChallenges.publishRecoverySession(ctx, d.pk, c3, sid3, slots, len, w3),
+          [c3, sid3, ...slots, len, w3],
         ),
-      'unused phi slot 3 not zero',
-      'a non-zero slot beyond the length field is rejected',
-    );
+        `unused phi slot ${len + 1n} not zero`,
+        `a non-zero value in unused slot ${len + 1n} is rejected`,
+      );
+    }
     await rejects(
       () =>
         sim.authorised(
@@ -248,6 +253,18 @@ await runScenario('recovery-sim', async () => {
     const now = BigInt(sim.now);
     const sField = session.secretField;
     const before = sim.state.toString(false);
+    await rejects(
+      () => sim.recoverSubmit(birth.field, good, goodNext, now),
+      'recovery key mismatch',
+      'publication retires the birth recovery key',
+    );
+    const wrongEpoch = sim.recoverSubmitArgs(sField, good, goodNext, now, { epoch: sim.ledger().device_epoch + 1n });
+    await rejects(() => sim.call('recover_submit', ...wrongEpoch), 'stale epoch', 'a different signed epoch is rejected');
+    await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, now - 1n),
+      'now bound is in the past',
+      'a correctly signed submission past its deadline is rejected',
+    );
     await rejects(
       () => sim.recoverSubmit(sField, good, goodNext, now, a => { a[10] = goodNext; return a; }),
       'recovery key mismatch',
@@ -453,6 +470,11 @@ await runScenario('recovery-sim', async () => {
     assert(l.pending_recovery === false && eqBytes(l.pending_recovery_key_hash, new Uint8Array(32)), 'pending record cleared');
     assert(l.recovery_phi_len === 0n, 'the published vector is retired with its secret');
     assert(eqBytes(l.recovery_key_hash, recoveryKeyHash(successorRecoveryPk)), 'the recovery key rotated to the successor');
+    await rejects(
+      () => sim.recoverSubmit(session.secretField, JubjubDevice.generate(), JubjubDevice.generate().pk, BigInt(sim.now)),
+      'recovery key mismatch',
+      'finalisation retires the previous session key even when signing at the new epoch',
+    );
 
     step('the epoch bump revokes every prior device (AUTH-6)');
     sim.adoptRecoveredDevice(successor);

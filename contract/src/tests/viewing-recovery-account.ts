@@ -33,7 +33,7 @@ function fixture() {
     beforeLedgerRead?: (count: number) => void | Promise<void>;
   } = {};
   const provider = {
-    forContract() { return this; },
+    forContract(target: string) { assert.equal(target, address); return this; },
     async get() { counts.privateReads++; await hooks.beforePrivateGet?.(); return copy(state); },
     async set(_id: string, value: MultiCoinStore) {
       counts.privateWrites++; await hooks.beforePrivateSet?.(); state = copy(value); await hooks.afterPrivateSet?.();
@@ -221,7 +221,7 @@ async function generatedFixture() {
   const counts = { submits: 0, writes: 0 };
   let lostAcknowledgement = false;
   const providers = { privateStateProvider: {
-    forContract() { return this; },
+    forContract(target: string) { assert.equal(target, sim.addressHex); return this; },
     async get() { return copy(sim.privateState); },
     async set(_id: string, value: MultiCoinStore) { counts.writes++; sim.privateState = copy(value); },
   } };
@@ -295,12 +295,29 @@ test('publishRecoverySession rejects invalid or reused keys before prompting the
   assert.deepEqual(f.sim.ledger().recovery_key_hash, recoveryKeyHash(fresh));
 });
 
-test('recoverSubmit rejects invalid or reused successor recovery keys before dispatch', async () => {
+test('publication retains the checked key while the passkey is signing', async t => {
+  const f = await generatedFixture();
+  const { device } = await f.account.addDevice(f.sim.device, softwarePasskey().device);
+  const recoveryPk = { ...recoveryKey(83n).pk };
+  const expected = recoveryKeyHash(recoveryPk);
+  const sign = device.sign.bind(device);
+  t.mock.method(device, 'sign', (...args: Parameters<typeof sign>) => {
+    recoveryPk.x += 2n;
+    return sign(...args);
+  });
+  await f.account.publishRecoverySession(device, {
+    recoveryPk, sessionNonce: bytes(16), phi: [1n], wrap: new Uint8Array(64),
+  });
+  assert.deepEqual(f.sim.ledger().recovery_key_hash, expected);
+});
+
+test('recoverSubmit rejects a wrong secret or invalid or reused successor key before dispatch', async () => {
   const f = await generatedFixture();
   await f.account.publishViewingRecoverySession(f.sim.device, f.options);
   const { JubjubDevice } = await import('../wallet/signer.js');
   const before = f.counts.submits, fresh = recoveryKey(83n).pk, successor = new JubjubDevice(79n);
   const submit = (pk: JubjubPoint) => f.account.recoverSubmit(f.options.recoverySecret, successor, pk, BigInt(f.sim.now));
+  await assert.rejects(f.account.recoverSubmit(fieldToBytes(47n), successor, fresh, BigInt(f.sim.now)), /recovery key mismatch/);
   for (const pk of invalidRecoveryKeys(fresh)) await assert.rejects(submit(pk), /invalid successor recovery key/);
   await assert.rejects(submit(recoveryKey(f.options.recoverySecret).pk), /successor recovery key equals/);
   assert.equal(f.counts.submits, before);

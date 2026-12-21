@@ -1,0 +1,294 @@
+// Uses real ledger state/VK decoding and the SDK submission pipeline. Provider
+// transport/proving seams are mocks; these checks do not establish finality.
+import type { FinalizedTx } from '@midnightntwrk/midnight-js-types';
+import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
+import { contractRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { CompiledContract } from '@midnightntwrk/compact-js';
+import test from 'node:test';
+import { ContractState as RuntimeContractState, ChargedState, CompactTypeUnsignedInteger, StateValue, createConstructorContext } from '@midnight-ntwrk/compact-runtime';
+import {
+  ContractDeploy, ContractMaintenanceAuthority, ContractOperation, ContractState, Intent, Transaction,
+  sampleSigningKey, signatureVerifyingKey, sampleEncryptionPublicKey, type SigningKey,
+} from '@midnightntwrk/ledger-v9';
+import { allCircuits, armCircuits, planWaves, resumeAccountInWaves, VERIFIER_BYTE_BUDGET, type WaveDeploymentCheckpoint } from '../wallet/wave-deploy.js';
+import { Contract, pureCircuits } from '../wallet/contract.js';
+import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
+import { CustodyAccount } from '../wallet/account.js';
+import { generateEncKeyPair } from '../wallet/inbox.js';
+import { fieldToBytes } from '../wallet/recovery.js';
+import { recoveryKeyHash } from '../wallet/recovery-gate.js';
+import { readAccountLedger } from '../wallet/account-ledger.js';
+import { TEST_RP, TEST_ORIGIN } from './p256-fixtures.js';
+import { TemporaryBootstrapKey } from '../wallet/signed-bootstrap.js';
+import { JubjubDevice } from '../wallet/signer.js';
+
+const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
+const shortObservation = { observationTimeoutMs: 20, pollIntervalMs: 1 };
+// Allow delayed-visibility fixtures to tolerate timer scheduling under CI load.
+const observationGrace = { observationTimeoutMs: 1_000, pollIntervalMs: 1 };
+// These tests compare two distinct serialised verifier keys without proving.
+// Use the same committed fixture directory as the grant-authentication tests.
+const fixtures = new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/', import.meta.url);
+const verifier = new Uint8Array(readFileSync(new URL('deposit.verifier', fixtures)));
+const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', fixtures)));
+function operation(bytes = verifier) {
+  const result = new ContractOperation(); result.verifierKey = bytes; return result;
+}
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 9n) {
+  const key = sampleSigningKey();
+  const birth = await new Contract(makeWitnesses()).initialState(
+    createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
+    new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.recovery_key_hash_with_jubjub(pureCircuits.compute_public_point_with_jubjub(1n)),
+    new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
+  );
+  if (schema < 9n) {
+    // Schema 8 already has the current row sizes. Change only spec_version
+    // in that fixture to make sure the version guard runs after the shape check.
+    const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!);
+    const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
+    cells[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(schema) });
+    if (schema < 8n) {
+      const uint8 = new CompactTypeUnsignedInteger(0xffn, 1);
+      if (schema < 7n) cells[8] = StateValue.newCell({ alignment: uint8.alignment(), value: uint8.toValue(0n) });
+      const uint64 = new CompactTypeUnsignedInteger(0xffff_ffff_ffff_ffffn, 8);
+      cells[9] = StateValue.newCell({ alignment: uint64.alignment(), value: uint64.toValue(0n) });
+    }
+    const sizes = schema === 8n ? [4, 15, 15] : schema === 7n ? [1, 15, 15] : schema === 6n ? [14, 15] : [12, 15];
+    const row = (values: StateValue[]) => values.reduce((a, v) => a.arrayPush(v), StateValue.newArray());
+    birth.currentContractState.data = new ChargedState(row(sizes.map(n => row(cells.splice(0, n)))));
+  }
+  const initial = new ContractState();
+  initial.data = ContractState.deserialize(birth.currentContractState.serialize()).data;
+  initial.maintenanceAuthority = new ContractMaintenanceAuthority([signatureVerifyingKey(key)], 1, 0n);
+  initial.setOperation('deposit_unshielded', operation());
+  if (historicalSignedFirst) initial.setOperation('activate_initial_passkey', operation());
+  const deploy = new ContractDeploy(initial);
+  const checkpoint: WaveDeploymentCheckpoint = { version: 1, address: String(deploy.address),
+    initialState: initial.serialize(), deploymentIntent: Intent.new(new Date(Date.now() + 60000)).addDeploy(deploy).serialize(),
+    privateStateId: 'bootstrap-checkpoint-test', firstArm: 'p256', retireAuthority: true };
+  return { checkpoint, key, initial, ...transport(initial, key) };
+}
+
+function transport(initial?: ContractState, key?: SigningKey) {
+  let live = initial && ContractState.deserialize(initial.serialize());
+  let storedKey = key;
+  const submitted: FinalizedTx[] = [];
+  const scopes: string[] = [];
+  let submit = async (_payload: FinalizedTx): Promise<string> => { throw new Error('unexpected submission'); };
+  const providers = {
+    config: { networkId: 'undeployed', ttlSeconds: 60 },
+    zkConfigProvider: { getArtifactRuntimeVersion: async () => '0.22.0', getVerifierKey: async () => verifier },
+    publicDataProvider: { queryLatestProtocolVersion: async () => 2_000_000,
+      queryBlock: async () => ({ height: 0, hash: '01'.repeat(32), protocolVersion: 2_000_000 }),
+      queryContractState: async () => live && contractRead(live),
+      watchForTxData: async (_id: string) => ({ era: 'v9', tx: submitted.at(-1), status: 'SucceedEntirely' }) },
+    privateStateProvider: {
+      getSigningKey: async () => storedKey,
+      forContract(address: string) { scopes.push(address); return this; },
+      async setSigningKey() {}, async set() {},
+    },
+    proofProvider: { supportedEras: ['v9'], proveTx: simulateProof },
+    walletProvider: { supportedEras: ['v9'], balanceTx: simulateBalance,
+      getCoinPublicKey: () => '00'.repeat(32), getEncryptionPublicKey: () => sampleEncryptionPublicKey() },
+    midnightProvider: { supportedEras: ['v9'], submitTx: async (payload: FinalizedTx) => { submitted.push(payload); return submit(payload); } },
+  };
+  return { providers, submitted, scopes, setSubmit: (fn: typeof submit) => { submit = fn; },
+    live: () => live!, setLive: (value: ContractState | undefined) => { live = value; },
+    setKey: (value: typeof key | undefined) => { storedKey = value; } };
+}
+
+function deployment(payload: FinalizedTx) {
+  const actions = [...payload.deserialize({ v9: Transaction }).intents.values()].flatMap(intent => intent.actions);
+  assert.equal(actions.length, 1);
+  assert.ok(actions[0] instanceof ContractDeploy);
+  return actions[0];
+}
+
+for (const schema of [4n, 5n, 6n, 7n, 8n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
+  const f = await fixture(1n, true, schema);
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate),
+    schema === 8n ? /schema 9 required, found 8/ : /expected a schema 9 account layout/);
+  assert.equal(f.submitted.length, 0);
+});
+
+test('B11: a complete retired deployment resumes without its erased maintenance key', async () => {
+  const f = await fixture();
+  for (const id of allCircuits()) f.live().setOperation(id, operation());
+  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
+  // Actual ledger API supplies named operations and raw VKs as expected.
+  assert.deepEqual(f.live().operations().sort(), allCircuits().sort());
+  assert.deepEqual(f.live().operation('activate_initial_passkey')!.verifierKey, verifier);
+  f.setKey(undefined);
+  assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint), f.checkpoint.address);
+});
+
+test('B11: partial deployment cannot proceed after key loss or premature authority retirement', async () => {
+  const f = await fixture(); f.setKey(undefined);
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint), /no usable maintenance/);
+  f.setKey(f.key); f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 1n);
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint), /no usable maintenance/);
+  f.setLive(undefined); f.setKey(undefined);
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, immediate), /missing retained maintenance key/);
+});
+
+test('B11: checkpoint identity, installed verifier substitutions and extra operations reject before submission', async () => {
+  const f = await fixture();
+  await assert.rejects(() => resumeAccountInWaves(f.providers, { ...f.checkpoint, address: '00'.repeat(32) }), /address mismatch/);
+  const alteredInitial = ContractState.deserialize(f.checkpoint.initialState);
+  alteredInitial.setOperation('activate_initial_passkey', operation());
+  await assert.rejects(() => resumeAccountInWaves(f.providers, { ...f.checkpoint, initialState: alteredInitial.serialize() }), /initial state mismatch/);
+  f.live().setOperation('activate_initial_passkey', operation(otherVerifier));
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint), /unexpected deployed verifier/);
+  f.setLive(ContractState.deserialize(f.initial.serialize()));
+  f.live().setOperation('unexpected_takeover', operation());
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint), /unexpected deployed verifier/);
+});
+
+test('B11: maintenance identity and configured retirement policy are checked even for complete rosters', async () => {
+  const f = await fixture(); f.setKey(sampleSigningKey());
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint), /does not match deployment checkpoint/);
+  f.setKey(f.key);
+  for (const id of allCircuits()) f.live().setOperation(id, operation());
+  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([signatureVerifyingKey(sampleSigningKey())], 1, 3n);
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint), /deployed maintenance authority/);
+  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 4n);
+  await assert.rejects(() => resumeAccountInWaves(f.providers, { ...f.checkpoint, retireAuthority: false }), /unexpected retired/);
+});
+
+test('mode-0 wave 1 prioritises usable first-arm operations; mode 1 prioritises signed activation', () => {
+  const sizes = new Map(allCircuits().map(id => [id, Math.floor(VERIFIER_BYTE_BUDGET / 9)]));
+  for (const arm of ['jubjub', 'k256', 'p256'] as const) {
+    const legacy = planWaves(sizes, arm), signed = planWaves(sizes, arm, true, 1n);
+    assert.deepEqual(legacy, planWaves(sizes, arm, true, 0n), 'default remains legacy mode');
+    assert.equal(legacy[0].circuits.includes('activate_initial_passkey'), false);
+    assert.equal(signed[0].circuits[2], 'activate_initial_passkey');
+    assert.equal(legacy[0].circuits.includes(`activate_initial_device_with_${arm}`), true);
+    assert.equal(signed[0].circuits.some(id => id.startsWith('activate_initial_device_')), false);
+    const countUsableArm = (ids: string[]) => ids.filter(id => armCircuits(arm).slice(1).includes(id)).length;
+    assert.equal(countUsableArm(legacy[0].circuits), countUsableArm(signed[0].circuits),
+      'each mode spends one activation slot and retains the same usable first-arm capacity');
+    for (const waves of [legacy, signed]) {
+      assert.deepEqual(waves.flatMap(wave => wave.circuits).sort(), allCircuits().sort());
+      assert.ok(waves.every(wave => wave.verifierBytes <= VERIFIER_BYTE_BUDGET));
+      assert.deepEqual(waves.filter(wave => wave.retiresAuthority), [waves.at(-1)]);
+    }
+  }
+  assert.throws(() => planWaves(sizes, 'p256', true, 2n), /unsupported bootstrap mode/);
+});
+
+test('B11: earlier mode-0 checkpoints retain their original intent/address despite revised wave ordering', async () => {
+  const f = await fixture(0n, true);
+  const before = new Uint8Array(f.checkpoint.deploymentIntent);
+  for (const id of allCircuits()) f.live().setOperation(id, operation());
+  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
+  f.setKey(undefined);
+  assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint), f.checkpoint.address);
+  assert.deepEqual(f.checkpoint.deploymentIntent, before);
+  assert.equal('bootstrapMode' in f.checkpoint, false, 'mode comes from the original constructor state');
+});
+
+function completeDeployment(f: Awaited<ReturnType<typeof fixture>>) {
+  for (const id of allCircuits()) f.live().setOperation(id, operation());
+  f.live().maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 6n);
+}
+
+for (const retainedKey of [true, false]) test(`B11: an in-flight deployment becomes visible before another submission (retained key=${retainedKey})`, async () => {
+  const f = await fixture(); completeDeployment(f); if (!retainedKey) f.setKey(undefined);
+  let reads = 0;
+  f.providers.publicDataProvider.queryContractState = async () => ++reads < 3 ? undefined : contractRead(f.live());
+  assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint, observationGrace), f.checkpoint.address);
+  assert.equal(f.submitted.length, 0);
+  assert.ok(reads >= 3);
+});
+
+for (const outcome of ['accepted', 'duplicate rejection', 'duplicate failed status'] as const) {
+  test(`B11: resume observes indexed deployment after ${outcome}`, async () => {
+    const f = await fixture(); completeDeployment(f);
+    let afterSubmitReads = 0;
+    f.providers.publicDataProvider.queryContractState = async () =>
+      !f.submitted.length || ++afterSubmitReads < 3 ? undefined : contractRead(f.live());
+    f.setSubmit(async payload => {
+      assert.equal(String(deployment(payload).address), f.checkpoint.address, 'reuses the original deployment identity');
+      if (outcome === 'duplicate rejection') throw new Error('SubmissionError: contract already exists');
+      return 'deployment-test';
+    });
+    if (outcome === 'duplicate failed status') {
+      f.providers.publicDataProvider.watchForTxData = async () => ({ era: 'v9', tx: f.submitted.at(-1), status: 'FailEntirely' });
+    }
+    assert.equal(await resumeAccountInWaves(f.providers, f.checkpoint, observationGrace), f.checkpoint.address);
+    assert.equal(f.submitted.length, 1, 'no blind duplicate/dust retry');
+    assert.ok(afterSubmitReads >= 3);
+  });
+}
+
+test('B11: an unobserved failed submission retains the SDK refusal', async () => {
+  const f = await fixture(); f.setLive(undefined);
+  const refusal = new Error('SubmissionError: fee budget exhausted');
+  f.setSubmit(async () => { throw refusal; });
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, immediate), error =>
+    error instanceof ProviderFailedError && error.method === 'submitTx' && String(error.cause).includes(refusal.message));
+  assert.equal(f.submitted.length, 1);
+});
+
+test('B11: accepted but unobserved deployment times out without another submission', async () => {
+  const f = await fixture(); f.setLive(undefined); f.setSubmit(async () => 'deployment-test');
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, shortObservation), /not yet observed; retain checkpoint/);
+  assert.equal(f.submitted.length, 1);
+});
+
+test('B11: a duplicate rejection cannot conceal an unexpected deployed verifier', async () => {
+  const f = await fixture(); completeDeployment(f);
+  f.live().setOperation('activate_initial_passkey', operation(otherVerifier));
+  f.providers.publicDataProvider.queryContractState = async () => f.submitted.length ? contractRead(f.live()) : undefined;
+  f.setSubmit(async () => { throw new Error('SubmissionError: contract already exists'); });
+  await assert.rejects(() => resumeAccountInWaves(f.providers, f.checkpoint, immediate), /unexpected deployed verifier/);
+  assert.equal(f.submitted.length, 1);
+});
+
+// The committed fixture key is sufficient to encode an initial deployment.
+// Stop at the transport boundary. Updating the verifier roster needs the actual
+// generated keys and is covered by signed-bootstrap-wave.ts.
+for (const mode of ['fixed', 'passkey'] as const) for (const supplied of [true, false]) {
+  test(`${mode} deployment encodes the ${supplied ? 'supplied' : 'default'} recovery configuration in wave 1`, async () => {
+    const managed = new URL('../../contracts/managed/account/', import.meta.url);
+    const compiled = CompiledContract.make('account', Contract).pipe(
+      CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets(fileURLToPath(managed)));
+    const hash = new Uint8Array(32).fill(1);
+    const network = { caip2Id: 'midnight:undeployed', genesisHash: hash, anchorHeight: 0n, anchorHash: hash };
+    const recovery = supplied ? { recoveryPk: new JubjubDevice(23n).pk, wrap: new Uint8Array(64).fill(5), vetoWindowSeconds: 77n } : undefined;
+    const enc = generateEncKeyPair();
+    const f = transport();
+    f.setSubmit(async () => { throw new Error('captured deployment'); });
+    const deploy = mode === 'fixed'
+      ? CustodyAccount.deployDormant(f.providers, compiled, JubjubDevice.generate(), enc, { recovery })
+      : CustodyAccount.deployPasskeyDormant(f.providers, compiled, TemporaryBootstrapKey.generate(), enc, {
+        recovery, network, rpId: TEST_RP, origin: TEST_ORIGIN, observeNetwork: async () => network,
+        verifyDeployment: async () => {}, persist: async () => {},
+      });
+    await assert.rejects(deploy, error => error instanceof ProviderFailedError &&
+      error.method === 'submitTx' && String(error.cause).includes('captured deployment'));
+    assert.equal(f.submitted.length, 1);
+    const [payload] = f.submitted;
+    const deployAction = deployment(payload);
+    // Only signed bootstrap persists its checkpoint before submission.
+    assert.deepEqual(f.scopes, mode === 'passkey' ? [String(deployAction.address)] : []);
+    const birth = readAccountLedger(RuntimeContractState.deserialize(deployAction.initialState.serialize()).data);
+    assert.equal(birth.bootstrap_mode, mode === 'fixed' ? 0n : 1n);
+    assert.equal(birth.veto_window, recovery?.vetoWindowSeconds ?? 259200n);
+    assert.deepEqual(birth.recovery_wrap, recovery?.wrap ?? new Uint8Array(64));
+    assert.equal(birth.recovery_key_hash.length, 32);
+    assert.ok(birth.recovery_key_hash.some(byte => byte !== 0));
+    if (recovery) {
+      const { recoveryPk } = recovery;
+      const digest = recoveryKeyHash(recoveryPk);
+      assert.deepEqual(birth.recovery_key_hash, digest);
+      const publicBytes = Buffer.from(payload.serialize());
+      assert.ok(publicBytes.includes(Buffer.from(digest)));
+      assert.ok(!publicBytes.includes(Buffer.from(fieldToBytes(recoveryPk.x))));
+      assert.ok(!publicBytes.includes(Buffer.from(fieldToBytes(recoveryPk.y))));
+    }
+  });
+}
