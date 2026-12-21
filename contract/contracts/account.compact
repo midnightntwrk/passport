@@ -3111,6 +3111,7 @@ export pure circuit recovery_key_hash_with_jubjub(pk: JubjubPoint): Bytes<32> {
 circuit checked_recovery_key_hash_with_jubjub(pk: JubjubPoint): Bytes<32> {
   require_live_jubjub_point(pk);
   const digest = recovery_key_hash_with_jubjub(pk);
+  // For defence in depth, reject the all-zero digest reserved for an empty pending slot.
   assert(digest != pad(32, ""), "empty recovery key hash");
   return digest;
 }
@@ -3433,7 +3434,8 @@ export circuit recover_finalise(): [] {
   assert(pending_recovery, "no recovery pending");
   // Block time >= pending_not_before, as the negation of the strict bound.
   assert(!kernel.blockTimeLessThan(pending_not_before), "veto window still open");
-  // Submission validated the private point. Anyone can finalise without it.
+  // Submission validated the private point and its digest. For defence in depth,
+  // recheck that the pending slot is nonempty before promoting its hash.
   assert(pending_recovery_key_hash != pad(32, ""), "empty pending recovery key hash");
   assert(device_epoch < 0xffffffff, "device epoch exhausted");
   device_epoch = ((device_epoch + (1 as Uint<32>)) as Uint<32>);
