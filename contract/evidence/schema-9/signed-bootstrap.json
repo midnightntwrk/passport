@@ -1,0 +1,320 @@
+{
+  "testId": "signed-bootstrap",
+  "name": "conformance",
+  "fileName": "signed-bootstrap-conformance.json",
+  "description": "Signed-bootstrap proof, interrupted deployment and approval resume, deposits, recovery veto, custody and device lifecycle on node",
+  "verdict": "PASS",
+  "note": "Fresh generated artifacts and accepted transactions. OpenSSL software passkey; mocked/host negatives are identified separately. Not a formal proof of soundness.",
+  "details": {
+    "account": "7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859",
+    "network": {
+      "caip2Id": "midnight:undeployed",
+      "genesis": "f3a7309e820d5aacbdbca8d8ce06df3e69868d42b10139eb4cd95e707360f18d"
+    },
+    "provenance": {
+      "sourceRevision": "fde84d6658896b0905ad0f54afdf25d9be87ffdc",
+      "sources": {
+        "account.compact": "7f874facd8a2771b5dcd3105205612a8cec94e33bc9d6fbb55c326fdf8a92ed2",
+        "account-bootstrap.compact": "33af8e8d48a6c0119c1410e548ea025f872a9036668d83ce9672977897618ef9",
+        "account-p256.compact": "d9893a27477f13baa268b00dcc65f76bb0646e925e2321331ce1e43bbe597edc",
+        "account-auth-grants.compact": "f7e0dbb80cf4e3ad0211ba1fac6df0b74b02a3fd1e28aa355183b1868f6e66de",
+        "account-auth-grant-use.compact": "8e9d0b0ff1decda055263a38ba46e1d90c4e8f631c12f168a9140ac0a2c95a08",
+        "webauthn.compact": "91f6fd20efe297dd28923d39d2ad5752e4a57e855e5b6dd18e137381c5dda4f0"
+      },
+      "compiled": {
+        "compiler-version": "0.37.0",
+        "compiler-commit": "60d8bf03033698ffcad47d905f861fcfae639859",
+        "language-version": "0.29.0",
+        "runtime-version": "0.22.0",
+        "proofCircuitCount": 73,
+        "contractInfo": {
+          "bytes": 354357,
+          "sha256": "ad3b8a3e03b7b0c59fcefc2f385f7a5aeba37417cfa688350ecd8787ea62774d"
+        }
+      },
+      "assets": {
+        "contract/index.js": {
+          "bytes": 2507454,
+          "sha256": "f6f49ab8bfc3aa01bfe00bc0f99721097cb17550fb087ab5107d57b6be53bbb8"
+        },
+        "zkir/activate_initial_passkey.zkir": {
+          "bytes": 238136,
+          "sha256": "3607fbfeca88d86d2dbc1144dfb1309469795824c4ff26c9b9e8fc0c98ec8c1e"
+        },
+        "keys/activate_initial_passkey.prover": {
+          "bytes": 495008848,
+          "sha256": "5ba94b13a8d9b2418ebb8287dac9a98ec5265c45997397432a79728ce8085497"
+        },
+        "keys/activate_initial_passkey.verifier": {
+          "bytes": 2889,
+          "sha256": "9ccb381c0df4b7b1f59fc954940ec5aa7952c098a5ee08600d2117e6a60eeb2c"
+        }
+      },
+      "k": 18,
+      "rows": 227360
+    },
+    "samples": [
+      {
+        "label": "deposit_unshielded after approval",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/deposit_unshielded?vk=af0919a4c30ffe44882aeace60812164bc486cc12f221d6679b96db01c0418ae",
+        "milliseconds": 88.35129200003576,
+        "proofBytes": 3852
+      },
+      {
+        "label": "recover_submit before activation",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/recover_submit?vk=95ebcbdfeb8b2ecc57aafd88039565cec53b00285771b408367edde08a310e3f",
+        "milliseconds": 8178.042791999993,
+        "proofBytes": 5772
+      },
+      {
+        "label": "activate_initial_passkey from retained approval",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/activate_initial_passkey?vk=9ccb381c0df4b7b1f59fc954940ec5aa7952c098a5ee08600d2117e6a60eeb2c",
+        "milliseconds": 44461.71075000003,
+        "proofBytes": 6460
+      },
+      {
+        "label": "recover_cancel_with_p256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/recover_cancel_with_p256?vk=41d4076fc2b5cdb05b3f6666e3ccd6c4ed59fc8da092ef210b3ee136c9bb8ce6",
+        "milliseconds": 42468.75795900001,
+        "proofBytes": 6364
+      },
+      {
+        "label": "add K256 publisher",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/add_device_with_p256?vk=7336f3bcd4ab33e77128a8971c80e7e87f25cd9ab90059ef5167a639c5e63b38",
+        "milliseconds": 42822.57649999997,
+        "proofBytes": 6364
+      },
+      {
+        "label": "publish_recovery_session_with_p256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/publish_recovery_session_with_p256?vk=bbd1e02629c4280233603202ffeec4141988d715c8ff43b5356744c0a94901a7",
+        "milliseconds": 44522.25783300004,
+        "proofBytes": 6460
+      },
+      {
+        "label": "publish_recovery_session_with_k256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/publish_recovery_session_with_k256?vk=9cbfc8fa64a5c4b9608fee9619d87a0904d0c405210a4736802ffaf3ff8fb2a9",
+        "milliseconds": 21774.171915999963,
+        "proofBytes": 6460
+      },
+      {
+        "label": "remove K256 publisher",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/remove_device_with_p256?vk=831586de0bc96e054b7743341034cadfee46b5f63cff4a9c5dc74620b3d5efd0",
+        "milliseconds": 43186.164541000035,
+        "proofBytes": 6364
+      },
+      {
+        "label": "rotate_enc_key_with_p256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/rotate_enc_key_with_p256?vk=6ad848beb104cae1959b308d954b618ad9885a2e3fc2c62c1db75504c5d7c800",
+        "milliseconds": 43206.944625000004,
+        "proofBytes": 6364
+      },
+      {
+        "label": "withdraw_unshielded_with_p256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/withdraw_unshielded_with_p256?vk=477199884876cc20599902efad34df41a2d9834206242ca93fe1d900d76d6fac",
+        "milliseconds": 42194.64895900001,
+        "proofBytes": 6364
+      },
+      {
+        "label": "add_device_with_p256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/add_device_with_p256?vk=7336f3bcd4ab33e77128a8971c80e7e87f25cd9ab90059ef5167a639c5e63b38",
+        "milliseconds": 42575.43637500005,
+        "proofBytes": 6364
+      },
+      {
+        "label": "withdraw_unshielded_with_jubjub",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/withdraw_unshielded_with_jubjub?vk=840082b66273ddf1b4db981f383c9ed768d9bc2c0c7064c3254b470272e3b793",
+        "milliseconds": 7703.9217079998925,
+        "proofBytes": 5772
+      },
+      {
+        "label": "remove_device_with_p256",
+        "keyLocation": "contract:7db4cb4b631ae596d0e9173fba7c0cbeafff69b7e3ed114a4a1432910f23e859/remove_device_with_p256?vk=831586de0bc96e054b7743341034cadfee46b5f63cff4a9c5dc74620b3d5efd0",
+        "milliseconds": 34668.30016700004,
+        "proofBytes": 6364
+      }
+    ],
+    "transactions": [
+      {
+        "label": "mint non-native custody fixture",
+        "txId": "0077f66bb16c3ae046c0c51e76281e7d8536762c5d595135622252458bd02e2525",
+        "status": "SUCCESS",
+        "blockHeight": 277
+      },
+      {
+        "label": "deposit_unshielded after approval",
+        "txId": "00913f5a381ac8e51c1e41358da7aef41b07a52ca9be8c0419350bbd1e6e1cb639",
+        "status": "SUCCESS",
+        "blockHeight": 282
+      },
+      {
+        "label": "recover_submit before activation",
+        "txId": "000c110e8193bc59f6b4a9347cb070fec63d3d466ff50e211de964ac0a65c9a306",
+        "status": "SUCCESS",
+        "blockHeight": 287
+      },
+      {
+        "label": "activate_initial_passkey from retained approval",
+        "txId": "00195448190aa1ee4ae5998ee8d11895431fcf03a4f20a41ce9b81fff7c695e1c2",
+        "status": "SUCCESS",
+        "blockHeight": 298
+      },
+      {
+        "label": "recover_cancel_with_p256",
+        "txId": "0087622dcd244e7f4a269d83debf4936cc2c9175b21ef5fa0f775954735fbd7915",
+        "status": "SUCCESS",
+        "blockHeight": 308
+      },
+      {
+        "label": "add K256 publisher",
+        "txId": "004201bd6e14696bd51ae85b9b4da191ae8b9d9e5349a7e81215af4a1b1098bb8d",
+        "status": "SUCCESS",
+        "blockHeight": 318
+      },
+      {
+        "label": "publish_recovery_session_with_p256",
+        "txId": "0004acdbbea87b3139c79cae812a262f955f72ea4b8b0cd07dc085f2cb78f969f3",
+        "status": "SUCCESS",
+        "blockHeight": 329
+      },
+      {
+        "label": "publish_recovery_session_with_k256",
+        "txId": "00474605875cb1d1ab35f3fd95760cea7ce168e01f796f4c40f8c42828f9a44384",
+        "status": "SUCCESS",
+        "blockHeight": 336
+      },
+      {
+        "label": "remove K256 publisher",
+        "txId": "00c854f191bc9cd3361f6f78d11a705527a99e1d91c9eec482d388873183e6b73d",
+        "status": "SUCCESS",
+        "blockHeight": 347
+      },
+      {
+        "label": "rotate_enc_key_with_p256",
+        "txId": "006e2eba71fc7e5c9ca556bf64d8198e1c5d4164a75a013f0a0678f8055dffef3d",
+        "status": "SUCCESS",
+        "blockHeight": 358
+      },
+      {
+        "label": "withdraw_unshielded_with_p256",
+        "txId": "00c30f00cc8dbcac82e0eca077014bb0e61f6dcbdb2d2a8db66fe1ca2e52cf9db9",
+        "status": "SUCCESS",
+        "blockHeight": 368
+      },
+      {
+        "label": "add_device_with_p256",
+        "txId": "007403705f61d49a78dde7caa8b84bef92d7f69fbc84af449d6e8b4c35bb7787bd",
+        "status": "SUCCESS",
+        "blockHeight": 379
+      },
+      {
+        "label": "withdraw_unshielded_with_jubjub",
+        "txId": "007f992f6dd36f4e24db9c1e644f52562134e3b0c11a0f0e0de67072f37e16a229",
+        "status": "SUCCESS",
+        "blockHeight": 383
+      },
+      {
+        "label": "remove_device_with_p256",
+        "txId": "00def6c68d302779485af69fbfbcfd9086ff4579a08db5bce9e8346f645becbe51",
+        "status": "SUCCESS",
+        "blockHeight": 392
+      }
+    ],
+    "savedApprovalAfterKeyErasure": true,
+    "resumedDeploymentCheckpoint": true,
+    "completeVerifierRoster": [
+      "deposit_unshielded",
+      "deposit_shielded",
+      "activate_initial_passkey",
+      "activate_initial_device_with_k256",
+      "withdraw_unshielded_with_k256",
+      "withdraw_unshielded_to_contract_with_k256",
+      "append_inbox_with_k256",
+      "withdraw_shielded_with_k256",
+      "withdraw_shielded_to_contract_with_k256",
+      "rotate_enc_key_with_k256",
+      "add_device_with_k256",
+      "remove_device_with_k256",
+      "propose_rotation_with_k256",
+      "confirm_rotation_with_k256",
+      "activate_initial_device_with_jubjub",
+      "withdraw_unshielded_with_jubjub",
+      "withdraw_unshielded_to_contract_with_jubjub",
+      "append_inbox_with_jubjub",
+      "withdraw_shielded_with_jubjub",
+      "withdraw_shielded_to_contract_with_jubjub",
+      "rotate_enc_key_with_jubjub",
+      "add_device_with_jubjub",
+      "remove_device_with_jubjub",
+      "propose_rotation_with_jubjub",
+      "confirm_rotation_with_jubjub",
+      "activate_initial_device_with_p256",
+      "withdraw_unshielded_with_p256",
+      "withdraw_unshielded_to_contract_with_p256",
+      "append_inbox_with_p256",
+      "withdraw_shielded_with_p256",
+      "withdraw_shielded_to_contract_with_p256",
+      "rotate_enc_key_with_p256",
+      "add_device_with_p256",
+      "remove_device_with_p256",
+      "propose_rotation_with_p256",
+      "confirm_rotation_with_p256",
+      "withdraw_unshielded_with_grant_k256",
+      "withdraw_unshielded_to_contract_with_grant_k256",
+      "withdraw_shielded_with_grant_k256",
+      "withdraw_shielded_to_contract_with_grant_k256",
+      "issue_grant_with_k256",
+      "issue_grant_v3_with_k256",
+      "revoke_grant_with_k256",
+      "revoke_all_grants_with_k256",
+      "withdraw_unshielded_with_grant_jubjub",
+      "withdraw_unshielded_to_contract_with_grant_jubjub",
+      "withdraw_shielded_with_grant_jubjub",
+      "withdraw_shielded_to_contract_with_grant_jubjub",
+      "issue_grant_with_jubjub",
+      "issue_grant_v3_with_jubjub",
+      "revoke_grant_with_jubjub",
+      "revoke_all_grants_with_jubjub",
+      "withdraw_unshielded_with_grant_p256",
+      "withdraw_unshielded_to_contract_with_grant_p256",
+      "withdraw_shielded_with_grant_p256",
+      "withdraw_shielded_to_contract_with_grant_p256",
+      "issue_grant_with_p256",
+      "issue_grant_v3_with_p256",
+      "revoke_grant_with_p256",
+      "revoke_all_grants_with_p256",
+      "recover_submit",
+      "recover_finalise",
+      "publish_recovery_session_with_k256",
+      "recover_cancel_with_k256",
+      "publish_recovery_session_with_jubjub",
+      "recover_cancel_with_jubjub",
+      "publish_recovery_session_with_p256",
+      "recover_cancel_with_p256",
+      "issue_auth_grant_with_k256",
+      "issue_auth_grant_with_jubjub",
+      "issue_auth_grant_with_p256",
+      "authenticate_with_grant_jubjub",
+      "authenticate_with_grant_k256"
+    ],
+    "resumedAfterDeviceUseWithoutReceipt": true,
+    "custodyFixture": {
+      "kind": "faucet-minted non-native localnet token",
+      "color": "8faae807e45b3cdb5a17a4ef6be8a8cc64c6f1317bd4cb9ef0c9182948abcee9",
+      "deposited": "1000",
+      "remaining": "800"
+    },
+    "negativeEnforcingLayer": "host build; no negative proof submitted",
+    "notCovered": [
+      "physical browser/synced-authenticator registration",
+      "identical-state cloned network distinction",
+      "formal soundness proof",
+      "on-node recovery-finalise ordering (covered by offline state tests)"
+    ]
+  },
+  "ranAt": "2026-12-21T12:47:46.048Z",
+  "stack": {
+    "node": "midnightntwrk/midnight-node:2.1.300",
+    "indexer": "midnightntwrk/indexer-standalone:4.4.200",
+    "proofServer": "midnightntwrk/proof-server:9.0.2"
+  }
+}

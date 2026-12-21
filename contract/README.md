@@ -464,7 +464,7 @@ the first deployment transaction for fixed-key and signed-passkey accounts
 using fixture verifier keys and simulated providers.
 
 The manual [proof and localnet workflow](../.github/workflows/reference-localnet.yml)
-generates fresh keys. Its recovery receipt records the public transaction
+generates fresh keys. See the [schema 9 receipts and circuit sizes](evidence/schema-9/README.md). Its recovery receipt records the public transaction
 check for the pending hash and both private point encodings. The signed
 bootstrap receipt records K256 and P-256 publication proofs and confirmations.
 The [October ECC inventory](evidence/ecc-validation/README.md) and
