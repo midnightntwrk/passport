@@ -311,8 +311,8 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   });
   await t.test('ledger 8 parameters stop the payment before approval', async t => {
     const ledgerParameters = SerializedLedgerParameters.fromBytes('v8', Buffer.from(`${LEDGER_STATE_TAGS.LedgerParameters.v8}:`));
-    t.mock.method(providers.publicDataProvider, 'queryZSwapAndContractState',
-      async (address: string) => ({ ...publicRead(states.get(address)!), ledgerParameters }));
+    t.mock.method(providers.publicDataProvider, 'queryContractState',
+      async (address: string) => ({ ...contractRead(states.get(address)!), ledgerParameters }));
     const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
     order.length = 0;
     await assert.rejects(payFromWallet, /contract payment requires Ledger 9 parameters/);
