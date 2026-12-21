@@ -234,7 +234,8 @@ independent of the former shared-round read. Even on a warm account,
 same-colour credits and the next inbox position retain genuine conflicts.
 
 A separate [two-account payment receipt](evidence/deposit-freshness/payment-localnet.json)
-records its clean source commit and both accounts' verifier keys.
+was captured from clean source `c2b2ecf25ee2a5d910ee249c2ae71e7996536823`
+and records both accounts' verifier keys.
 The K256 payer approved a 10-unit withdrawal when it held 20 units and
 the payee held none. The payee then received a one-unit permissionless
 credit. The wallet built fresh payer and payee transcripts with the
@@ -243,8 +244,8 @@ original approval. The finalised transaction contains the payer's
 `deposit_unshielded` in one intent. The payer's balance and mirror went
 from 20 to 10 with nonce 0 to 1. The payee's balance and mirror went from
 1 to 11 with nonce unchanged. Both rounds advanced once. The node
-reported `SucceedEntirely` and charged 338,627,885,714,286 raw fee units.
-The recorded payment block 5841 was below finalised height 5842. The
+reported `SucceedEntirely` and charged 338,370,742,857,143 raw fee units.
+The recorded payment block 589 was below finalised height 599. The
 receipt and checker include the source file hashes and verify both
 accounts' 73 deployed keys against the keyed build. K256 payment and
 JubJub custody races were exercised on localnet. P-256 and the other

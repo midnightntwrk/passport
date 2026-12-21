@@ -6,10 +6,10 @@
   "note": "payee deposit and payment with one approval",
   "details": {
     "provenance": {
-      "gitCommit": "e74c2c54f09f16e12913aa59a8225632905600e4",
+      "gitCommit": "c2b2ecf25ee2a5d910ee249c2ae71e7996536823",
       "gitStatus": "",
       "sources": {
-        "contracts/account.compact": "0ee4fc8a82f7807dfaaa2586a6ce51aef54c4d4f91bb263cba5a02f2d409a1f3",
+        "contracts/account.compact": "3ecbffad3c144ad1e67df52a0cd52c24b25bd8f67a8438e11266b08df5bc1ff4",
         "contracts/account-p256.compact": "d9893a27477f13baa268b00dcc65f76bb0646e925e2321331ce1e43bbe597edc",
         "contracts/account-bootstrap.compact": "33af8e8d48a6c0119c1410e548ea025f872a9036668d83ce9672977897618ef9",
         "contracts/account-auth-grants.compact": "892731db42b1836679ccc6cd2a897a1d4ba7eba92f6d0f07aa5f668f91db4fc2",
@@ -19,14 +19,14 @@
         "package-lock.json": "d0f971e65c944bfd0e8e67a4455c0efeff622ec771a0615c4781c92469b9d29b",
         "src/wallet/account.ts": "9b2566d87666067065cb167d52f349f66cab02acbaa59549cd6665feb07801e1",
         "src/wallet/account-ledger.ts": "f7b120bad1af748b20348bea1c98cdbb56036922537e401153c66fbfcd8e83d3",
-        "src/wallet/unshielded-contract-payment.ts": "decc29347f574c3531b8672769b2a6deec364e46f95764833dd5e60a72a74d4b",
-        "src/wallet/dust-retry.ts": "16794c02b0ded5f393826df7f57ddcdf795099c8d4e3078624174822ecf6426f",
+        "src/wallet/unshielded-contract-payment.ts": "cea16e32e9913b644140e5c7a9659c49cbfd3c2f04874b78593cfdcaa46e0c20",
+        "src/wallet/dust-retry.ts": "948222e2884fa0bfc469da0a5918903102be5c8b46d3bbd8fc49509fd6805737",
         "src/tests/unshielded-contract-localnet.ts": "7f73ad96152c24da2c1357b59c7d23511c6e37a756149255f2c3431efb7d0ca4"
       },
       "deployment": {
-        "payer": "ad8178764740f0f050201d0877aace84581aa5826bd3f91180b3c5cbb802edd7",
-        "payee": "fce8399890b136a328234802bd134e4d8b02798117b55d43711c98f19faf6fa9",
-        "blockHash": "0fbb30a04b698fe9592a50161679e68f71d81346a81f2eac3fbc26aaf80dbe25",
+        "payer": "1aec96025a93109869200c571a45ca74cf31d3bdde6b2bff0e1e26d6ce354090",
+        "payee": "8abf2167097daaa6bac736b614e60ed9a48d26215436a927f31cf9e88a65c3a9",
+        "blockHash": "dd9c3db0eeebb7448e883a05488bdad80b579caf34e8287d5b91cc8fdd7286ee",
         "verifierKeySha256": {
           "activate_initial_device_with_jubjub": "e71637742ab62912c095b53550feb261feede9af533a42f49cc4947aba5731f9",
           "activate_initial_device_with_k256": "f1c530491cdea58e8dd995d2b045d068479d0423948da2f37bf520085576ff88",
@@ -107,22 +107,22 @@
     "observations": [
       {
         "stage": "deploy two reference accounts",
-        "payer": "ad8178764740f0f050201d0877aace84581aa5826bd3f91180b3c5cbb802edd7",
-        "payee": "fce8399890b136a328234802bd134e4d8b02798117b55d43711c98f19faf6fa9",
+        "payer": "1aec96025a93109869200c571a45ca74cf31d3bdde6b2bff0e1e26d6ce354090",
+        "payee": "8abf2167097daaa6bac736b614e60ed9a48d26215436a927f31cf9e88a65c3a9",
         "payerSchema": "10",
         "payeeSchema": "10"
       },
       {
         "stage": "payee deposit after payment approval",
-        "color": "fe9f56084f82d84c5fb7628ebb6f684fe1becc70902907492ab2b01d1cf3082a",
+        "color": "68b2bc23d358b0904fd086e0018f7d45896a7ffd645d9849bc6b7b717a6f8b94",
         "funding": {
-          "txId": "00188ac77754b85a09fbc5e3a118a4d7aa3d7495a91b8476c41c7fdb56da1b942e",
-          "txHash": "ac0d1475b521b1a5057973b9229f25b9ae90236b9be7244fe859e8b42d2ecfc0",
-          "blockHash": "71ec37a1cb1b0184c285eed8d12983a896fa22a0db50ce1e2a850e036419c747",
+          "txId": "005fa5c2f5afe4ca3b04a1e14cc08a48bff830d8c5863abbb88622cc548b685ce1",
+          "txHash": "4be412f8b4ea8447200a4b272c837acd124718331aebf991ca0e1bd966ad63f9",
+          "blockHash": "97e2641b0ca90929808f86c0d71cfa36ba83e639d30caeae8e8199d7aa933482",
           "status": "SucceedEntirely",
           "fees": {
-            "estimatedFees": "291648914285715",
-            "paidFees": "291648914285715"
+            "estimatedFees": "291654628571429",
+            "paidFees": "291654628571429"
           }
         },
         "before": [
@@ -140,13 +140,13 @@
           }
         ],
         "deposit": {
-          "txId": "007e2c72961b7bd14c5937aae3418d9a26180447565bb89aed58e3d937c5c1ebb3",
-          "txHash": "cee97920cf95c5bff8a5cf9ba417448931b7417bb7a3ed9aabbb3ad90e74c581",
-          "blockHash": "5a8f77d198d712e47e72d846adfe5afe629541a7f93bf3537a0840751ba208ff",
+          "txId": "007a15ebb4278dbdfab65565394892bd5e05ce4ecab37ad1a68502ac8d03ad8cce",
+          "txHash": "3f3a9c450f4f83a0cc56c914c5d3340646565870bd82bed3834dedd0c95a0da3",
+          "blockHash": "fc39b80be2db560277fb63550f9a33f8299aa8b934cc01322b8e74afa57db544",
           "status": "SucceedEntirely",
           "fees": {
-            "estimatedFees": "291654628571429",
-            "paidFees": "291654628571429"
+            "estimatedFees": "291643200000001",
+            "paidFees": "291643200000001"
           }
         },
         "afterDeposit": [
@@ -166,25 +166,25 @@
       },
       {
         "stage": "rebuilt payment with the original approval after payee deposit",
-        "txId": "00edb608c55ccf26ae5b292e57ce7e9aeacf48da53fb6ff65bef8eef160e5d13b5",
-        "txHash": "86a4f78c397fe4ec96bae47e801a2d2eaa9afc82a04977c4b3e40154d376d82c",
-        "blockHash": "3a761c99b70a4343ff905970effcc74d201ed49d50a9c9f2a2312335853a51e5",
-        "blockHeight": 5841,
+        "txId": "008eff1e8a468daa5e4abc1dbc07d586b4e8525107a7fb040fe2f4edd89243019e",
+        "txHash": "7415dd172387dc0bc845dcf5f3c6a6ac79389125d044c33bdeb68d7c0c92e441",
+        "blockHash": "8d9e59e71ba27e08268e91434e101b9a6d01a832b86d4591f7c16ec39cc4b19d",
+        "blockHeight": 589,
         "status": "SucceedEntirely",
         "fees": {
-          "estimatedFees": "338627885714286",
-          "paidFees": "338627885714286"
+          "estimatedFees": "338370742857143",
+          "paidFees": "338370742857143"
         },
         "segments": [
           {
-            "segment": 190,
+            "segment": 34706,
             "calls": [
               {
-                "address": "ad8178764740f0f050201d0877aace84581aa5826bd3f91180b3c5cbb802edd7",
+                "address": "1aec96025a93109869200c571a45ca74cf31d3bdde6b2bff0e1e26d6ce354090",
                 "circuit": "withdraw_unshielded_to_contract_with_k256"
               },
               {
-                "address": "fce8399890b136a328234802bd134e4d8b02798117b55d43711c98f19faf6fa9",
+                "address": "8abf2167097daaa6bac736b614e60ed9a48d26215436a927f31cf9e88a65c3a9",
                 "circuit": "deposit_unshielded"
               }
             ]
@@ -221,7 +221,7 @@
       }
     ]
   },
-  "ranAt": "2026-12-20T09:12:27.084Z",
+  "ranAt": "2026-12-21T19:49:20.299Z",
   "stack": {
     "node": "midnightntwrk/midnight-node:2.1.300",
     "indexer": "midnightntwrk/indexer-standalone:4.4.200",
@@ -230,10 +230,10 @@
   "validation": {
     "genesis": "0xf3a7309e820d5aacbdbca8d8ce06df3e69868d42b10139eb4cd95e707360f18d",
     "nodeVersion": "2.1.300-7de85eaf",
-    "finalizedHead": "0x0145e3b9568ebf2a9bb765c92fa1496fba16ee62c49963bfa0c23c283d640f68",
-    "finalizedHeight": 5842,
-    "depositBlockHeight": 5835,
-    "paymentBlockHeight": 5841,
+    "finalizedHead": "0xccb2720e700d6c411d4bd5a52942fedcde2a1ee6a752783f9a2eb7c7b6f4134f",
+    "finalizedHeight": 599,
+    "depositBlockHeight": 582,
+    "paymentBlockHeight": 589,
     "sourceHashesChecked": 13,
     "deployedVerifierHashesChecked": 73
   }
