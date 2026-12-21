@@ -40,8 +40,9 @@ and cross-implementation checks follow after all parallel suites finish.
 ## Pins and clean inputs
 
 - Node.js **22.22.2**, with npm **10.9.7** in that distribution.
-- Compact **0.35.0**, from the Linux x86_64 release archive, verified against
-  the SHA-256 in `scripts/ci-install-compact.sh`.
+- Compact **0.37.0**, from the Linux x86_64 release archive, verified against
+  the SHA-256 in `scripts/ci-install-compact.sh`. Use its bundled ZKIR **3.2.0**
+  and compact-runtime **0.22.0**.
 - Rust **1.98.1**, with `--locked` signer and BUSS crate commands.
 - npm installation from `package-lock.json`, with `--ignore-scripts` and no
   restored `node_modules`, generated output, or key cache.

@@ -1,12 +1,13 @@
 // Experimental inbox transport with real P-256 proofs and accepted shielded
 // spends. Signatures use the labelled software ES256 fixture; PRF outputs are
 // synthetic. This does not claim browser PRF availability or passkey sync.
+import { queryContractState } from '../../wallet/sdk-state.js';
 import { coinId } from '../../wallet/witnesses.js';
 import { strict as assert } from 'node:assert';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { ChargedState, ContractState, LedgerParameters, StateValue } from '@midnightntwrk/ledger-v9';
+import { ChargedState, ContractState, LedgerParameters, StateValue, Transaction } from '@midnightntwrk/ledger-v9';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../../node/setup.js';
 import { CONFIG } from '../../node/wallet.js';
 import { allCircuits, VERIFIER_BYTE_BUDGET } from '../../wallet/wave-deploy.js';
@@ -62,7 +63,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
     await installTimedProver(ctx.providers, sample => { evidence.proofs.push({ label, ...sample }); save(); });
     const submit = ctx.providers.midnightProvider.submitTx.bind(ctx.providers.midnightProvider);
     ctx.providers.midnightProvider.submitTx = async (providerTx: any) => {
-      const tx = providerTx.tx; // Midnight JS wraps the ledger transaction with its era.
+      const tx = providerTx.deserialize({ v9: Transaction });
       const row: any = { label, bytes: tx.serialize().length, sha256: createHash('sha256').update(tx.serialize()).digest('hex') };
       try { row.modelledFeeSpecks = String(tx.fees(params, true)); } catch (e) { row.feeMeasurementError = String(e); }
       evidence.submissions.push(row); save();
@@ -87,7 +88,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       evidence.transactions.push({ name, ...(await confirmTransaction(txId, true)) }); save();
     }
     async function stateSize() {
-      const state = await ctx!.providers.publicDataProvider.queryContractState(account.address);
+      const state = await queryContractState(ctx!.providers.publicDataProvider, account.address);
       const ledger = await account.ledgerState();
       // Generated account ledger layout: state[0][2] is inbox. Serialise it
       // in a constant blank ContractState frame to exclude rolling device
@@ -147,7 +148,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       const finalChallenge = random();
       assertionMaterial(finalChallenge, b.policy, recovered.signingKey, await b.assertion(finalChallenge));
       const restoredDevice = deviceAtId(new P256Device(recovered.signingKey, TEST_RP, TEST_ORIGIN, b.assertion), enrolledB.deviceId);
-      await freshProviders.privateStateProvider.set(fresh.privateStateId, emptyCoinStore(recovered.viewSecret));
+      await freshProviders.privateStateProvider.forContract(fresh.address).set(fresh.privateStateId, emptyCoinStore(recovered.viewSecret));
       const coins = inboxWalk(ledger, recovered.viewSecret); assert.equal(coins.length, 1);
       const history = await enumerateContractActions(account.address);
       const candidates = [...new Set(history.filter(h => h.entryPoint === 'deposit_shielded')
@@ -177,7 +178,7 @@ await runScenario('inbox-view-envelope localnet', async () => {
       evidence.restores.push({ name, initiallyEmpty: true, aUnavailable: !aAvailable, account: fresh.address,
         signingKeyRecoveredFromEnvelope: true, sameEnrolledP256Key: recovered.signingKey.x === b.pk.x && recovered.signingKey.y === b.pk.y,
         decryptedCoins: coins.length, historyActions: history.length, candidateCount: candidates.length, attempts, attemptsBeyondFirst: attempts.length - 1, acceptedTx: accepted });
-      recovered.viewSecret.fill(0); await freshProviders.privateStateProvider.clear(); aAvailable = true; save();
+      recovered.viewSecret.fill(0); await freshProviders.privateStateProvider.forContract(fresh.address).clear(); aAvailable = true; save();
     }
     step('B restores from public inbox, empty private state and its own credential; A unavailable');
     await freshRestoreAndSpend('B fresh restore / first shielded spend');

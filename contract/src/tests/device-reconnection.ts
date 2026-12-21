@@ -25,7 +25,7 @@ const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 // constructor is reached reflectively only to replace network transport.
 function client(address: Uint8Array, ledgerState: () => unknown, callTx: object = {}): CustodyAccount {
   let privateState = emptyCoinStore();
-  const providers = { privateStateProvider: { get: async () => privateState, set: async (_id: string, state: typeof privateState) => { privateState = state; } } };
+  const providers = { privateStateProvider: { forContract() { return this; }, get: async () => privateState, set: async (_id: string, state: typeof privateState) => { privateState = state; } } };
   const account = Reflect.construct(CustodyAccount, [
     bytesToHex(address), address, providers, 'test', { callTx },
   ]) as CustodyAccount;
@@ -40,7 +40,7 @@ function membership() {
   const entries = new Map<bigint, Uint8Array>([[0n, new Uint8Array(32)]]);
   const state = () => {
     const snapshot = new Map(entries);
-    return { spec_version: 8n, device_epoch: epoch, device_nonces: { member: (id: bigint) => snapshot.has(id), lookup: () => authNonce },
+    return { spec_version: 9n, device_epoch: epoch, device_nonces: { member: (id: bigint) => snapshot.has(id), lookup: () => authNonce },
       network_context: new Uint8Array(32).fill(1), view_revision: 0n, devices: {
       member: (id: bigint) => snapshot.has(id),
       lookup: (id: bigint) => { lookups++; return snapshot.get(id); },

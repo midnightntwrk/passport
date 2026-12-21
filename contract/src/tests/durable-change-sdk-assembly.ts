@@ -2,18 +2,18 @@
 // This requires one fresh account verifier asset, but mocks proof generation,
 // balancing, transport, and submission acknowledgement; it is not proof or
 // node acceptance evidence.
+import { publicRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CompiledContract } from '@midnight-ntwrk/compact-js';
+import { CompiledContract } from '@midnightntwrk/compact-js';
 import { ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
-  ChargedState, StateValue, ContractState, ContractOperation, LedgerParameters,
+  ChargedState, StateValue, ContractState, ContractOperation,
   ZswapChainState, ZswapOffer, ZswapOutput, sampleEncryptionPublicKey,
-} from '@midnight-ntwrk/midnight-js-protocol/ledger';
+} from '@midnightntwrk/midnight-js-protocol/v9';
 import { createSdkChangeAdapter } from '../wallet/sdk-change-adapter.js';
 import { Contract } from '../wallet/contract.js';
 import { bytesToHex } from '../wallet/hex.js';
@@ -24,7 +24,6 @@ import { AccountSim } from './sim.js';
 const id = '12'.repeat(32), otherId = '34'.repeat(32);
 
 test('SDK prepares the generated spend without private-state writes, captures final IDs, and submits at most once', async t => {
-  setNetworkId('undeployed');
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(50n).pk,
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const managed = new URL('../../contracts/managed/account/', import.meta.url);
@@ -51,19 +50,20 @@ test('SDK prepares the generated spend without private-state writes, captures fi
   const auth = sim.device.sign(jubjubChallenges.withdrawShielded(sim.callContext(), sim.device.pk,
     recipient, input.color, 30n, input), 0n);
   let writes = 0, submits = 0, proofCalls = 0, balanceCalls = 0, loseAcknowledgement = true;
-  const balanced = { version: 'v9', tx: { identifiers: () => [`0x${id.toUpperCase()}`, otherId, otherId] } };
+  const balanced = { era: 'v9', deserialize: () => ({ identifiers: () => [`0x${id.toUpperCase()}`, otherId, otherId] }) };
   const providers = {
+    config: { networkId: 'undeployed', ttlSeconds: 60 },
     zkConfigProvider: new NodeZkConfigProvider(fileURLToPath(managed)),
-    privateStateProvider: { setContractAddress: () => {}, get: async () => structuredClone(privateState),
+    privateStateProvider: { forContract() { return this; }, get: async () => structuredClone(privateState),
       set: async () => { writes++; } },
-    publicDataProvider: { queryBlock: async () => ({ hash: '00'.repeat(32) }),
-      queryZSwapAndContractState: async () => [chain, providerContractState, LedgerParameters.initialParameters()] },
+    publicDataProvider: { queryBlock: async () => ({ hash: '00'.repeat(32), protocolVersion: 2_000_000 }),
+      queryZSwapAndContractState: async () => publicRead(providerContractState, chain) },
     walletProvider: { getCoinPublicKey: () => bytesToHex(recipient), getEncryptionPublicKey: () => encryptionPublicKey,
-      balanceTx: async (proven: any) => { balanceCalls++; assert.equal(proven.version, 'v9'); return balanced; } },
+      balanceTx: async (proven: any) => { balanceCalls++; assert.equal(proven.era, 'v9'); return balanced; } },
     proofProvider: { proveTx: async (unproven: any) => {
-      proofCalls++; assert.equal(unproven.version, 'v9'); assert.ok(unproven.tx);
+      proofCalls++; assert.equal(unproven.era, 'v9'); assert.ok(unproven.serialize().length);
       // Assembly is real. Cryptographic proving and balancing are this fixture's boundary.
-      return { version: 'v9', tx: unproven.tx };
+      return unproven;
     } },
     midnightProvider: { submitTx: async (tx: any) => {
       submits++; assert.equal(tx, balanced);
@@ -75,12 +75,28 @@ test('SDK prepares the generated spend without private-state writes, captures fi
   const sdk = createSdkChangeAdapter({ providers, compiledContract: compiled, address: sim.addressHex,
     privateStateId: 'prepared-sdk-test', indexerUrl: 'http://localhost:1/graphql', proofServerUrl: 'http://localhost:1',
     observationTimeoutMs: 0 });
-  const prepared = await sdk.prepare(circuit, [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)]);
+  const args = [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)];
+  const prepared = await sdk.prepare(circuit, args);
   assert.equal(proofCalls, 1); assert.equal(balanceCalls, 1);
   assert.equal(writes, 0); assert.equal(submits, 0);
   assert.deepEqual(prepared.transactionIds, [id, otherId]);
   assert.equal(prepared.change?.value, 70n);
   assert.equal(prepared.result.private.result.is_some, true);
+
+  await t.test('a proven transaction from another era stops before balancing', async t => {
+    t.mock.method(providers.proofProvider, 'proveTx', async () => ({ era: 'v8' }));
+    const balance = t.mock.method(providers.walletProvider, 'balanceTx');
+    await assert.rejects(() => sdk.prepare(circuit, args), /unsupported proven transaction era/);
+    assert.equal(balance.mock.callCount(), 0);
+    assert.equal(submits, 0);
+  });
+  await t.test('a balanced transaction from another era stops before submission', async t => {
+    t.mock.method(providers.walletProvider, 'balanceTx', async () => ({ ...balanced, era: 'v8' }));
+    await assert.rejects(() => sdk.prepare(circuit, args), /unsupported balanced transaction era/);
+    assert.equal(submits, 0);
+    assert.equal(writes, 0);
+  });
+
   await assert.rejects(() => prepared.submit(), /acknowledgement lost/);
   await assert.rejects(() => prepared.submit(), /already been submitted/);
   assert.equal(submits, 1); assert.equal(writes, 0);
@@ -88,14 +104,14 @@ test('SDK prepares the generated spend without private-state writes, captures fi
   loseAcknowledgement = false;
   let polls = 0;
   t.mock.method(globalThis, 'fetch', async () => { polls++; return Response.json({ data: { transactions: [] } }); });
-  const noPoll = await sdk.prepare(circuit, [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)]);
+  const noPoll = await sdk.prepare(circuit, args);
   await noPoll.submit();
   assert.equal(polls, 0, 'a zero observation budget performs no post-ack polling');
 
   const bounded = createSdkChangeAdapter({ providers, compiledContract: compiled, address: sim.addressHex,
     privateStateId: 'prepared-sdk-test', indexerUrl: 'http://localhost:1/graphql', proofServerUrl: 'http://localhost:1',
     observationTimeoutMs: 25, requestTimeoutMs: 500 });
-  const finite = await bounded.prepare(circuit, [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)]);
+  const finite = await bounded.prepare(circuit, args);
   let now = Date.now();
   const budgets: number[] = [];
   t.mock.method(Date, 'now', () => now);

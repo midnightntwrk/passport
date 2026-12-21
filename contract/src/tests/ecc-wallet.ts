@@ -67,7 +67,8 @@ const vectors = [
 ] as const;
 
 for (const [name, epk] of vectors) {
-  check('address encode/parse/decode', name, true, () => roundTrip(epk));
+  check('address encode/parse/decode', name, epk.length === 64, () => roundTrip(epk),
+    epk.length === 64 ? undefined : /Encryption public key needs to be 32 bytes long/);
 }
 check('address network control', 'wrong-network', false, () =>
   MidnightBech32m.parse(MidnightBech32m.encode(network, address(identity)).asString())
@@ -162,7 +163,7 @@ writeFileSync(new URL('wallet.json', evidence), JSON.stringify({
   scope: 'Installed SDK address codec, default v9 transfer capability and local ledger validation/application with proofs and fee balancing disabled; synthetic funding; no browser UI or node submission',
   lockfileSha256: sha256(new URL('../../package-lock.json', import.meta.url)),
   testSha256: sha256(new URL(import.meta.url)),
-  versions: { ledger: '1.0.0-rc.5', shieldedWallet: '4.0.0-rc.0', addressFormat: '4.0.0-rc.0' },
+  versions: { ledger: '1.0.2', shieldedWallet: '4.0.1', addressFormat: '4.0.1' },
   recipientVectors: vectors.map(([input, encryptionPublicKey, transferAccepted]) => ({ input, encryptionPublicKey, transferAccepted })),
   rows,
 }, null, 2) + '\n');

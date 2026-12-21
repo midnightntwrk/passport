@@ -1,19 +1,22 @@
 // Fresh proof/server/node evidence for the signed-bootstrap reference. Target
 // assertions use OpenSSL software keys, not a browser/hardware attestation.
+import { queryContractState } from '../wallet/sdk-state.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { createProofProviderFromHandlers } from '@midnight-ntwrk/midnight-js-types';
+import { nodeZkConfigRegistry } from '@midnightntwrk/midnight-js-node-zk-config-provider';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { createLedger9ProofProvider } from '@midnightntwrk/midnight-js-types';
 import { ContractState, CostModel } from '@midnightntwrk/ledger-v9';
 import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/account.js';
 import { TemporaryBootstrapKey, deserializeSignedBootstrapRecord, serializeSignedBootstrapRecord,
   signedBootstrapActivationArgs, type BootstrapNetworkConfig } from '../wallet/signed-bootstrap.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, K256Device } from '../wallet/signer.js';
+import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
+import { recoverySession } from './recovery-fixtures.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
@@ -65,7 +68,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     return proof;
   } };
   const ctx = await setupWallet();
-  ctx.providers.proofProvider = createProofProviderFromHandlers({ currentEra: tx => tx.prove(timed, CostModel.initialCostModel()) });
+  ctx.providers.proofProvider = createLedger9ProofProvider(timed, CostModel.initialCostModel());
   const recordTx = async (name: string, result: { txId: string }) => {
     const position = await queryTxPosition(result.txId);
     assert.equal(position.error, undefined); assert.equal(position.status, 'SUCCESS');
@@ -88,7 +91,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
   log('network', { ...network, genesisHash: hex(network.genesisHash), anchorHash: hex(network.anchorHash),
     trustedSource: 'dedicated local test node RPC; optional SIGNED_BOOTSTRAP_EXPECTED_GENESIS pin' });
   const publicState = async (account: CustodyAccount) => {
-    const state = await ctx.providers.publicDataProvider.queryContractState(account.address);
+    const state = await queryContractState(ctx.providers.publicDataProvider, account.address);
     assert.ok(state); return ContractState.deserialize(state.serialize());
   };
   const recordPath = path.join(directory, 'onboarding-record.json');
@@ -186,6 +189,26 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     label = 'recover_cancel_with_p256'; await recordTx(label, await account.recoverCancel(installedDevice));
     assert.equal(resumedAssertions, 1, 'the resumed device uses its supplied assertion provider');
     assert.equal((await account.ledgerState()).pending_recovery, false);
+
+    step('prove recovery publication with P-256 and K256 owners');
+    label = 'add K256 publisher';
+    const publisher = await account.addDevice(installedDevice, K256Device.generate());
+    await recordTx(label, publisher);
+    for (const owner of [installedDevice, publisher.device]) {
+      label = `publish_recovery_session_with_${owner.arm}`;
+      const fresh = recoverySession(account.addressBytes);
+      try {
+        const published = await account.publishViewingRecoverySession(owner, fresh);
+        await recordTx(label, published);
+        const state = await account.ledgerState();
+        assert.deepEqual(state.recovery_key_hash, recoveryKeyHash(recoveryKey(fresh.recoverySecret).pk));
+        assert.deepEqual(state.recovery_session, fresh.sessionNonce);
+        assert.equal(published.viewingRecovery.wrap, 'verified-current');
+      } finally { fresh.recoverySecret.fill(0); }
+    }
+    label = 'remove K256 publisher';
+    await recordTx(label, await account.removeDeviceById(installedDevice, publisher.deviceId));
+
     label = 'rotate_enc_key_with_p256'; const viewingKey = bytes();
     await recordTx(label, await account.rotateEncKey(installedDevice, viewingKey));
     assert.deepEqual((await account.ledgerState()).enc_key, viewingKey);

@@ -19,6 +19,63 @@ used freshly generated keys and exercised veto and finalisation. Expanded
 retirement cases remain. Multi-session cryptographic review, guardian transport,
 interoperability and viewing-wrap freshness/rotation remain under [#62](https://github.com/midnightntwrk/passport/issues/62).
 
+### Schema 9 recovery key commitments
+
+This is a Passport reference change to the MIP-0022 profile. Schema 9
+requires recovery artefact version 2. The BUSS share derivation and wrap
+container stay at v1. A schema 8 deployment already published its points.
+Move to a fresh account with an independent recovery secret.
+
+For JubJub, let `P = (s mod r_J) G`. Define `tag(t)` as SHA-256 of the
+ASCII string padded on the right with zeroes to 64 bytes. The commitment
+is the full 32-byte digest
+
+```text
+H(P) = SHA-256(tag("midnight:account:recovery:key:jubjub:v1") ||
+              LE32(P.x) || LE32(P.y))
+```
+
+Each coordinate occupies 32 bytes in little-endian order. Both
+`recovery_key_hash` and `pending_recovery_key_hash` use this format.
+Zero is reserved for an empty pending slot. The constructor, publication
+and submission reject it as a key commitment. Finalisation checks this
+invariant again before promoting the pending value. The constructor takes
+only the birth hash. The client checks reconstruction candidates by hashing
+their derived points. Scalar reduction can produce aliases, so clients
+must still authenticate the wrap with the original secret.
+
+- All three owner arms sign `H(P)` in the session payload in place of
+  the point, with `v2` replacing `v1` in each publication tag. The
+  circuit validates the private point and computes the digest it stores.
+- `recover_submit` takes the current point as its final private argument.
+  It checks the opening, validates the current and successor points,
+  rejects reuse, and checks both signatures. The submission tag is
+  `midnight:account:recovery:submit:v2`. In the schema 8 challenge order,
+  replace `P` and `P'` with `H(P)` and `H(P')`. Both nonce points, the
+  successor device, epoch, revisions and time bound remain signed.
+  [Independent SHA-256 vectors](../../../contract/src/tests/recovery-offline.ts)
+  cover the encoding.
+- The pending record holds `H(P')`. Cancellation clears it, and
+  permissionless finalisation installs it. Neither operation needs the
+  opening. The approval lifetime below still applies.
+
+The birth commitment is part of the initial state from which the account
+address is derived. Including that address in the commitment would create
+a circular dependency. Approvals bind the account separately.
+
+The digest is deterministic. Reusing a point is linkable and anyone who
+already knows it can test it. A delegated prover sees the points during
+publication and submission. Use private proving and fresh, high-entropy
+keys. This reduces exposure to future quantum attacks on public points.
+It does not make the signature scheme or proof system post-quantum.
+
+The ledger slots can accommodate a digest of a key of any width. The
+implemented recovery signer and successor device are still JubJub.
+P-256 and secp256k1 owners can publish or veto a session. Using either
+curve or a post-quantum signature for recovery itself needs a distinct
+scheme tag, canonical key encoding, secret derivation, validation and
+signature verification circuits, and matching signer and test vectors.
+
 ### Schema 8 recovery approvals in Passport
 
 The [proposed MIP-0022 amendment](per-device-authorisation-amendment.md#5-recovery-viewing-keys-and-cancellation)

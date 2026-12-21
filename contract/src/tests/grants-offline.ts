@@ -1,4 +1,4 @@
-// Off-node execution of the scoped-grants seam (`spec_version = 8`) through
+// Off-node execution of the scoped-grants seam (`spec_version = 9`) through
 // the compact-runtime local simulator: no node, no docker, no proof, no
 // ledger admission. Zswap inputs and outputs are simulated. Block time
 // is the simulator's `time` parameter, which is what
@@ -40,6 +40,7 @@
 // breaks the wallet. The exceptions are the weak-key negatives, whose whole
 // point is a public key no signer will construct.
 
+import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import {
@@ -229,7 +230,7 @@ async function openAccount(deviceArm: Arm): Promise<Account> {
     createConstructorContext<PrivateState>(emptyCoinStore(), coinPk),
     owner.bootCommitment(salt),
     rnd(32),
-    JubjubDevice.generate().pk, // birth recovery key (opaque here)
+    recoveryKeyHash(JubjubDevice.generate().pk), // birth recovery key hash
     new Uint8Array(64),  // birth wrap
     259_200n,            // veto window, seconds
     0n, new Uint8Array(32), new Uint8Array(32).fill(1), // fixed bootstrap, simulated D_NET
@@ -393,7 +394,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
   const acc = await openAccount(deviceArm);
   const L = () => acc.L() as any;
 
-  ok(L().spec_version === 8n, `${tag} spec_version is 8`);
+  ok(L().spec_version === 9n, `${tag} spec_version is 9`);
   ok(L().grant_generation === 0n && L().grants.isEmpty(), `${tag} grant state starts empty at generation 0`);
 
   const grantee: AnyGrantee = granteeArm === 'jubjub' ? JubjubGrantee.generate() : K256Grantee.generate();

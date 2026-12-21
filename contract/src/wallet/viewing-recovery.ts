@@ -3,7 +3,7 @@ import type { Ledger, JubjubPoint } from './contract.js';
 import { deriveEncPublicKey } from './inbox.js';
 import { bytesToHex, hexToBytes } from './hex.js';
 import { FQ, fieldFromBytes, fieldToBytes, openWrap, reconstruct, split, type IndexedShare } from './recovery.js';
-import { matchesRecoveryPk, recoveryKey } from './recovery-gate.js';
+import { ARTEFACT_SET_VERSION, matchesRecoveryKeyHash, recoveryKey, recoveryKeyHash } from './recovery-gate.js';
 
 export interface ViewingKeyScope { networkId: string; address: string }
 export interface PersistedViewingKey extends ViewingKeyScope {
@@ -25,7 +25,7 @@ export interface PublishViewingRecoveryOptions extends GuardianRecoveryInput {
 export interface ViewingRecoverySnapshot {
   address: string;
   encKey: Uint8Array;
-  recoveryPk: JubjubPoint;
+  recoveryKeyHash: Uint8Array;
   recoverySession: Uint8Array;
   recoveryWrap: Uint8Array;
   recoveryVersion: bigint;
@@ -33,7 +33,7 @@ export interface ViewingRecoverySnapshot {
   deviceEpoch: bigint;
   pendingRecovery: boolean;
   pendingEntry: Uint8Array;
-  pendingRecoveryPk: JubjubPoint;
+  pendingRecoveryKeyHash: Uint8Array;
   pendingNotBefore: bigint;
 }
 /** Trusted local history only, never a proof against edits to the private profile. */
@@ -77,10 +77,6 @@ function uint64(value: unknown, name: string): bigint {
   if (typeof value !== 'bigint' || value < 0n || value >= (1n << 64n)) fail(`invalid ${name}`);
   return value as bigint;
 }
-function point(value: JubjubPoint, name: string): JubjubPoint {
-  if (!value) fail(`invalid ${name}`);
-  return { x: field(value.x, name), y: field(value.y, name) };
-}
 export function validateViewingKeyScope(scope: ViewingKeyScope): ViewingKeyScope {
   if (!scope || typeof scope.networkId !== 'string' || !scope.networkId || scope.networkId !== scope.networkId.trim()
     || scope.networkId.length > 512 || !hex32(scope.address)) fail('invalid viewing key scope');
@@ -101,31 +97,31 @@ export function persistedViewingKey(scope: ViewingKeyScope, key: Uint8Array): Pe
 
 export function viewingSnapshot(address: string, ledger: Ledger): ViewingRecoverySnapshot {
   if (!hex32(address)) fail('invalid recovery account address');
-  if (ledger.recovery_version !== 1n) throw new ViewingRecoveryError('unsupported-version', 'unsupported recovery artefact version');
+  if (ledger.recovery_version !== ARTEFACT_SET_VERSION) throw new ViewingRecoveryError('unsupported-version', 'unsupported recovery artefact version');
   const count = ledger.recovery_phi_len;
   if (typeof count !== 'bigint' || count < 0n || count > 4n) fail('invalid recovery public vector');
   const phi: bigint[] = [];
   for (let i = 1n; i <= count; i++) phi.push(field(ledger.recovery_phi.lookup(i), 'recovery public share'));
   if (typeof ledger.pending_recovery !== 'boolean') fail('invalid pending recovery flag');
   return { address, encKey: bytes(ledger.enc_key, 32, 'encryption public key'),
-    recoveryPk: point(ledger.recovery_pk, 'recovery public key'), recoverySession: bytes(ledger.recovery_session, 32, 'recovery session'),
+    recoveryKeyHash: bytes(ledger.recovery_key_hash, 32, 'recovery key hash'), recoverySession: bytes(ledger.recovery_session, 32, 'recovery session'),
     recoveryWrap: bytes(ledger.recovery_wrap, 64, 'recovery wrap'), recoveryVersion: ledger.recovery_version, phi,
     deviceEpoch: uint64(ledger.device_epoch, 'device epoch'), pendingRecovery: ledger.pending_recovery,
     pendingEntry: bytes(ledger.pending_entry, 32, 'pending recovery entry'),
-    pendingRecoveryPk: point(ledger.pending_recovery_pk, 'pending recovery public key'),
+    pendingRecoveryKeyHash: bytes(ledger.pending_recovery_key_hash, 32, 'pending recovery key hash'),
     pendingNotBefore: uint64(ledger.pending_not_before, 'pending recovery deadline') };
 }
 
 function artefactHash(snapshot: ViewingRecoverySnapshot): string {
   return createHash('sha256').update(JSON.stringify([snapshot.address, snapshot.recoveryVersion.toString(),
-    snapshot.recoveryPk.x.toString(), snapshot.recoveryPk.y.toString(), bytesToHex(snapshot.recoverySession),
+    bytesToHex(snapshot.recoveryKeyHash), bytesToHex(snapshot.recoverySession),
     snapshot.phi.map(String), bytesToHex(snapshot.recoveryWrap)])).digest('hex');
 }
 export function sameViewingSnapshot(left: ViewingRecoverySnapshot, right: ViewingRecoverySnapshot): boolean {
   return artefactHash(left) === artefactHash(right) && bytesToHex(left.encKey) === bytesToHex(right.encKey)
     && left.deviceEpoch === right.deviceEpoch && left.pendingRecovery === right.pendingRecovery
     && bytesToHex(left.pendingEntry) === bytesToHex(right.pendingEntry)
-    && left.pendingRecoveryPk.x === right.pendingRecoveryPk.x && left.pendingRecoveryPk.y === right.pendingRecoveryPk.y
+    && bytesToHex(left.pendingRecoveryKeyHash) === bytesToHex(right.pendingRecoveryKeyHash)
     && left.pendingNotBefore === right.pendingNotBefore;
 }
 export function assertViewingSnapshot(left: ViewingRecoverySnapshot, right: ViewingRecoverySnapshot): void {
@@ -153,9 +149,9 @@ export function openCurrentViewingKey(recoverySecret: Uint8Array, snapshot: View
   try {
     let scalar: bigint;
     try { scalar = fieldFromBytes(secret); } catch { fail('invalid recovery secret encoding'); }
-    if (!matchesRecoveryPk(scalar!, snapshot.recoveryPk)) throw new ViewingRecoveryError('recovery-key-mismatch', 'recovery secret does not match the current artefact set');
+    if (!matchesRecoveryKeyHash(scalar!, snapshot.recoveryKeyHash)) throw new ViewingRecoveryError('recovery-key-mismatch', 'recovery secret does not match the current artefact set');
     const wrap = snapshot.recoveryWrap;
-    if (snapshot.recoveryVersion !== 1n || !(wrap instanceof Uint8Array) || wrap.length !== 64
+    if (snapshot.recoveryVersion !== ARTEFACT_SET_VERSION || !(wrap instanceof Uint8Array) || wrap.length !== 64
       || wrap[0] !== 1 || wrap[1] !== 1 || wrap[62] !== 0 || wrap[63] !== 0) throw new ViewingRecoveryError('invalid-wrap', 'unsupported or malformed recovery wrap');
     const key = openWrap(secret, hexToBytes(snapshot.address), wrap);
     if (!key) throw new ViewingRecoveryError('invalid-wrap', 'recovery wrap authentication failed');
@@ -182,10 +178,10 @@ export function validateGuardianInput(input: GuardianRecoveryInput, all = false)
 }
 export function reconstructRecoverySecret(snapshot: ViewingRecoverySnapshot, input: GuardianRecoveryInput): Uint8Array {
   const checked = validateGuardianInput(input);
-  if (snapshot.phi.length !== checked.n - checked.t || snapshot.recoveryVersion !== 1n) fail('guardian roster does not match the public vector');
+  if (snapshot.phi.length !== checked.n - checked.t || snapshot.recoveryVersion !== ARTEFACT_SET_VERSION) fail('guardian roster does not match the public vector');
   snapshot.phi.forEach(value => field(value, 'recovery public share'));
   const secret = reconstruct(snapshot.phi, checked.shares, checked.t);
-  if (!matchesRecoveryPk(secret, snapshot.recoveryPk)) throw new ViewingRecoveryError('recovery-key-mismatch', 'guardian reconstruction does not match the current recovery key');
+  if (!matchesRecoveryKeyHash(secret, snapshot.recoveryKeyHash)) throw new ViewingRecoveryError('recovery-key-mismatch', 'guardian reconstruction does not match the current recovery key');
   return fieldToBytes(secret);
 }
 export function reconstructCurrentViewingKey(snapshot: ViewingRecoverySnapshot, input: GuardianRecoveryInput): Uint8Array {
@@ -203,7 +199,7 @@ export function prepareViewingRecoverySession(snapshot: ViewingRecoverySnapshot,
     const recoveryPk = recoveryKey(scalar!).pk;
     const sessionNonce = bytes(options.sessionNonce, 32, 'recovery session');
     if (sessionNonce.every(byte => byte === 0) || bytesToHex(sessionNonce) === bytesToHex(snapshot.recoverySession)
-      || (recoveryPk.x === snapshot.recoveryPk.x && recoveryPk.y === snapshot.recoveryPk.y)) fail('a fresh recovery key and session are required');
+      || bytesToHex(recoveryKeyHash(recoveryPk)) === bytesToHex(snapshot.recoveryKeyHash)) fail('a fresh recovery key and session are required');
     if (snapshot.pendingRecovery) throw new ViewingRecoveryError('pending-recovery', 'cancel or finish pending recovery before publishing a fresh session');
     return { recoveryPk, sessionNonce, phi: split(scalar!, checked.shares, checked.t) };
   } finally { secret.fill(0); }

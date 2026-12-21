@@ -1,10 +1,17 @@
 // Real generated state transitions; only indexer transport and persistence are
 // mocked. History contains each action's state, as the SDK's `all` stream does.
+import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
+import { LEDGER_STATE_TAGS } from '@midnightntwrk/midnight-js-protocol/version';
+import { SerializedContractState } from '@midnightntwrk/midnight-js-types';
+import { Effect } from 'effect';
+import { dataRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
-import { EMPTY, NEVER, Observable, of, throwError } from 'rxjs';
+import { EMPTY, NEVER, Observable, map, of, throwError } from 'rxjs';
 import { CustodyAccount, BootstrapRecoveryReplacedError, type SignedBootstrapClientOptions } from '../wallet/account.js';
+import { isDustRace, isNodeRefusal, isSubmissionFailure, submitWithDustRetry } from '../wallet/dust-retry.js';
+import { decodeContractState } from '../wallet/sdk-state.js';
 import { pureCircuits, ledger } from '../wallet/contract.js';
 import { JubjubDevice, authArgs, deviceAtId, jubjubChallenges } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
@@ -66,9 +73,10 @@ async function fixture() {
     const providers = { publicDataProvider: {
       contractStateObservable: (address: string, config: unknown) => {
         assert.equal(address, sim.addressHex); assert.deepEqual(config, { type: 'all' }); seen.histories++;
-        return stream ? stream() : of(...history);
+        return (stream ? stream() : of(...history)).pipe(
+          map(item => ({ value: dataRead((item as typeof history[number]).data) })));
       },
-    }, privateStateProvider: { get: async () => emptyCoinStore(), set: async () => {} } };
+    }, privateStateProvider: { forContract() { return this; }, get: async () => emptyCoinStore(), set: async () => {} } };
     const account = Reflect.construct(CustodyAccount, [sim.addressHex, sim.address, providers, 'resume-test', {
       callTx: {
         activate_initial_passkey: (...args: unknown[]) => {
@@ -140,6 +148,12 @@ for (const stage of ['initial observation', 'completion recheck'] as const) {
   });
 }
 
+test('a ledger 9 block can still contain a ledger 8 account state', () => {
+  // Supply only the header. The era guard must run before deserialization.
+  const contractState = SerializedContractState.fromBytes('v8', Buffer.from(`${LEDGER_STATE_TAGS.ContractState.v8}:`));
+  assert.throws(() => decodeContractState({ protocolVersion: 2_000_000, contractState }), /requires a Ledger 9 contract state/);
+});
+
 function immediateDustRetries(t: TestContext) {
   const delays: number[] = [], schedule = globalThis.setTimeout;
   t.mock.method(globalThis, 'setTimeout', ((callback: (...args: any[]) => void, delay?: number, ...args: any[]) => {
@@ -149,11 +163,99 @@ function immediateDustRetries(t: TestContext) {
   return delays;
 }
 
+test('only definite node refusals rule out an unknown payment outcome', () => {
+  for (const message of ['submitTx: invalid transaction response', 'invalid transaction response',
+    'Error: invalid transaction response', 'Error: Invalid Transaction: unreadable response',
+    'transport: Invalid Transaction: unreadable response']) {
+    assert.equal(isNodeRefusal(new Error('submission failed', { cause: new Error(message) })), false, message);
+  }
+  for (const cause of [{ code: 1010 }, { _tag: 'TransactionInvalidError' }, new Error('Invalid Transaction: fee budget exhausted'),
+    new ProviderFailedError('submitTx', undefined, new Error('Error: Invalid Transaction: fee budget exhausted')),
+    new Error('RpcError: 1010: Invalid Transaction: Custom error: 231')]) {
+    assert.equal(isNodeRefusal(new Error('submission failed', { cause })), true);
+  }
+});
+
+test('DUST hints and definitive node refusals are separate decisions', () => {
+  for (const [message, dust, refusal] of [
+    ['DustDoubleSpend', true, true],
+    ['NotNormalized', true, true],
+    ['OutOfDustValidityWindow', true, true],
+    ['OutsideTimeToDismiss', false, true],
+    ['1010: Malformed(NotNormalized)', true, true],
+    ['Malformed(NotNormalized)', true, true],
+    ['Malformed(OutOfDustValidityWindow)', true, true],
+    ['Malformed(Zswap(NotNormalized))', false, true],
+    ['MalformedZswapErrorCode::NotNormalized', false, false],
+    ['Invalid Transaction: Custom error: 196', true, true],
+    ['Invalid Transaction: Custom error: 238', false, true],
+    ['transport: Invalid Transaction: Custom error: 196', false, false],
+    ['insufficient dust', true, false],
+    ['could not balance dust', true, false],
+    ['transport: DustDoubleSpend', true, false],
+  ] as const) {
+    const error = new Error(message);
+    assert.equal(isDustRace(error), dust, message);
+    assert.equal(isNodeRefusal(error), refusal, message);
+  }
+});
+
+test('only typed Effect failures expose a nested DUST refusal', async () => {
+  // Keep the token off the outer FiberFailure message so this exercises traversal.
+  const wrapped = new Error('provider failed', { cause: new Error('DustDoubleSpend') });
+  await assert.rejects(Effect.runPromise(Effect.fail(wrapped)), error => isDustRace(error) && isNodeRefusal(error));
+  await assert.rejects(Effect.runPromise(Effect.die(wrapped)), error => !isDustRace(error) && !isNodeRefusal(error));
+});
+
+test('submission classification recognises a named error and excludes proving errors', () => {
+  const error = Object.assign(new Error('reply lost'), { name: 'SubmissionError' });
+  assert.equal(isSubmissionFailure(error), true);
+  assert.equal(isSubmissionFailure(new ProviderFailedError('proveTx', undefined, new Error('reply lost'))), false);
+});
+
+test('three DUST retries rethrow the fourth refusal without another wait', async t => {
+  const delays = immediateDustRetries(t);
+  const final = new Error('DustDoubleSpend');
+  let attempts = 0;
+  await assert.rejects(submitWithDustRetry('maintenance', async () => {
+    if (++attempts === 4) throw final;
+    throw new Error('NotNormalized');
+  }), error => error === final);
+  assert.equal(attempts, 4);
+  assert.deepEqual(delays, [10_000, 10_000, 10_000]);
+});
+
+test('bootstrap retries the numeric DUST refusals preserved by SDK 6', async t => {
+  const delays = immediateDustRetries(t);
+  // Sanitized cause chain from a maintenance wave on node 2.1.300.
+  const refusal = (code: number) => {
+    const rpc = new Error(`RpcError: 1010: Invalid Transaction: Custom error: ${code}`);
+    const failed = new Error('SubmissionError: Transaction submission failed', { cause: rpc });
+    const submission = new Error('SubmissionError: Transaction submission error', { cause: failed });
+    return new ProviderFailedError('submitTx', undefined,
+      new Error('(FiberFailure) SubmissionError: Transaction submission error', { cause: submission }));
+  };
+  for (const code of [116, 118, 170, 172, 195, 197, 231, 238, 1170, 1710, 1960]) {
+    const error = refusal(code);
+    await assert.rejects(submitWithDustRetry('maintenance', async () => { throw error; }), e => e === error);
+  }
+  assert.deepEqual(delays, []);
+  for (const code of [117, 171, 196]) {
+    let attempts = 0;
+    await submitWithDustRetry('maintenance', async () => {
+      if (++attempts === 1) throw refusal(code);
+    });
+    assert.equal(attempts, 2);
+    assert.deepEqual(delays.splice(0), [10_000]);
+  }
+});
+
 test('a transient reconciliation failure preserves dust retry and eventual completion', async t => {
   const f = await fixture(), delays = immediateDustRetries(t);
   let attempts = 0, observations = 0;
   const r = f.resume(undefined, undefined, f.passkey.assertion, async () => {
-    if (++attempts === 1) throw new Error('SubmissionError: DustDoubleSpend');
+    if (++attempts === 1) throw new ProviderFailedError('submitTx', 'activate_initial_passkey',
+      new Error('SubmissionError: rejected', { cause: new Error('DustDoubleSpend') }));
     await f.activate(); return {};
   });
   r.account.ledgerState = async () => {
@@ -165,34 +267,37 @@ test('a transient reconciliation failure preserves dust retry and eventual compl
   assert.equal(r.record.retired, true); assert.equal(r.record.transactionId, undefined); assert.ok(r.session.device);
 });
 
-test('retry preflight recognises inclusion after the first reconciliation read failed', async t => {
-  const f = await fixture(), delays = immediateDustRetries(t);
-  const r = f.resume(undefined, undefined, f.passkey.assertion, async () => {
-    await f.activate(); throw new Error('SubmissionError: reply lost');
+for (const outcome of ['included', 'dormant', 'refused', 'proof failure'] as const) {
+  test(`SDK-wrapped activation failure with a failed first observation (${outcome})`, async t => {
+    const f = await fixture(), delays = immediateDustRetries(t);
+    const failure = {
+      included: new ProviderFailedError('submitTx', 'activate_initial_passkey', new Error('connection closed')),
+      dormant: new Error('SDK error', { cause: new Error('SubmissionError: reply lost') }),
+      refused: new ProviderFailedError('submitTx', 'activate_initial_passkey',
+        new Error('SubmissionError: rejected', { cause: new Error('Error: Invalid Transaction: fee budget exhausted') })),
+      'proof failure': new ProviderFailedError('proveTx', 'activate_initial_passkey', new Error('connection closed')),
+    }[outcome];
+    const r = f.resume(undefined, undefined, f.passkey.assertion, async () => {
+      if (outcome === 'included') await f.activate();
+      throw failure;
+    });
+    let reads = 0;
+    r.account.ledgerState = async () => {
+      if (++reads === 2) throw new Error('indexer temporarily unavailable');
+      return f.sim.ledger();
+    };
+    if (outcome === 'included') {
+      assert.equal(await r.session.activate(), r.account);
+      assert.equal(r.record.retired, true); assert.ok(r.session.device);
+    } else {
+      await assert.rejects(() => r.session.activate(), error => error === failure);
+      assert.equal(r.record.retired, undefined); assert.equal(r.session.device, undefined);
+    }
+    assert.equal(r.seen.submitted, 1, 'a retry can observe inclusion but must never replay the submission');
+    assert.equal(r.record.transactionId, undefined);
+    assert.deepEqual(delays, outcome === 'included' || outcome === 'dormant' ? [10_000] : []);
   });
-  let observations = 0;
-  r.account.ledgerState = async () => {
-    if (++observations === 2) throw new Error('indexer temporarily unavailable');
-    return f.sim.ledger();
-  };
-  assert.equal(await r.session.activate(), r.account);
-  assert.equal(r.seen.submitted, 1, 'retry inspection completes without a duplicate build');
-  assert.deepEqual(delays, [10_000]); assert.equal(r.record.retired, true); assert.ok(r.session.device);
-});
-
-test('a lost reply followed by a dormant observation never resubmits the activation', async t => {
-  const f = await fixture(), delays = immediateDustRetries(t);
-  const lost = new Error('SubmissionError: reply lost');
-  const r = f.resume(undefined, undefined, undefined, async () => { throw lost; });
-  let reads = 0;
-  r.account.ledgerState = async () => {
-    if (++reads === 2) throw new Error('indexer temporarily unavailable');
-    return f.sim.ledger();
-  };
-  await assert.rejects(() => r.session.activate(), error => error === lost);
-  assert.equal(r.seen.submitted, 1);
-  assert.deepEqual(delays, [10_000]);
-});
+}
 
 for (const unavailable of ['source error', 'source throw', 'empty stream', 'timeout'] as const) {
   test(`retry completes from history after a transient ${unavailable}`, async t => {

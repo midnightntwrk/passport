@@ -205,7 +205,7 @@ function instrument(providers: any, tag: string): void {
         const rec: ProofRecord = {
           label: currentLabel,
           ms: Date.now() - t0,
-          provenBytes: serialisedLength(proven.tx),
+          provenBytes: serialisedLength(proven),
           ok: true,
         };
         proofLog.push(rec);
@@ -224,7 +224,7 @@ function instrument(providers: any, tag: string): void {
     if (!holder || typeof holder.submitTx !== 'function' || (holder as any).__e4Instrumented) continue;
     const real = holder.submitTx.bind(holder);
     holder.submitTx = async (tx: any) => {
-      lastSubmittedBytes = serialisedLength(tx.tx);
+      lastSubmittedBytes = serialisedLength(tx);
       return real(tx);
     };
     (holder as any).__e4Instrumented = true;
@@ -560,7 +560,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
   funding: {
     testId: 'grants-e4-funding',
     description:
-      'GRANTS-E4: the unshielded arm funded on node. A schema 8 account deployed in waves, both device arms live, '
+      'GRANTS-E4: the unshielded arm funded on node. A schema 9 account deployed in waves, both device arms live, '
       + 'a non-native color faucet-minted to the funding wallet and deposited into the account through deposit_unshielded, '
       + 'and the NIGHT arm skipped with its price',
     note:
@@ -889,9 +889,9 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
 
   const l0 = await account.ledgerState();
   fundDetails.specVersion = l0.spec_version.toString();
-  if (l0.spec_version !== 8n) {
+  if (l0.spec_version !== 9n) {
     setVerdict('funding', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 8`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 9`);
   }
   fundDetails.initialLedger = snapshotOf(l0, color);
 

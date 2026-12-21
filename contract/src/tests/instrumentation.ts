@@ -3,9 +3,9 @@
 // proving provider, and accepted-transaction confirmation.
 import { strict as assert } from 'node:assert';
 import { CostModel } from '@midnightntwrk/ledger-v9';
-import { nodeZkConfigRegistry } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
-import { httpClientProvingProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { createProofProviderFromHandlers } from '@midnight-ntwrk/midnight-js-types';
+import { nodeZkConfigRegistry } from '@midnightntwrk/midnight-js-node-zk-config-provider';
+import { httpClientProvingProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { createLedger9ProofProvider } from '@midnightntwrk/midnight-js-types';
 import type { TestContext } from '../node/setup.js';
 import { CONFIG, managedPath } from '../node/wallet.js';
 import { queryTxPosition } from '../wallet/capture.js';
@@ -59,7 +59,7 @@ export async function installTimedProver(providers: TestContext['providers'],
     onSample({ keyLocation: args[1], startedAt, milliseconds: performance.now() - start, proofBytes: proof.length });
     return proof;
   } };
-  providers.proofProvider = createProofProviderFromHandlers({ currentEra: tx => tx.prove(timed, CostModel.initialCostModel()) });
+  providers.proofProvider = createLedger9ProofProvider(timed, CostModel.initialCostModel());
 }
 
 /** Confirms an accepted transaction; optionally cross-checks its block on the node. */

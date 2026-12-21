@@ -1,13 +1,20 @@
-# Current-contract ECC adversarial tests
+# Historical ECC results for Compact 0.35.0
 
 Run on **15 October 2026**, against the unchanged account contract compiled with
 **Compact 0.35.0** (`debb05f94`), runtime **0.20.0**, Node **22.23.3**.
-These tests characterize current acceptance, including known gaps; a passing
-suite does not mean every input was rejected.
+The committed runtime, constraint and source inventory files describe the
+October 2026 implementation. In particular, `contract-coverage.json` lists
+public `recovery_pk` fields that predate the schema 9 commitment format.
+The constraint results apply only to the pinned ZKIR source below.
 
-## Reproduce
+For schema 9, see the [recovery checks](../../README.md#schema-9-recovery-checks).
+Running the current reference suite replaces several local JSON files here.
+Keep those runtime results separate from the historical constraint results.
 
-Use Node >=22.12, the pinned Compact compiler, Rust 1.95, and a Git checkout of
+## Historical reproduction
+
+Use the sources matching the hashes in `runtime.json`, Node >=22.12,
+the pinned Compact compiler, Rust 1.95, and a Git checkout of
 [midnight-zkir](https://github.com/midnightntwrk/midnight-zkir) containing commit
 `e82d81d25aabcc5f5092e2bd559083487f577914`:
 

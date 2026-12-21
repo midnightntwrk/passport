@@ -156,10 +156,10 @@ include "account-auth-grant-use";
 // implementations reproduce persistentHash bit-exactly instead (MIP-0013
 // §2).
 //
-// Toolchain: requires the ZKIR v3 backend (compile with --feature-zkir-v3,
-// Compact toolchain 0.33.0-rc or later; the secp256k1 surface lives in the
-// compiler's zkir-v3-library.compact and is loaded only when the v3 IR is
-// enabled) and a ledger-9 network with a ZKIR-3.0-capable proof server.
+// Compact 0.37 uses the ZKIR v3 backend by default. The reference build
+// uses the bundled zkir-v3 and targets Ledger 9. Regenerate all account
+// keys together whenever the compiler, circuit or ledger layout changes.
+// See contract/README.md for the matching runtime and proof server.
 // ---------------------------------------------------------------------------
 
 // ── Witness (MIP-0012 §6.3): the wallet-local coin store ────────────────────
@@ -284,13 +284,9 @@ export ledger grant_generation: Uint<32>;
 // ── Recovery (recovery MIP §8): the artefact set, the pending record, and
 // the window ─────────────────────────────────────────────────────────────────
 
-export ledger recovery_pk: JubjubPoint;
-// The gate commitment: the recovery public key P = s·G (recovery MIP §2).
-// The recover gate verifies a signature under it, so `s` never enters a
-// proof and the proof may be delegated (REC-11). Rotated by every session
-// and by every finalised recovery. Never small-order: every writer runs
-// require_live_jubjub_point over it, because a signature under a
-// small-order key is forgeable and this key alone opens the seam.
+// Only the scheme-specific digest of the verification key is public.
+// Both recovery slots have the same width regardless of key encoding.
+export ledger recovery_key_hash: Bytes<32>;
 
 export ledger recovery_phi: Map<Uint<8>, Field>;
 // The BUSS public vector, keyed 1..recovery_phi_len. |phi| = n - t for a
@@ -320,11 +316,11 @@ export ledger recovery_version: Uint<32>;
 
 export ledger pending_recovery: Boolean;
 export ledger pending_entry: Bytes<32>;
-export ledger pending_recovery_pk: JubjubPoint;
+export ledger pending_recovery_key_hash: Bytes<32>;
 export ledger pending_not_before: Uint<64>;
 // The pending record (recovery MIP §8): the successor device entry
 // (precomputed at submission for epoch + 1, use counter 0), the successor
-// recovery public key P', and the earliest wall-clock finalisation time.
+// recovery key hash, and the earliest wall-clock finalisation time.
 // Present at most once; written by recover_submit, cleared by
 // recover_cancel or recover_finalise.
 
@@ -368,7 +364,7 @@ export ledger pending_rotations: Map<Uint<16>, Bytes<32>>;
 constructor(
   initial_device_boot: Bytes<32>,
   encryption_key: Bytes<32>,
-  initial_recovery_pk: JubjubPoint,
+  initial_recovery_key_hash: Bytes<32>,
   initial_recovery_wrap: Bytes<64>,
   veto_window_seconds: Uint<64>,
   initial_bootstrap_mode: Uint<8>,
@@ -388,7 +384,7 @@ constructor(
   round        = 0 as Uint<64>;
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
-  spec_version = 8 as Uint<32>;
+  spec_version = 9 as Uint<32>;
   boot         = disclose(initial_device_boot);
   booted       = false;
   bootstrap_mode = disclose(initial_bootstrap_mode);
@@ -400,21 +396,18 @@ constructor(
   view_revision = 0;
   recovery_revision = 0;
   grant_generation = 0 as Uint<32>;
-  // Recovery at birth (recovery MIP, Backwards Compatibility): the deploying
-  // client samples a birth secret, publishes its public key P = s·G and the
-  // wrap of the encryption secret, and discards or prints the secret. No phi
-  // exists until the first guardian session. The birth key is checked for
-  // small order at the gate (recover_submit) rather than here, so a weak
-  // birth key can never authorise anything.
-  recovery_pk         = disclose(initial_recovery_pk);
-  recovery_phi_len    = 0 as Uint<8>;
-  recovery_session    = pad(32, "");
-  recovery_wrap       = disclose(initial_recovery_wrap);
-  recovery_version    = 1 as Uint<32>;
-  pending_recovery    = false;
-  pending_entry       = pad(32, "");
-  pending_recovery_pk = default<JubjubPoint>; // the identity (0, 1); see do_recover_cancel
-  pending_not_before  = 0 as Uint<64>;
+  // The deployer hashes the birth key locally. The gate checks the opening
+  // and the point at submission, including before the first activation.
+  assert(initial_recovery_key_hash != pad(32, ""), "empty recovery key hash");
+  recovery_key_hash         = disclose(initial_recovery_key_hash);
+  recovery_phi_len          = 0 as Uint<8>;
+  recovery_session          = pad(32, "");
+  recovery_wrap             = disclose(initial_recovery_wrap);
+  recovery_version          = 2 as Uint<32>;
+  pending_recovery          = false;
+  pending_entry             = pad(32, "");
+  pending_recovery_key_hash = pad(32, "");
+  pending_not_before        = 0 as Uint<64>;
   veto_window         = disclose(veto_window_seconds);
 }
 
@@ -3090,7 +3083,7 @@ export circuit revoke_all_grants_with_jubjub(
 // the challenge in the arm's own tag family. The recovery gate itself is
 // arm-independent: it is gated by the recovery secret, not by a device.
 
-// Liveness guard for the recovery keys (the stored P, a published P, a
+// Liveness guard for the recovery keys (the opening P, a published P, a
 // successor P', a successor device key Q), the same guard the JubJub seam
 // applies to a device key: a Schnorr verification s·G == R + c·X collapses
 // at a small-order X and passes with no private key.
@@ -3108,45 +3101,51 @@ export circuit revoke_all_grants_with_jubjub(
 // the Compact author because r exceeds the embedded scalar bound, and on
 // this toolchain does not need to be (recovery MIP §6 step 4).
 //
-// A second job: routing a point through this guard forces it through an
-// ec operation, which is what constrains a value the circuit only STORES
-// (a published P, a successor P'). Every key written to recovery_pk or
-// pending_recovery_pk passes through here first.
+// Check the private point before committing to it. A hash alone does
+// not establish curve membership or exclude the identity.
 circuit require_live_jubjub_point(x: JubjubPoint): [] {
   assert(x != ecMulGenerator(0 as JubjubScalar), "recovery key is the identity");
   assert(ecMul(x, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar),
          "recovery key has small order");
 }
 
-// Recover-gate challenge (recovery MIP §6 step 4), under the registered tag
-// `midnight:account:recovery:submit:v1`. One challenge, two signatures: the
-// recovery key P signs it and the successor device key Q co-signs it, and
-// BOTH nonce points are bound so neither signature can be lifted into a
-// different pairing. Binds everything the submission fixes — the stored
-// key it opens, the successor key and its derived entry's epoch, the
-// successor recovery key, the recovery and viewing revisions, and the
-// wall-clock bound the veto window is anchored on — so a delegated prover
-// can produce exactly the submission the recovering party authorised and
-// no other (REC-11). Cancelling advances the recovery revision, preventing
-// replay of the submission.
+// Tag the scheme and encoding inside the hash. Each future verification
+// circuit must fix its own tag and validate its own private key encoding.
+export pure circuit recovery_key_hash_with_jubjub(pk: JubjubPoint): Bytes<32> {
+  const dst = persistentHash<[Bytes<64>]>([pad(64, "midnight:account:recovery:key:jubjub:v1")]);
+  return persistentHash<[Bytes<32>, JubjubPoint]>([dst, pk]);
+}
+
+circuit checked_recovery_key_hash_with_jubjub(pk: JubjubPoint): Bytes<32> {
+  require_live_jubjub_point(pk);
+  const digest = recovery_key_hash_with_jubjub(pk);
+  // For defence in depth, reject the all-zero digest reserved for an empty pending slot.
+  assert(digest != pad(32, ""), "empty recovery key hash");
+  return digest;
+}
+
+// Both signers bind the current and successor commitments, both nonce
+// points, the successor device, the post-bump epoch, the recovery and
+// viewing revisions, and the time bound. Veto advances the recovery
+// revision so an earlier approval cannot be replayed.
 export pure circuit challenge_recover_submit(
   self_addr:             ContractAddress,
-  recovery_key:          JubjubPoint,
+  current_key_hash:      Bytes<32>,
   sig_r_recovery:        JubjubPoint,
   successor_pk:          JubjubPoint,
   sig_r_successor:       JubjubPoint,
-  successor_recovery_pk: JubjubPoint,
+  successor_key_hash:    Bytes<32>,
   post_epoch:            Uint<32>,
   nonce_value:           Uint<64>,
   now_upper:             Uint<64>,
   grind_nonce:           Uint<64>,
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
-    [pad(64, "midnight:account:recovery:submit:v1")]
+    [pad(64, "midnight:account:recovery:submit:v2")]
   );
-  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, JubjubPoint, JubjubPoint, JubjubPoint, Uint<32>, Uint<64>, Uint<64>, Uint<64>]>(
-    [dst, self_addr, recovery_key, sig_r_recovery, successor_pk, sig_r_successor,
-     successor_recovery_pk, post_epoch, nonce_value, now_upper, grind_nonce]
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, JubjubPoint, JubjubPoint, JubjubPoint, Bytes<32>, Uint<32>, Uint<64>, Uint<64>, Uint<64>]>(
+    [dst, self_addr, current_key_hash, sig_r_recovery, successor_pk, sig_r_successor,
+     successor_key_hash, post_epoch, nonce_value, now_upper, grind_nonce]
   );
 }
 
@@ -3157,7 +3156,7 @@ export pure circuit challenge_publish_recovery_session_with_jubjub(
   self_addr:      ContractAddress,
   sig_r:          JubjubPoint,
   pk:             JubjubPoint,
-  new_recovery_pk: JubjubPoint,
+  new_key_hash:   Bytes<32>,
   session_nonce:  Bytes<32>,
   phi_1:          Field,
   phi_2:          Field,
@@ -3169,10 +3168,10 @@ export pure circuit challenge_publish_recovery_session_with_jubjub(
   grind_nonce:    Uint<64>,
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
-    [pad(64, "midnight:account:auth:v1:publish_recovery_session")]
+    [pad(64, "midnight:account:auth:v2:publish_recovery_session")]
   );
-  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, JubjubPoint, Bytes<32>, Field, Field, Field, Field, Uint<8>, Bytes<64>, Uint<64>, Uint<64>]>(
-    [dst, self_addr, sig_r, pk, new_recovery_pk, session_nonce,
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Field, Field, Field, Field, Uint<8>, Bytes<64>, Uint<64>, Uint<64>]>(
+    [dst, self_addr, sig_r, pk, new_key_hash, session_nonce,
      phi_1, phi_2, phi_3, phi_4, phi_len, wrap, nonce_value, grind_nonce]
   );
 }
@@ -3180,7 +3179,7 @@ export pure circuit challenge_publish_recovery_session_with_jubjub(
 export pure circuit challenge_publish_recovery_session_with_k256(
   self_addr:      ContractAddress,
   pk:             Secp256k1Point,
-  new_recovery_pk: JubjubPoint,
+  new_key_hash:   Bytes<32>,
   session_nonce:  Bytes<32>,
   phi_1:          Field,
   phi_2:          Field,
@@ -3191,12 +3190,12 @@ export pure circuit challenge_publish_recovery_session_with_k256(
   nonce_value:    Uint<64>,
 ): Bytes<32> {
   const dst = persistentHash<[Bytes<64>]>(
-    [pad(64, "midnight:account:auth:k1:v1:publish_recovery_session")]
+    [pad(64, "midnight:account:auth:k1:v2:publish_recovery_session")]
   );
-  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, JubjubPoint, Bytes<32>, Field, Field, Field, Field, Uint<8>, Bytes<64>, Uint<64>]>(
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Field, Field, Field, Field, Uint<8>, Bytes<64>, Uint<64>]>(
     [dst, self_addr,
      secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>,
-     new_recovery_pk, session_nonce,
+     new_key_hash, session_nonce,
      phi_1, phi_2, phi_3, phi_4, phi_len, wrap, nonce_value]
   );
 }
@@ -3243,7 +3242,7 @@ export pure circuit challenge_recover_cancel_with_k256(
 // commitment, and a pending record enacted after that rotation would enrol
 // a successor the rotated commitment never authorised — cancel first.
 circuit do_publish_recovery_session(
-  new_recovery_pk: JubjubPoint,
+  new_key_hash:   Bytes<32>,
   session_nonce:  Bytes<32>,
   phi_1:          Field,
   phi_2:          Field,
@@ -3271,9 +3270,8 @@ circuit do_publish_recovery_session(
   // value catches it on the first session only, so it is refused outright.
   assert(session_nonce != pad(32, ""), "session nonce is zero");
   assert(session_nonce != recovery_session, "session nonce reused");
-  assert(new_recovery_pk != recovery_pk, "recovery commitment reused");
-  require_live_jubjub_point(new_recovery_pk);
-  recovery_pk      = disclose(new_recovery_pk);
+  assert(new_key_hash != recovery_key_hash, "recovery commitment reused");
+  recovery_key_hash = disclose(new_key_hash);
   recovery_session = disclose(session_nonce);
   recovery_phi.insert(1 as Uint<8>, disclose(phi_1));
   recovery_phi.insert(2 as Uint<8>, disclose(phi_2));
@@ -3281,7 +3279,7 @@ circuit do_publish_recovery_session(
   recovery_phi.insert(4 as Uint<8>, disclose(phi_4));
   recovery_phi_len = disclose(phi_len);
   recovery_wrap    = disclose(wrap);
-  recovery_version = 1 as Uint<32>;
+  recovery_version = 2 as Uint<32>;
   recovery_revision = round;
 }
 
@@ -3301,12 +3299,13 @@ export circuit publish_recovery_session_with_jubjub(
   grind_nonce:    Uint<64>,
   device_id: Uint<16>,
 ): [] {
+  const new_key_hash = checked_recovery_key_hash_with_jubjub(new_recovery_pk);
   const challenge = challenge_publish_recovery_session_with_jubjub(
-    approval_domain(0, recovery_revision, view_revision), sig_r, pk, new_recovery_pk, session_nonce,
+    approval_domain(0, recovery_revision, view_revision), sig_r, pk, new_key_hash, session_nonce,
     phi_1, phi_2, phi_3, phi_4, phi_len, wrap, device_nonce(device_id), grind_nonce
   );
   require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge, device_id);
-  do_publish_recovery_session(new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
+  do_publish_recovery_session(new_key_hash, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
 }
 
 export circuit publish_recovery_session_with_k256(
@@ -3324,34 +3323,22 @@ export circuit publish_recovery_session_with_k256(
   envelope:       Uint<8>,
   device_id: Uint<16>,
 ): [] {
+  const new_key_hash = checked_recovery_key_hash_with_jubjub(new_recovery_pk);
   const challenge = challenge_publish_recovery_session_with_k256(
-    approval_domain(0, recovery_revision, view_revision), pk, new_recovery_pk, session_nonce,
+    approval_domain(0, recovery_revision, view_revision), pk, new_key_hash, session_nonce,
     phi_1, phi_2, phi_3, phi_4, phi_len, wrap, device_nonce(device_id)
   );
   require_authorised_with_k256(pk, use_counter, sig, challenge, envelope, device_id);
-  do_publish_recovery_session(new_recovery_pk, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
+  do_publish_recovery_session(new_key_hash, session_nonce, phi_1, phi_2, phi_3, phi_4, phi_len, wrap);
 }
 
 // Recovery submission (recovery MIP §6 steps 1–4): the signature gate.
 //
-// Gated by the recovery key, not by a device. The submitting party proves
-// knowledge of `s` by presenting a Schnorr signature under the stored
-// recovery public key P, and the successor proves possession of its device
-// key Q by co-signing the same challenge. Neither `s` nor the successor
-// scalar enters the proof — the two signatures are the only private inputs
-// — so the proof may be produced by a delegated prover, who learns nothing
-// it could reuse (REC-11). The challenge binds the successor key, the
-// successor recovery key P', the post-bump epoch, both revisions, and
-// the wall-clock bound, so the prover can produce exactly one submission.
-//
-// Q and P' are checked for small order (the co-signature then establishes
-// possession of Q's prime-order component). The stored P is checked here
-// too, so a weak birth key deployed by a careless client can never open the
-// gate. Binding the expected epoch and revision rejects a submission built
-// against stale state (MIP-0013 §8 (a)). The wall-clock upper bound anchors
-// the veto window; the assert rejects a bound that has already passed, so
-// the window cannot be shortened by understating now, and because the bound
-// is signed, a prover cannot lengthen it either.
+// The current public key is a private circuit input. Verify its opening
+// before using it for Schnorr verification. The successor co-signs the
+// same challenge. A delegated prover sees the points and signatures but
+// receives neither signing scalar. Only the successor entry and key hash
+// reach the pending record. The signed upper bound anchors the veto window.
 export circuit recover_submit(
   successor_pk:          JubjubPoint,
   successor_recovery_pk: JubjubPoint,
@@ -3363,21 +3350,20 @@ export circuit recover_submit(
   sig_r_successor:       JubjubPoint,
   sig_s_successor:       Field,
   grind_nonce:           Uint<64>,
+  recovery_pk:           JubjubPoint,
 ): [] {
   assert(!pending_recovery, "recovery already pending");
   assert(expected_epoch == device_epoch, "stale epoch");
   assert(expected_nonce == recovery_revision, "stale recovery revision");
-  require_live_jubjub_point(recovery_pk);
+  const current_key_hash = checked_recovery_key_hash_with_jubjub(recovery_pk);
+  assert(current_key_hash == recovery_key_hash, "recovery key mismatch");
   require_live_jubjub_point(successor_pk);
-  require_live_jubjub_point(successor_recovery_pk);
-  // The same defence in depth the session applies (recovery MIP §5): the
-  // successor key must not be the key being consumed, or finalisation
-  // would re-install a secret a quorum has already reconstructed.
-  assert(successor_recovery_pk != recovery_pk, "recovery commitment reused");
+  const successor_key_hash = checked_recovery_key_hash_with_jubjub(successor_recovery_pk);
+  assert(successor_key_hash != current_key_hash, "recovery commitment reused");
   const post_epoch = ((device_epoch + (1 as Uint<32>)) as Uint<32>);
   const challenge = challenge_recover_submit(
-    approval_domain(0, 0, view_revision), recovery_pk, sig_r_recovery, successor_pk, sig_r_successor,
-    successor_recovery_pk, post_epoch, recovery_revision, now_upper, grind_nonce
+    approval_domain(0, 0, view_revision), current_key_hash, sig_r_recovery, successor_pk, sig_r_successor,
+    successor_key_hash, post_epoch, recovery_revision, now_upper, grind_nonce
   );
   // The signers ground the challenge below the JubJub subgroup order
   // (MIP-0013 §5.2), so the scalar image of the cast chain is canonical.
@@ -3397,7 +3383,7 @@ export circuit recover_submit(
   pending_entry       = disclose(derive_device_entry_with_jubjub(
     kernel.self(), successor_pk, post_epoch, 0 as Uint<64>,
   ));
-  pending_recovery_pk = disclose(successor_recovery_pk);
+  pending_recovery_key_hash = disclose(successor_key_hash);
   pending_not_before  = ((disclose(now_upper) + veto_window) as Uint<64>);
   bump_round();
   recovery_revision = round;
@@ -3406,24 +3392,17 @@ export circuit recover_submit(
 // Seam-gated cancel (recovery MIP §6 step 5): any live device vetoes a
 // pending recovery inside the window. Clears the pending record only; the
 // artefact set is untouched, so a genuine recoverer simply resubmits.
-//
-// The cleared key slot holds the JubJub identity. It is written as
-// ecMul(pending_recovery_pk, 0) rather than as the literal
-// default<JubjubPoint>: the two denote the same point (0, 1), but the
-// proving toolchain enables a circuit's curve gadget only when it performs a
-// curve operation on a runtime value, and the k256 twin of this cancel
-// performs no other JubJub operation. A bare point literal (a constant
-// generator multiple folds to one) leaves the circuit without the gadget
-// its own ledger write needs, and key generation fails. Cancel deliberately
-// asserts nothing about the pending key: a cancel must always be able to
-// clear whatever submission wrote.
+circuit clear_pending_recovery(): [] {
+  pending_recovery          = false;
+  pending_entry             = pad(32, "");
+  pending_recovery_key_hash = pad(32, "");
+  pending_not_before        = 0 as Uint<64>;
+}
+
 circuit do_recover_cancel(): [] {
   recovery_revision = round;
   assert(pending_recovery, "no recovery pending");
-  pending_recovery    = false;
-  pending_entry       = pad(32, "");
-  pending_recovery_pk = ecMul(pending_recovery_pk, 0 as JubjubScalar);
-  pending_not_before  = 0 as Uint<64>;
+  clear_pending_recovery();
 }
 
 export circuit recover_cancel_with_jubjub(
@@ -3463,11 +3442,9 @@ export circuit recover_finalise(): [] {
   assert(pending_recovery, "no recovery pending");
   // Block time >= pending_not_before, as the negation of the strict bound.
   assert(!kernel.blockTimeLessThan(pending_not_before), "veto window still open");
-  // Re-asserted before the key is installed as the gate: defence in depth
-  // over the check at submission, and the ec operation that lets the
-  // proving toolchain build this circuit at all (a circuit that only
-  // stores a JubJub point, without operating on one, gets no curve gadget).
-  require_live_jubjub_point(pending_recovery_pk);
+  // Submission validated the private point and its digest. For defence in depth,
+  // recheck that the pending slot is nonempty before promoting its hash.
+  assert(pending_recovery_key_hash != pad(32, ""), "empty pending recovery key hash");
   assert(device_epoch < 0xffffffff, "device epoch exhausted");
   device_epoch = ((device_epoch + (1 as Uint<32>)) as Uint<32>);
   // Enrolment accepts opaque entries whose embedded epoch is not checked.
@@ -3486,12 +3463,9 @@ export circuit recover_finalise(): [] {
   // later reintroduce the committed initial device into the recovered epoch.
   booted = true;
   boot = pad(32, "");
-  recovery_pk = pending_recovery_pk;
+  recovery_key_hash = pending_recovery_key_hash;
   recovery_phi_len = 0 as Uint<8>;
-  pending_recovery    = false;
-  pending_entry       = pad(32, "");
-  pending_recovery_pk = ecMul(pending_recovery_pk, 0 as JubjubScalar); // the identity; see do_recover_cancel
-  pending_not_before  = 0 as Uint<64>;
+  clear_pending_recovery();
   bump_round();
   recovery_revision = round;
 }

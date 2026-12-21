@@ -6,7 +6,7 @@ This README describes the implementation, its validation, and known limitations.
 The canonical MIPs define the standards. This repository supplies a reference
 implementation, tests, and dated evidence, including known deviations.
 
-**Schema 8 uses a draft grant policy.** The wallet implements
+**Schema 9 uses a draft grant policy.** The wallet implements
 the [local proposal for same-account key reuse](../docs/mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
 [Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
 require an authoriser to refuse a grantee key it knows is a device key on
@@ -28,7 +28,7 @@ outstanding initial-device bootstrap commitment, including recovery before
 first activation. See [dormant recovery](DORMANT-RECOVERY.md) for the scope,
 validation status, and required handling of existing deployments.
 
-**Signed first-passkey bootstrap.** Schema 8 accounts can commit to
+**Signed first-passkey bootstrap.** Schema 9 accounts can commit to
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
@@ -48,13 +48,15 @@ Ordinary Jubjub and secp256k1 authorisation lives in `account.compact`;
 P-256's arm is in the included file. The arms share one ledger and internal
 custody/lifecycle functions. They are not separately deployed contracts.
 
-The constructor sets **`spec_version = 8`**. The deployment roster has **73 on-chain circuits**.
-Schema 8 assigns an independent signing nonce to every enrolment on all
+The constructor sets **`spec_version = 9`**. The deployment roster has **73 on-chain circuits**.
+Schema 9 assigns an independent signing nonce to every enrolment on all
 three owner arms. See [device IDs](#device-ids).
-**The reference wallet supports schema 8 only.** Connection checks the live
+**The reference wallet supports schema 9 only.** Connection checks the live
 layout and version before accessing private state. Deployment and resume use
-the schema 8 roster. For an earlier pre-release account or checkpoint, deploy
-a fresh account and set up its recovery, devices and grants again. The wallet
+the schema 9 roster. For an earlier pre-release account or checkpoint, deploy
+a fresh account and set up its recovery, devices and grants again.
+Use a new recovery secret. Hashing a previously published key cannot
+remove it from chain history. The wallet
 provides no migration of balances, grants or addresses.
 
 See [withdrawing from an earlier account](#withdrawing-from-an-earlier-account)
@@ -70,7 +72,7 @@ For an unshielded account payment, call
 `payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
 Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
-schema 8 and the recognised payment verifier keys on both sides. It also
+schema 9 and the recognised payment verifier keys on both sides. It also
 reads the recipient ledger and rechecks its round before proving. A matching
 deposit verifier alone cannot establish a supported ledger layout. Before
 requesting approval, the wallet checks that the accounts are distinct
@@ -146,7 +148,7 @@ settlement under concurrent payers still need separate evidence. Run
 regressions alongside the new offline cases.
 
 Run `npm run test:unshielded-contract-keyed` after a keyed build to test payments
-between two schema 8 accounts. The proving provider needs the payer's proving keys.
+between two schema 9 accounts. The proving provider needs the payer's proving keys.
 
 For public reads, use `readAccountLedger(state.data)` to check the layout and
 `spec_version` before reading fields. For example,
@@ -192,7 +194,7 @@ and private coin store available. For
 example, the [schema 6 client](https://github.com/midnightntwrk/passport/blob/606d51c78ccfa41e46580da9b6b27255cb66d588/contract/src/wallet/account.ts)
 supports owner withdrawals.
 
-**Pin the contract bundle for each funded deployment, even within schema 8.**
+**Pin the contract bundle for each funded deployment, even within schema 9.**
 Record the network, account address and installed verifier digest
 for each circuit. Before replacing `contracts/managed/account`, archive the
 matching generated runtime, compiler manifest, verifier keys, ZKIR and exact
@@ -201,17 +203,29 @@ toolchain build. Keep the proving keys until you have verified you can
 with that build and the required public parameters. Check regenerated files
 against the archived manifest before relying on them.
 
-**Select the bundle by its verifier hashes.** Index each trusted, fully keyed build
-by `accountBundleId(expectedVk)`, using the generated contract's `expectedVk`.
-A build compiled with `--skip-zk` has no verifier hashes. To look up the
-required ID before connecting, call `accountBundleId(accountVerifierHashes(state))`
-on the current public contract state. A receipt with the same installed
-keys gives the same ID via `accountBundleId(receipt.verifierHashes)`.
-Use live state if the maintenance authority could have replaced any keys.
+**Select the bundle by its verifier hashes.** Index each trusted, fully keyed
+build by `accountBundleId(expectedVk)`, using the generated contract's
+`expectedVk`. A build compiled with `--skip-zk` has no verifier hashes.
+To look up the required ID before connecting, use the wallet's
+[Ledger 9 state reader](src/wallet/sdk-state.ts) to decode the SDK response.
 
-`CustodyAccount.connect` fingerprints the installed verifiers independently
-of the local circuit list before opening private state. Even if a build adds
-or removes circuits, `AccountBundleError` identifies both `requiredBundleId`
+```ts
+import { accountBundleId, accountVerifierHashes } from './src/index.js';
+import { queryContractState } from './src/wallet/sdk-state.js';
+
+const state = await queryContractState(providers.publicDataProvider, address);
+if (!state) throw new Error('Account not found');
+const requiredBundleId = accountBundleId(accountVerifierHashes(state));
+```
+
+The [schema 9 deployment receipt](evidence/schema-9/receipt.json) records
+`circuit` and `sha256` for each entry in `deployment.verifiers`. Use live
+state if the maintenance authority could have replaced any keys.
+
+`CustodyAccount.connect` requires a schema 9 layout. Use the original client
+for earlier schemas. For schema 9 it fingerprints the installed verifiers
+independently of the local circuit list before opening private state. Even if
+a build adds or removes circuits, `AccountBundleError` identifies both `requiredBundleId`
 and `localBundleId`. It lists circuits missing on chain (`missingCircuitIds`),
 installed only on chain (`extraCircuitIds`) and present on both sides with
 different keys (`mismatchedCircuitIds`). Only local circuit names go to the
@@ -227,7 +241,7 @@ verifies the keys during attachment.
 2. Withdraw to a wallet you control using `withdrawUnshielded` for each
    asset and `withdrawShielded` for each held coin. Reconcile any remaining
    change. Verify receipt and the remaining balances before retiring access.
-3. Deploy and verify a fresh schema 8 account on the same network. Set up
+3. Deploy and verify a fresh schema 9 account on the same network. Set up
    recovery, then fund it from the receiving wallet with `depositUnshielded`
    or `depositShielded`. Recreate only the devices and grants you still need.
 
@@ -439,6 +453,26 @@ Supply `opts.recovery` at deployment or publish a usable recovery session
 while a trusted device is available. The default deployment discards the
 generated birth secret.
 
+**Schema 9 publishes a 32-byte hash of the recovery verification key.**
+At deployment, session publication and recovery submission, the wallet
+checks that each new recovery point has canonical coordinates and belongs
+to the Jubjub prime-order subgroup, excluding the identity. Publication
+and submission reject the current key before requesting a signature.
+Clients that call the constructor directly must validate the point before
+hashing it with `recoveryKeyHash(pk)` because the constructor receives only
+the digest.
+
+A guardian session publishes a new hash, and submission proves that the
+reconstructed point opens the current hash. A veto clears the pending hash. Finalisation
+promotes it without asking for the point again. See the
+[encoding and compatibility notes](../docs/mps-mip/mips/mip-xxxx-account-recovery.md#schema-9-recovery-key-commitments).
+
+Keep recovery keys separate from keys used elsewhere. A delegated prover
+can see the private circuit inputs, including the recovery points and
+signatures. Prove locally if the prover must not see them. Hashing limits
+public exposure. The signature and proof systems still rely on elliptic
+curves and provide no end-to-end post-quantum guarantee.
+
 **Ordinary use does not cancel a signed recovery.** A co-signed
 `recover_submit` can still land after a withdrawal, grant operation, device
 addition, removal or credential rotation. An enrolled owner can still
@@ -461,6 +495,23 @@ nonces. The submission deadline is inclusive (`block_time <= now_upper`).
 
 See the [MIP-0022 amendment](../docs/mps-mip/mips/per-device-authorisation-amendment.md#5-recovery-viewing-keys-and-cancellation)
 and the [schema 8 localnet receipts](evidence/device-recovery/README.md).
+
+### Schema 9 recovery checks
+
+Run `npm run ci:compile`, `npm run build` and `npm run ci:reference` from
+`contract/` after installing the pinned dependencies. The reference suite
+checks independent v2 publication and submission vectors, the public encoding
+of commitments, and the state after rejected approvals. It also inspects
+the first deployment transaction for fixed-key and signed-passkey accounts
+using fixture verifier keys and simulated providers.
+
+The manual [proof and localnet workflow](../.github/workflows/reference-localnet.yml)
+generates fresh keys. See the [schema 9 receipts and circuit sizes](evidence/schema-9/README.md). Its recovery receipt records the public transaction
+check for the pending hash and both private point encodings. The signed
+bootstrap receipt records K256 and P-256 publication proofs and confirmations.
+The [October ECC inventory](evidence/ecc-validation/README.md) and
+[schema 8 receipts](evidence/device-recovery/README.md) retain their original
+toolchains and account formats.
 
 ### Grant execution and client checks
 
@@ -522,7 +573,7 @@ when the delegate rotates keys.
 
 | Event | What the dApp should do |
 |---|---|
-| The owner replaces an enrolled device | In schema 8, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
+| The owner replaces an enrolled device | In schema 9, rotating in place keeps its grants. Removing its ID invalidates grants it issued. Other issuers retain their grants. [Device-removal guidance](GRANT-AUTHENTICATION.md#removing-a-device) |
 | The delegate rotates its grantee key | The owner issues a grant for the replacement key and retires the old grant. Verify the new grant under the recorded owner ACC. If the application pins a particular grant ID, change that pin through its authenticated update procedure. |
 | Account recovery finalises | Keep the account and its resources. Recovery advances the device epoch and invalidates earlier grants. Require a fresh issuance and a fresh signature. Reusing the same key, scheme, envelope where applicable, origin, and slot on this account can reproduce the grant ID. Check the current record and its new `issued_at`. |
 
@@ -562,7 +613,7 @@ belong to upstream submission/numbering, not a locally invented number.
 
 The [draft register](../docs/mps-mip/README.md) tracks canonical links.
 Implementation and evidence are distinct from publication, independent review,
-and Path to Active acceptance. The wallet checks for schema 8 before
+and Path to Active acceptance. The wallet checks for schema 9 before
 collecting a grant signature or submitting a pre-signed issuance. Every
 grant scope includes `caller_commit`, even for unrestricted grants.
 
@@ -849,7 +900,7 @@ executes all six shielded grant circuits locally. The tests cover the sending
 account. They do not establish proof admission or a receiving contract's claim.
 
 The [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
-changed even though the signing bytes, ledger layout and `spec_version = 8`
+changed even though the signing bytes, ledger layout and `spec_version = 9`
 stayed the same. Existing accounts still enforce their installed rules.
 **Keep the pre-change bundle and select it by the required bundle ID.**
 If the [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
@@ -903,13 +954,13 @@ whole-wallet recovery.
 
 ## Known issues and remaining validation
 
-1. **Revocation covers one enrolment.** Schema 8 removes the ID and
+1. **Revocation covers one enrolment.** Schema 9 removes the ID and
    disables grants issued by that ID. The same key can remain enrolled
    under another ID. See [device IDs](#device-ids) and the historical
    schema-6 behaviour in erratum 8.
 2. **Key validity at enrolment differs from validity at use.** Opaque device
    entries/grant IDs can commit unusable keys. The constructor can store an
-   invalid birth recovery key that is refused later. Weak signer-key guards,
+   unusable birth hash that cannot open the gate. Weak signer-key guards,
    runtime decoding, and native proof constraints are different layers;
    the [ECC review](../research/passport-ecc-validation.md) maps them.
    JubJub's `[8]pk != O` rejects small-order keys but does not itself prove
@@ -948,27 +999,47 @@ results, and scoped regression receipts.
 
 ## Pinned toolchain and deployment
 
-The checked-in configuration uses Compact **0.35.0**, language **0.27.0**,
-`--feature-zkir-v3` (ZKIR 3.1), compact-runtime **0.20.0**, compact-js
-**3.0.0-rc.3**, midnight-js **5.0.0-rc.2**, ledger-v9 **1.0.0-rc.5**, and
-wallet-sdk facade **5.0.0-rc.0**. Exact npm resolution is in the lockfile;
-Rust crates have their own lockfiles. These are reproduction pins, not a
-claim that they are the latest upstream releases.
+The reference build uses Compact **0.37.0** (language **0.29.0**),
+bundled ZKIR **3.2.0** (IR **3.1**) and compact-runtime **0.22.0**.
+The lockfile pins Compact JS **6.1.0**, Midnight JS **6.0.0**,
+ledger-v9 **1.0.2** and wallet-sdk-facade **5.0.1**. Supply the network
+ID and transaction TTL through the providers' `config`. Use the private
+state provider's `forContract(address)` view for account state. The SDK
+transports serialized states and transactions with an explicit ledger era.
 
-[`infra/docker-compose.yml`](infra/docker-compose.yml) pins node
-**2.1.0-rc.4**, indexer **4.4.0-rc.6-b5e6c809**, and proof server
-**9.0.0-rc.8**. [TOOLCHAIN-0.35.md](TOOLCHAIN-0.35.md) records the 1 October
-image digests and pre-P-256 upgrade run. That report's 36-circuit roster
-predates the 67-circuit schema-6 account.
+[Localnet configuration](infra/docker-compose.yml) pins node
+**2.1.300**, indexer **4.4.200**, and proof server
+**9.0.2**. Start with fresh volumes when switching from the release
+candidate stack. Midnight JS 6 uses the indexer's `stateAt` field to
+date contract state reads. [TOOLCHAIN-0.35.md](TOOLCHAIN-0.35.md) records a historical run
+with earlier images and a different circuit roster.
 
 ### Wave deployment and maintenance authority
 
 The [planner](src/wallet/wave-deploy.ts) reads actual verifier-key sizes.
 Its default `VERIFIER_BYTE_BUDGET` is **15,000 bytes** per deploy or maintenance
-wave. With the [schema-6 verifier sizes](evidence/grant-authentication/circuit-sizes.json),
-the planner produces **13 waves** for each initial arm. Recompute the plan when
-keys or the roster change. Activation follows key installation. This working budget is not a measurement of an exact node
-limit or of complete transaction size.
+wave. With the 73 schema 9 verifier keys generated by Compact 0.37.0
+(runtime 0.22.0, ZKIR 3.2.0), the planner produces **14 waves** for each
+initial arm. Recompute the plan with `npm run test:toolchain-offline`
+after changing the keys or roster. Activation follows key installation.
+The budget covers only verifier bytes. Actual transaction sizes and node
+limits must be checked separately.
+
+The wallet checks nested SDK causes for named DUST errors and RPC 1010
+refusals with these [Ledger 9 codes on node 2.1.300](https://github.com/midnightntwrk/midnight-node/blob/runtime-2.1.300/ledger/src/ledger_9/types.rs#L432-L489).
+
+| Code | Ledger error | Retry decision |
+| --- | --- | --- |
+| 117 | `MalformedError::NotNormalized` | Retry because an empty DUST action set can cause this refusal. |
+| 171 | `MalformedError::OutOfDustValidityWindow` | Retry with newly balanced DUST actions. Persistent clock skew can still cause refusal. |
+| 196 | `InvalidError::DustDoubleSpend` | Retry after the fee wallet catches up with the spent DUST coin. |
+| 238 | `MalformedZswapErrorCode::NotNormalized` | Stop. Rebalancing fees cannot repair a malformed Zswap offer. |
+
+The wallet waits ten seconds between attempts and retries at most three
+times. A lost acknowledgement alone does not trigger another submission.
+For an unshielded contract payment, an unreadable submission response
+leaves the outcome unknown. Check the transaction IDs carried by
+`ContractPaymentOutcomeUnknown` before paying again.
 
 ### The maintenance authority sits above the seam, so the last wave retires it
 
@@ -1017,11 +1088,11 @@ Run from `contract/`, using Node.js **>=22.12**, the pinned Compact compiler,
 Rust for the cross-implementation checks, and Docker for node-backed suites.
 Generated code and keys under `contracts/managed/` are not committed.
 `npm run compile` builds the account, control, faucet, block-time, P-256 and
-caller probes; the caller probe uses the flag selection in `package.json`.
+grant probes. Compact 0.37 selects ZKIR v3 by default.
 `--skip-zk` alone is not a keyed build and is insufficient for proving.
 
 ```sh
-compact update 0.35.0
+compact update 0.37.0
 npm ci
 npm run compile
 npm run build
@@ -1070,9 +1141,9 @@ npm run test:recovery
 
 For `npm run test:device-recovery-localnet`, follow the
 [separate setup and verification steps](evidence/device-recovery/README.md#reproducing-the-run).
-The Compact 0.37.0 run used proof server 9.0.2. The pinned 9.0.0-rc.8
-failed to prove viewing-key rotation and recovery submission with those
-artifacts. The reference toolchain pins are unchanged.
+Proof server 9.0.2 is required for the reference configuration. The older
+9.0.0-rc.8 image failed on viewing-key rotation and recovery submission
+with Compact 0.37.0 artefacts.
 
 Wait for node/indexer readiness before testing. Run node suites sequentially:
 they share funding-wallet state and proving resources. If changing Compose
@@ -1099,12 +1170,12 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:custody-shielded`, `test:custody-discovery`, `test:custody-payments`, `test:leak-audit` | MIP-0012 Testing 1–5, 7–8; historical receipts in `evidence/cust-*.json`. |
 | `test:custody-unshielded` | MIP-0012 Testing 6; distinguish its NIGHT funding from non-native grant tests. |
 | `test:grants-offline`, `test:grants-conformance`, `test:grants-unshielded` | [E1](GRANTS-E1.md), [E2](GRANTS-E2.md), [E3](GRANTS-E3.md), and `evidence/grants-e4-*.json`; later additions are in [GRANTS-COMPLETION.md](GRANTS-COMPLETION.md). `GRANTS_E2_GROUPS` and `GRANTS_E4_GROUPS` truncate their own scenario sequences; they do not select recovery scenarios. |
-| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 8 grant issuance, rejection of archived accounts and immediate caller checks. |
+| `test:grants-capability-offline`, `test:grants-caller-offline`, `test:grants-caller` | Schema 9 grant issuance, rejection of archived accounts and immediate caller checks. |
 | `test:p256-offline`, `test:p256`, `test:p256-browser`, `verify:p256-browser` | Fixed WebAuthn profile, proving samples, interactive real-browser experiment and recorded-assertion verification; [profile and evidence](WEBAUTHN.md). |
 | `test:ledger-flex-offline`, `test:ledger-flex-grant` | Captured Ledger signature checks and an interactive localnet grant spend/revocation experiment; [setup and evidence boundaries](WEBAUTHN.md#ledger-flex-grant-experiment). |
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
-| `test:device-recovery-localnet` | Check all schema 8 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
+| `test:device-recovery-localnet` | Check all schema 9 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
 | `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
 
 FROST committee signing is outside these account suites. General browser
@@ -1133,7 +1204,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    address-bound entry, and burns the commitment. See
    [upstream #250](https://github.com/midnightntwrk/midnight-improvement-proposals/pull/250)
    and the source's per-arm commitment recipes, which include additional
-   envelope/policy fields where required. Schema 8 supports mode 0.
+   envelope/policy fields where required. Schema 9 supports mode 0.
    The [temporary-key amendment](../docs/mps-mip/mips/mip-0013-temporary-jubjub-bootstrap-amendment.md)
    adds mode 1, whose constructor commitment does not depend on the final
    passkey. Its signature-based activation uses a separate ABI and tag family.
@@ -1190,7 +1261,7 @@ text. Item 7 is corrected in this source; item 8 remains an open design defect.
    clean key-generation run. The explicit future-epoch, differing-counter,
    pending-device-enrolment and all-scheme retirement matrix remains broader
    than that run. Individual device removal remains separate (erratum 8).
-8. **Historical behaviour through schema 6.** See [schema 8](#device-ids) for the current enrolment and issuer rules.
+8. **Historical behaviour through schema 6.** See [schema 9](#device-ids) for the current enrolment and issuer rules.
 
    **MIP-0013 §6 removal removes an entry, not a device, so revocation does
    not revoke.** The device set holds single-use entries and carries no

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { WEBAUTHN_PROFILE } from '../wallet/webauthn.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const zkir = process.env.ZKIR_BIN ?? path.join(homedir(), '.compact/versions/0.35.0/aarch64-darwin/zkir-v3');
+const zkir = process.env.ZKIR_BIN ?? path.join(homedir(), '.compact/versions/0.37.0/aarch64-darwin/zkir-v3');
 const shaFile = async (file: string): Promise<string> => {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
@@ -37,8 +37,9 @@ const sources = {};
 for (const file of ['account.compact', 'account-p256.compact', 'webauthn.compact', 'probe-p256.compact']) {
   sources[file] = await shaFile(path.join(root, 'contracts', file));
 }
+const info = JSON.parse(readFileSync(path.join(root, 'contracts/managed/account/compiler/contract-info.json'), 'utf8'));
 const result = {
-  measuredAt: new Date().toISOString(), compiler: JSON.parse(readFileSync(path.join(root, 'contracts/managed/account/compiler/contract-info.json'), 'utf8'))['compiler-version'],
+  measuredAt: new Date().toISOString(), compiler: info['compiler-version'], runtime: info['runtime-version'],
   zkirVersion: execFileSync(zkir, ['--version'], { encoding: 'utf8' }).trim(),
   hardware: { platform: platform(), arch: arch(), cpu: cpus()[0].model, logicalCpus: cpus().length, memoryBytes: totalmem() },
   profile: WEBAUTHN_PROFILE, standaloneWebAuthnProbeProfile: 'wa-json134', sources, circuits,
