@@ -1,4 +1,4 @@
-import { queryContractState } from './sdk-state.js';
+import { queryContractState, requireNetworkId } from './sdk-state.js';
 import { fileURLToPath } from 'node:url';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { CompiledContract, type Contract as CompactContract } from '@midnightntwrk/compact-js';
@@ -97,6 +97,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const paymentColor = new Uint8Array(color);
   const payee = bytesToHex(destination);
   if (equalBytes(hexToBytes(payer), destination)) throw new Error('self payment');
+  const networkId = requireNetworkId(providers);
   const { blockHash, sender, receiver } = await readPaymentStates(providers, payer, payee);
   const [{ operation: sendOp, snapshot: payerLedger }, { operation: receiveOp, snapshot: recipientLedger }] = await Promise.all([
     requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
@@ -135,7 +136,7 @@ export async function prepareContractPayment(providers: Providers, payer: string
     const send = await root(payer, withdrawal, sender!, sendOp, [paymentColor, amount, { bytes: destination }, ...auth]);
     const receive = await root(payee, 'deposit_unshielded', receiver!, receiveOp, [paymentColor, amount]);
     const intent = Intent.new(new Date(Date.now() + 3_600_000)).addCall(send).addCall(receive);
-    const tx = Transaction.fromPartsRandomized(providers.config.networkId, undefined, undefined, intent);
+    const tx = Transaction.fromPartsRandomized(networkId, undefined, undefined, intent);
     const receipt = await submitWithDustRetry(withdrawal, async () => {
       const current = await readPaymentStates(providers, payer, payee);
       if (!current.sender || !current.receiver) throw new ContractPaymentStaleState('account unavailable');

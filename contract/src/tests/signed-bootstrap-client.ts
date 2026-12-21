@@ -34,7 +34,7 @@ for (const mode of ['fixed key', 'passkey'] as const) {
     const device = new JubjubDevice(7n), key = TemporaryBootstrapKey.generate(), encKeys = generateEncKeyPair();
     const networkRead = new Error('reached network verification');
     const observeNetwork = async (): Promise<never> => { throw networkRead; };
-    const providers = { privateStateProvider: {}, publicDataProvider: { queryBlock: observeNetwork } };
+    const providers = { config: { networkId: 'undeployed' }, privateStateProvider: {}, publicDataProvider: { queryBlock: observeNetwork } };
     const deploy = (recoveryPk: { x: bigint; y: bigint }) => {
       const recovery = { recoveryPk, wrap: bytes(64), vetoWindowSeconds: 60n };
       return mode === 'fixed key'
@@ -53,11 +53,26 @@ for (const mode of ['fixed key', 'passkey'] as const) {
       alteredCoordinate: { x: valid.x + 2n, y: valid.y },
       noncanonical: { x: FQ + valid.x, y: valid.y },
     })) {
-      await assert.rejects(deploy(pk), /birth recovery key/, name);
+      await assert.rejects(deploy(pk), {
+        message: name === 'noncanonical'
+          ? 'invalid birth recovery key: expected canonical Jubjub coordinates'
+          : 'invalid birth recovery key: expected a nonidentity Jubjub point in the prime-order subgroup',
+      }, name);
     }
     await assert.rejects(deploy(valid), error => error === networkRead);
   });
 }
+
+test('bootstrap records reject invalid temporary keys before checking their commitment', () => {
+  const { record } = fixture();
+  for (const Q of [
+    { x: 0n, y: 1n }, { x: 0n, y: FQ - 1n },
+    { x: FQ - record.Q.x, y: FQ - record.Q.y }, { x: 1n, y: 1n },
+  ]) {
+    assert.throws(() => createSignedBootstrapRecord(record.network, record.address, record.boot, Q, record.policy),
+      /invalid temporary Jubjub point/);
+  }
+});
 
 test('bootstrap records reject unreduced and non-bigint coordinates before persistence', () => {
   const { record } = fixture();
@@ -68,6 +83,13 @@ test('bootstrap records reject unreduced and non-bigint coordinates before persi
     }
   }
   assert.deepEqual(deserializeSignedBootstrapRecord(serializeSignedBootstrapRecord(record)).Q, record.Q);
+});
+
+test('fixed-key deployment rejects a missing or invalid provider network ID before reading genesis', async () => {
+  for (const networkId of [undefined, null, 123, '', 'bad id', 'midnight:test']) {
+    const providers = { config: { networkId }, publicDataProvider: { queryBlock: async () => assert.fail('unexpected network read') } };
+    await assert.rejects(fixedAccountNetwork(providers as Parameters<typeof fixedAccountNetwork>[0]), /provider network ID/);
+  }
 });
 
 test('fixed-key deployment verifies indexed genesis and the configured checkpoint', async () => {

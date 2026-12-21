@@ -9,7 +9,9 @@ import test, { type TestContext } from 'node:test';
 import { ContractState as RuntimeState, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
 import { ContractState, ContractOperation, LedgerParameters, ContractCall, ContractCallPrototype,
   Intent, PreTranscript, QueryContext, Transaction, communicationCommitmentRandomness, decodeRawTokenType, partitionTranscripts } from '@midnightntwrk/ledger-v9';
-import { LedgerTransaction, encodeContractKeyLocation, hashVerifierKey,
+import { EraInvariantViolationError, ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
+import { LEDGER_STATE_TAGS, LEDGER_TRANSACTION_TAGS } from '@midnightntwrk/midnight-js-protocol/version';
+import { LedgerTransaction, SerializedLedgerParameters, encodeContractKeyLocation, hashVerifierKey,
   type UnprovenTx, type UnboundTx, type FinalizedTx } from '@midnightntwrk/midnight-js-types';
 import { Effect } from 'effect';
 import { AccountSim } from './sim.js';
@@ -291,19 +293,38 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     assert.deepEqual(order, []);
     assert.deepEqual([payer, payee].map(sim => states.get(sim.addressHex)!.serialize()), before);
   });
-  await t.test('an invalid submission response preserves the payment ID and never resubmits', async t => {
-    const submission = t.mock.method(providers.midnightProvider, 'submitTx', async () => {
-      throw new Error('submitTx: invalid transaction response');
-    });
-    const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
-    await assert.rejects(payFromWallet, (error: unknown) => {
-      assert.ok(error instanceof ContractPaymentOutcomeUnknown);
-      assert.deepEqual(error.transactionIds, [finalId]);
-      return true;
-    });
-    assert.equal(submission.mock.callCount(), 1);
-    assert.equal(observe.mock.callCount(), 0);
+  await t.test('ledger 8 parameters stop the payment before approval', async t => {
+    const ledgerParameters = SerializedLedgerParameters.fromBytes('v8', Buffer.from(`${LEDGER_STATE_TAGS.LedgerParameters.v8}:`));
+    t.mock.method(providers.publicDataProvider, 'queryZSwapAndContractState',
+      async (address: string) => ({ ...publicRead(states.get(address)!), ledgerParameters }));
+    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+    order.length = 0;
+    await assert.rejects(payFromWallet, /contract payment requires Ledger 9 parameters/);
+    assert.equal(signer.mock.callCount(), 0);
+    assert.deepEqual(order, []);
   });
+  await t.test('the SDK rejects a balanced ledger 8 transaction before calling the payment provider', async t => {
+    // A real handle with only its header exercises the SDK's era check before any decoding.
+    const otherEra = LedgerTransaction.fromBytes('v8', 'Finalized', Buffer.from(`${LEDGER_TRANSACTION_TAGS.v8.Finalized}:`));
+    t.mock.method(providers.walletProvider, 'balanceTx', async () => otherEra);
+    const submission = t.mock.method(providers.midnightProvider, 'submitTx');
+    await assert.rejects(payFromWallet, (error: unknown) => error instanceof EraInvariantViolationError
+      && error.method === 'balanceTx' && error.expected === 'v9' && error.received === 'v8');
+    assert.equal(submission.mock.callCount(), 0);
+  });
+  for (const message of ['submitTx: invalid transaction response', 'transport: DustDoubleSpend']) {
+    await t.test(`an ambiguous response preserves the ID without resubmitting (${message})`, async t => {
+      const submission = t.mock.method(providers.midnightProvider, 'submitTx', async () => { throw new Error(message); });
+      const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
+      await assert.rejects(payFromWallet, (error: unknown) => {
+        assert.ok(error instanceof ContractPaymentOutcomeUnknown);
+        assert.deepEqual(error.transactionIds, [finalId]);
+        return true;
+      });
+      assert.equal(submission.mock.callCount(), 1);
+      assert.equal(observe.mock.callCount(), 0);
+    });
+  }
   await t.test('a definite node refusal reaches the caller without an indexer lookup or retry', async t => {
     // The pinned node client carries the RPC error through Effect's FiberFailure.
     const rpc = Object.assign(new Error('1010: Invalid Transaction: Malformed(FeeCalculation(OutsideTimeToDismiss))'),
@@ -313,7 +334,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     const submission = t.mock.method(providers.midnightProvider, 'submitTx', async () => { throw refusal; });
     const observe = t.mock.method(providers.publicDataProvider, 'watchForTxData');
     await assert.rejects(payFromWallet, (error: unknown) =>
-      error instanceof Error && error.name === 'ProviderFailedError' && String(error.cause).includes('Transaction submission error'));
+      error instanceof ProviderFailedError && error.method === 'submitTx' && String(error.cause).includes('Transaction submission error'));
     assert.equal(submission.mock.callCount(), 1);
     assert.equal(observe.mock.callCount(), 0);
   });

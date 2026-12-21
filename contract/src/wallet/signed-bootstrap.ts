@@ -2,6 +2,7 @@
 // private signing material never enters the activation argument tuple.
 import type { PublicDataProvider } from '@midnightntwrk/midnight-js-types';
 import { checkedJubjubPoint } from './jubjub.js';
+import { requireNetworkId } from './sdk-state.js';
 import { pureCircuits, type JubjubPoint } from './contract.js';
 import {
   assertionMaterial, equalBytes, validateP256Key, webauthnPolicy,
@@ -83,6 +84,7 @@ type NetworkProviders = {
 /** Derive the sealed context from the selected chain. An explicit checkpoint is
  * verified against the same provider that will receive the deployment. */
 export async function verifiedFixedAccountNetwork(providers: NetworkProviders, expected?: BootstrapNetworkConfig) {
+  const networkId = requireNetworkId(providers);
   expected = structuredClone(expected);
   const anchorHeight = expected?.anchorHeight ?? 0n;
   if (anchorHeight < 0n || anchorHeight > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('unsupported indexed anchor height');
@@ -93,7 +95,7 @@ export async function verifiedFixedAccountNetwork(providers: NetworkProviders, e
     return hexToBytes(block.hash.replace(/^0x/, ''));
   };
   const genesisHash = await read(0);
-  const observed = { caip2Id: `midnight:${providers.config.networkId}`, genesisHash, anchorHeight,
+  const observed = { caip2Id: `midnight:${networkId}`, genesisHash, anchorHeight,
     anchorHash: anchorHeight === 0n ? genesisHash : await read(Number(anchorHeight)) };
   const domain = expected ? assertBootstrapNetwork(expected, observed) : deriveBootstrapNetwork(observed);
   return { configuration: observed, domain };

@@ -1,13 +1,17 @@
 // Real generated state transitions; only indexer transport and persistence are
 // mocked. History contains each action's state, as the SDK's `all` stream does.
 import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
+import { LEDGER_STATE_TAGS } from '@midnightntwrk/midnight-js-protocol/version';
+import { SerializedContractState } from '@midnightntwrk/midnight-js-types';
+import { Effect } from 'effect';
 import { dataRead } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test, { type TestContext } from 'node:test';
 import { EMPTY, NEVER, Observable, map, of, throwError } from 'rxjs';
 import { CustodyAccount, BootstrapRecoveryReplacedError, type SignedBootstrapClientOptions } from '../wallet/account.js';
-import { isDustRace, isNodeRefusal, submitWithDustRetry } from '../wallet/dust-retry.js';
+import { isDustRace, isNodeRefusal, isSubmissionFailure, submitWithDustRetry } from '../wallet/dust-retry.js';
+import { decodeContractState } from '../wallet/sdk-state.js';
 import { pureCircuits, ledger } from '../wallet/contract.js';
 import { JubjubDevice, authArgs, deviceAtId, jubjubChallenges } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
@@ -144,6 +148,12 @@ for (const stage of ['initial observation', 'completion recheck'] as const) {
   });
 }
 
+test('a ledger 9 block can still contain a ledger 8 account state', () => {
+  // Supply only the header. The era guard must run before deserialization.
+  const contractState = SerializedContractState.fromBytes('v8', Buffer.from(`${LEDGER_STATE_TAGS.ContractState.v8}:`));
+  assert.throws(() => decodeContractState({ protocolVersion: 2_000_000, contractState }), /requires a Ledger 9 contract state/);
+});
+
 function immediateDustRetries(t: TestContext) {
   const delays: number[] = [], schedule = globalThis.setTimeout;
   t.mock.method(globalThis, 'setTimeout', ((callback: (...args: any[]) => void, delay?: number, ...args: any[]) => {
@@ -166,11 +176,53 @@ test('only definite node refusals rule out an unknown payment outcome', () => {
   }
 });
 
-test('named DUST refusals distinguish empty DUST actions from malformed Zswap offers', () => {
-  assert.equal(isDustRace(new Error('Malformed(NotNormalized)')), true);
-  assert.equal(isDustRace(new Error('Malformed(OutOfDustValidityWindow)')), true);
-  assert.equal(isDustRace(new Error('Malformed(Zswap(NotNormalized))')), false);
-  assert.equal(isDustRace(new Error('MalformedZswapErrorCode::NotNormalized')), false);
+test('DUST hints and definitive node refusals are separate decisions', () => {
+  for (const [message, dust, refusal] of [
+    ['DustDoubleSpend', true, true],
+    ['NotNormalized', true, true],
+    ['OutOfDustValidityWindow', true, true],
+    ['OutsideTimeToDismiss', false, true],
+    ['1010: Malformed(NotNormalized)', true, true],
+    ['Malformed(NotNormalized)', true, true],
+    ['Malformed(OutOfDustValidityWindow)', true, true],
+    ['Malformed(Zswap(NotNormalized))', false, true],
+    ['MalformedZswapErrorCode::NotNormalized', false, false],
+    ['Invalid Transaction: Custom error: 196', true, true],
+    ['Invalid Transaction: Custom error: 238', false, true],
+    ['transport: Invalid Transaction: Custom error: 196', false, false],
+    ['insufficient dust', true, false],
+    ['could not balance dust', true, false],
+    ['transport: DustDoubleSpend', true, false],
+  ] as const) {
+    const error = new Error(message);
+    assert.equal(isDustRace(error), dust, message);
+    assert.equal(isNodeRefusal(error), refusal, message);
+  }
+});
+
+test('only typed Effect failures expose a nested DUST refusal', async () => {
+  // Keep the token off the outer FiberFailure message so this exercises traversal.
+  const wrapped = new Error('provider failed', { cause: new Error('DustDoubleSpend') });
+  await assert.rejects(Effect.runPromise(Effect.fail(wrapped)), error => isDustRace(error) && isNodeRefusal(error));
+  await assert.rejects(Effect.runPromise(Effect.die(wrapped)), error => !isDustRace(error) && !isNodeRefusal(error));
+});
+
+test('submission classification recognises a named error and excludes proving errors', () => {
+  const error = Object.assign(new Error('reply lost'), { name: 'SubmissionError' });
+  assert.equal(isSubmissionFailure(error), true);
+  assert.equal(isSubmissionFailure(new ProviderFailedError('proveTx', undefined, new Error('reply lost'))), false);
+});
+
+test('three DUST retries rethrow the fourth refusal without another wait', async t => {
+  const delays = immediateDustRetries(t);
+  const final = new Error('DustDoubleSpend');
+  let attempts = 0;
+  await assert.rejects(submitWithDustRetry('maintenance', async () => {
+    if (++attempts === 4) throw final;
+    throw new Error('NotNormalized');
+  }), error => error === final);
+  assert.equal(attempts, 4);
+  assert.deepEqual(delays, [10_000, 10_000, 10_000]);
 });
 
 test('bootstrap retries the numeric DUST refusals preserved by SDK 6', async t => {

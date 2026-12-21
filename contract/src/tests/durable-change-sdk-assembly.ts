@@ -75,12 +75,28 @@ test('SDK prepares the generated spend without private-state writes, captures fi
   const sdk = createSdkChangeAdapter({ providers, compiledContract: compiled, address: sim.addressHex,
     privateStateId: 'prepared-sdk-test', indexerUrl: 'http://localhost:1/graphql', proofServerUrl: 'http://localhost:1',
     observationTimeoutMs: 0 });
-  const prepared = await sdk.prepare(circuit, [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)]);
+  const args = [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)];
+  const prepared = await sdk.prepare(circuit, args);
   assert.equal(proofCalls, 1); assert.equal(balanceCalls, 1);
   assert.equal(writes, 0); assert.equal(submits, 0);
   assert.deepEqual(prepared.transactionIds, [id, otherId]);
   assert.equal(prepared.change?.value, 70n);
   assert.equal(prepared.result.private.result.is_some, true);
+
+  await t.test('a proven transaction from another era stops before balancing', async t => {
+    t.mock.method(providers.proofProvider, 'proveTx', async () => ({ era: 'v8' }));
+    const balance = t.mock.method(providers.walletProvider, 'balanceTx');
+    await assert.rejects(() => sdk.prepare(circuit, args), /unsupported proven transaction era/);
+    assert.equal(balance.mock.callCount(), 0);
+    assert.equal(submits, 0);
+  });
+  await t.test('a balanced transaction from another era stops before submission', async t => {
+    t.mock.method(providers.walletProvider, 'balanceTx', async () => ({ ...balanced, era: 'v8' }));
+    await assert.rejects(() => sdk.prepare(circuit, args), /unsupported balanced transaction era/);
+    assert.equal(submits, 0);
+    assert.equal(writes, 0);
+  });
+
   await assert.rejects(() => prepared.submit(), /acknowledgement lost/);
   await assert.rejects(() => prepared.submit(), /already been submitted/);
   assert.equal(submits, 1); assert.equal(writes, 0);
@@ -88,14 +104,14 @@ test('SDK prepares the generated spend without private-state writes, captures fi
   loseAcknowledgement = false;
   let polls = 0;
   t.mock.method(globalThis, 'fetch', async () => { polls++; return Response.json({ data: { transactions: [] } }); });
-  const noPoll = await sdk.prepare(circuit, [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)]);
+  const noPoll = await sdk.prepare(circuit, args);
   await noPoll.submit();
   assert.equal(polls, 0, 'a zero observation budget performs no post-ack polling');
 
   const bounded = createSdkChangeAdapter({ providers, compiledContract: compiled, address: sim.addressHex,
     privateStateId: 'prepared-sdk-test', indexerUrl: 'http://localhost:1/graphql', proofServerUrl: 'http://localhost:1',
     observationTimeoutMs: 25, requestTimeoutMs: 500 });
-  const finite = await bounded.prepare(circuit, [{ bytes: recipient }, input.color, 30n, ...authArgs(auth)]);
+  const finite = await bounded.prepare(circuit, args);
   let now = Date.now();
   const budgets: number[] = [];
   t.mock.method(Date, 'now', () => now);

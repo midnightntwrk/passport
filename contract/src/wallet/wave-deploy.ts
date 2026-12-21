@@ -35,7 +35,7 @@
 // undeployable in one transaction under the current parameters).
 
 import { submitWithDustRetry } from './dust-retry.js';
-import { queryContractState } from './sdk-state.js';
+import { queryContractState, requireNetworkId } from './sdk-state.js';
 import {
   ContractDeploy,
   ContractMaintenanceAuthority,
@@ -411,6 +411,7 @@ export async function deployAccountInWaves(
   compiledContract: any,
   options: WaveDeployOptions,
 ): Promise<string> {
+  const networkId = requireNetworkId(providers);
   accountExecutable(compiledContract);
   // Run the constructor and collect the full operation roster through
   // the standard pipeline; its transaction is discarded (it cannot fit a
@@ -483,7 +484,7 @@ export async function deployAccountInWaves(
       firstArm: options.firstArm, retireAuthority: retire });
   }
   const unprovenTx = Transaction.fromParts(
-    providers.config.networkId, undefined, undefined, deploymentIntent,
+    networkId, undefined, undefined, deploymentIntent,
   );
 
   console.log(
@@ -497,14 +498,8 @@ export async function deployAccountInWaves(
   }
   if (!options.onPrepared) await persistDeployment();
 
-  // The maintenance waves: each carries its batch of verifier keys in ONE
-  // hand-built maintenance update, signed with the stored authority key.
-  // midnight-js's published per-circuit maintenance interface cannot be used
-  // here: compact-js 3.0.0-rc.3's ledger-9 binding hardcodes version 'v3',
-  // whose raw keys carry the 'midnight:verifier-key[v6]:' header, while
-  // compactc 0.37.0 with ZKIR v3 emits v7-headed keys (tag 'v4') — the
-  // insert throws before a transaction exists. A version-matrix gap in the
-  // published stack; upstream-report candidate.
+  // Batch each wave into one signed maintenance update so the last set of
+  // verifier keys and the optional authority retirement land together.
   for (const wave of maintenanceWaves) {
     // The counter as it stands on chain at THIS point: it advances with each
     // applied update, so the deploy-time value is right for the first
@@ -539,7 +534,7 @@ export async function deployAccountInWaves(
     const signedUpdate = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
     const waveTtl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
     const waveTx = Transaction.fromParts(
-      providers.config.networkId, undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
+      networkId, undefined, undefined, Intent.new(waveTtl).addMaintenanceUpdate(signedUpdate),
     );
     const waveFinal: any = await submitWithDustRetry(`wave-${wave.index} maintenance`, () =>
       submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', waveTx) }));
@@ -570,6 +565,7 @@ export interface WaveResumeOptions {
  * that exist but differ from trusted local artefacts abort recovery. */
 export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeploymentCheckpoint,
   options: WaveResumeOptions = {}): Promise<string> {
+  const networkId = requireNetworkId(providers);
   const observationTimeoutMs = options.observationTimeoutMs ?? 15_000;
   const pollIntervalMs = options.pollIntervalMs ?? 1_000;
   if (!Number.isFinite(observationTimeoutMs) || observationTimeoutMs < 0 ||
@@ -641,7 +637,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
   if (!state) {
     if (!signingKey) throw new Error('missing retained maintenance key; cannot resume deployment');
     const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
-    const unprovenTx = Transaction.fromParts(providers.config.networkId, undefined, undefined, Intent.new(ttl).addDeploy(deploy));
+    const unprovenTx = Transaction.fromParts(networkId, undefined, undefined, Intent.new(ttl).addDeploy(deploy));
     let submissionFailure: unknown;
     try {
       // Do not blindly retry duplicate-deploy rejections as dust races. The
@@ -679,7 +675,7 @@ export async function resumeAccountInWaves(providers: any, checkpoint: WaveDeplo
     const bare = new MaintenanceUpdate(checkpoint.address, updates, authority.counter);
     const signed = bare.addSignature(0n, signData(signingKey, bare.dataToSign));
     const ttl = new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
-    const unprovenTx = Transaction.fromParts(providers.config.networkId, undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed));
+    const unprovenTx = Transaction.fromParts(networkId, undefined, undefined, Intent.new(ttl).addMaintenanceUpdate(signed));
     const result: any = await submitWithDustRetry('resume maintenance', () => submitTx(providers, { unprovenTx: LedgerTransaction.seal('v9', 'Unproven', unprovenTx) }));
     if (result.status && String(result.status).toLowerCase().includes('fail')) throw new Error('resumed maintenance failed');
     await awaitAuthorityCounter(providers, checkpoint.address, authority.counter + 1n);
