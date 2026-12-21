@@ -1,7 +1,7 @@
 # Shielded withdrawal measurements
 
-On 19 December 2026, the [withdrawal checks](../../README.md#shielded-withdrawal-rules)
-added **174 rows** across twelve schema 8 circuits. The verifier keys changed
+On 21 December 2026, the [withdrawal checks](../../README.md#shielded-withdrawal-rules)
+added **174 rows** across twelve schema 9 circuits. The verifier keys changed
 in content and retained their sizes. The account still fits in **14 waves**
 under the reference planner's 15,000-byte budget.
 
@@ -10,11 +10,11 @@ under the reference planner's 15,000-byte budget.
 Both builds used Compact **0.37.0** (`60d8bf03033698ffcad47d905f861fcfae639859`),
 language **0.29.0**, runtime **0.22.0** and bundled **midnight-zkir 3.2.0**
 (IR **3.1**) on arm64 macOS. The arrows compare
-[`82f07ddc`](https://github.com/midnightntwrk/passport/commit/82f07ddce7f5d3a960bb6cb62b49acbb4ecf5472)
-with [`1b9923ab`](https://github.com/midnightntwrk/passport/commit/1b9923abeb2868d1139bf82ae48cd16a9d5f3123).
+[`cde39959`](https://github.com/midnightntwrk/passport/commit/cde399595e062a215e205067fe98bc8f00e44ba3)
+with [`fac746ba`](https://github.com/midnightntwrk/passport/commit/fac746ba9b0365b64e16d75540a7407b89c7d35f).
 Rows measure backend circuit size. The assertion column counts explicit
 ZKIR `assert` instructions separately. The size parameter k and the number
-of `constrain_bits` instructions stayed constant in every circuit.
+of `constrain_bits` instructions stayed constant in every circuit (850 total).
 
 | Authority | Destination | Scheme | Rows | k | Assertions | Verifier bytes |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
@@ -40,7 +40,7 @@ for byte.
 
 ## Deployment
 
-All 73 verifiers totalled **187,569 bytes** in each build. Wave membership
+All 73 verifiers totalled **187,041 bytes** in each build. Wave membership
 and byte counts were identical before and after, including the deployment
 and the last maintenance wave that retires the authority. Values below are
 verifier bytes. The budget models packing only. Transaction fees, proving
@@ -48,43 +48,43 @@ time and node admission were outside this measurement.
 
 | Bootstrap mode | First arm | Deploy | Largest wave | Minimum spare |
 | --- | --- | ---: | ---: | ---: |
-| 0 | JubJub | 12,726 | 14,166 | 834 |
-| 0 | K256 | 14,454 | 14,886 | 114 |
-| 0 | P-256 | 14,454 | 14,454 | 546 |
+| 0 | JubJub | 12,726 | 13,926 | 1,074 |
+| 0 | K256 | 14,454 | 14,742 | 258 |
+| 0 | P-256 | 14,454 | 14,934 | 66 |
 | 1 | JubJub | 13,302 | 14,310 | 690 |
 | 1 | K256 | 14,598 | 14,742 | 258 |
-| 1 | P-256 | 14,598 | 14,742 | 258 |
+| 1 | P-256 | 14,598 | 14,934 | 66 |
 
 ## Reconnecting to a pre-change account
 
-All 73 baseline verifier hashes matched the [schema 8 localnet receipt](../device-recovery/inbox-rotation-localnet.json).
+The [schema 9 localnet receipt](../schema-9/receipt.json) records all 73
+baseline verifier hashes. The twelve rebuilt baseline withdrawal keys match
+the receipt. Replacing those twelve entries gives the revised bundle ID.
+
 The [bundle ID](../../src/wallet/account-bundle.ts) hashes the UTF-8 JSON
 array of `[circuitName, lowercaseVerifierSha256]` pairs sorted by circuit
 name, with no whitespace. It uses every entry in the supplied nonempty roster.
 For ledger operations with binary names, the wallet prefixes lowercase hex
 with `#` and doubles a leading `#` on text names to keep them distinct.
 These IDs identify the two Compact 0.37.0 builds measured here. Both have
-`spec_version = 8`.
+`spec_version = 9`.
 
 | Verifier set | Bundle ID |
 | --- | --- |
-| Localnet receipt before this change | `sha256:1a418ff3283a05c5a3e8cea7d1f89b6769b55bdf07418714d2d199a633f5d3ff` |
-| Revised withdrawals | `sha256:bf0964c251f841ab2846b3ee39fbaaa4e1fb821d97ade060b62be905f0afb895` |
+| Localnet receipt before this change | `sha256:c4c61882a74baf85c154c1f3d893296051d8e5fa75a107d9a6ff3d43e7116d22` |
+| Revised withdrawals | `sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e` |
 
-In an offline `CustodyAccount.connect` check with simulated providers and the
-original installed keys, Midnight JS Contracts 5.0.0-rc.2 accepted the matching
-bundle. With the revised local keys the wallet reported `AccountBundleError`
-before opening private state. It named the first ID as required, the second as
-local and exactly the twelve withdrawals above as mismatches. The
-[reference tests](../../src/tests/grant-preflight.ts) pin the receipt ID and
-exercise added, removed and changed verifiers, separately and together,
-using fixture keys without requiring a keyed build in CI.
+When a wallet with the revised bundle connects to the original deployment,
+`CustodyAccount.connect` reports `AccountBundleError` before opening private
+state. The first ID is required, the second is local and the twelve withdrawals
+above have different verifiers. The [reference tests](../../src/tests/grant-preflight.ts)
+pin the receipt ID and exercise added, removed and changed verifiers, separately
+and together, using fixture keys without requiring a keyed build in CI.
 
-Two runs of the bundled `zkir-v3 compile` on the original
-`withdraw_shielded_with_jubjub.zkir` produced byte-identical proving keys.
-The regenerated verifier matched the receipt. This checks regeneration
-for one owner circuit. It does not establish a live withdrawal or
-cross-version reproducibility. See [how to retain the original bundle](../../README.md#withdrawing-from-an-earlier-account).
+The [earlier schema 8 measurements](https://github.com/midnightntwrk/passport/blob/3626e17827921d7e4e217b32cb22ffca9977415a/contract/evidence/shielded-withdrawals/README.md)
+include a proving-key regeneration check. The schema 9 client rejects older
+layouts before comparing verifiers. See
+[how to retain the original bundle](../../README.md#withdrawing-from-an-earlier-account).
 
 ## Reproduction
 
