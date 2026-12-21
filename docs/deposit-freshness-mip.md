@@ -8,7 +8,7 @@ It changes no upstream text or status.
 
 The [reference design](../contract/DEPOSIT-FRESHNESS.md) builds on
 [#300](https://github.com/midnightntwrk/passport/pull/300) and the
-[schema 9 recovery branch](https://github.com/midnightntwrk/passport/pull/359).
+[merged schema 9 recovery change](https://github.com/midnightntwrk/passport/pull/359).
 It separates three questions that a wallet must answer independently.
 
 * **Is the approval still valid?** Check its authority, nonce, exact

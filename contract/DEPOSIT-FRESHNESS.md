@@ -2,8 +2,8 @@
 
 ## Invariants and design before implementation
 
-The baseline is #359 at cb99af6805fea578281e60a4e2f9809ff1e1b674,
-a direct descendant of main #300. Keep its recovery key commitments,
+The baseline is main at cde399595e062a215e205067fe98bc8f00e44ba3,
+which includes #300 and the merged #359 recovery changes. Keep its recovery key commitments,
 private openings, v2 challenges, signed time bounds and successor rules.
 
 * Each successful state-changing **account call** advances the 64-bit
@@ -109,11 +109,10 @@ failure. Do not infer a payment or veto from a round change.
 
 ## Reproducing the comparison
 
-[Baseline cb99af68](https://github.com/midnightntwrk/passport/commit/cb99af6805fea578281e60a4e2f9809ff1e1b674)
+[Merged baseline cde39959](https://github.com/midnightntwrk/passport/commit/cde399595e062a215e205067fe98bc8f00e44ba3)
 includes #359 so that the comparison isolates the ordering changes.
-[Signed candidate 168c1be7](https://github.com/midnightntwrk/passport/commit/168c1be7615700bd086c949080604635c2eac6e0)
-contains the contract and wallet under test. It has the same Git source
-tree as original candidate `e638609531293c48a76f43927c77f30b94a37f2c`.
+The candidate source revision is recorded in each evidence file and is an
+ancestor of this PR tip.
 Run from `contract/` at a
 clean checkout of the PR tip, which also contains the measurement script, with the compiler's own directory first on PATH. The
 recorded run used macOS arm64, Node 22.22.2, npm 10.9.7, Compact 0.37.0
@@ -136,7 +135,7 @@ CI_EVIDENCE_DIR="$(mktemp -d)" npm run ci:reference
 
 # Keep the second bundle outside the provider registry, under this package.
 base="$(mktemp -d "$PWD/.benchmark.XXXXXXXX")"
-git -C .. archive cb99af6805fea578281e60a4e2f9809ff1e1b674:contract/contracts | tar -x -C "$base"
+git -C .. archive cde399595e062a215e205067fe98bc8f00e44ba3:contract/contracts | tar -x -C "$base"
 compactc "$base/account.compact" "$base/managed"
 node --import tsx scripts/measure-deposit-freshness.mjs "$base/managed" contracts/managed/account > "$base/comparison.json"
 diff -u evidence/deposit-freshness/circuits.json "$base/comparison.json"
@@ -178,18 +177,18 @@ They include all three owner arms, both supported grant authentication
 arms, a veto, finalisation, activation, replay, issuance reset, overflow,
 same-colour and inbox conflicts. The [offline record](evidence/deposit-freshness/offline.json)
 and [full test transcript](evidence/deposit-freshness/offline.tap)
-include a five-deposit veto case. Run on #359, its prepared veto reads
+include a five-deposit veto case. Run on merged main, its prepared veto reads
 round 20 and fails after deposits advance round to 25. On this branch,
 the same test settles and consumes the owner's nonce.
 
 To reproduce that negative control from the candidate checkout, compile
-the #359 sources into a separate directory and run the same test against
+the merged-main sources into a separate directory and run the same test against
 its own generated runtime. The expected result is one failed test with a
 round read mismatch.
 
 ```sh
 baseline="$(mktemp -d "$PWD/.control.XXXXXXXX")"
-git -C .. archive cb99af6805fea578281e60a4e2f9809ff1e1b674:contract | tar -x -C "$baseline"
+git -C .. archive cde399595e062a215e205067fe98bc8f00e44ba3:contract | tar -x -C "$baseline"
 cp src/tests/deposit-freshness.ts "$baseline/src/tests/"
 ln -s ../node_modules "$baseline/node_modules"
 compactc --skip-zk "$baseline/contracts/account.compact" "$baseline/contracts/managed/account"
@@ -197,16 +196,11 @@ compactc --skip-zk "$baseline/contracts/account.compact" "$baseline/contracts/ma
 ```
 
 The [controlled localnet receipt](evidence/deposit-freshness/localnet.json)
-was captured from clean source `4d16b5035a17ec7d0288ff9c6bc2c5329ac31c5c`.
-Subsequent changes refine the offline tests, evidence checks and
-documentation. The contract and wallet code stayed identical. The
-candidate keys still match the receipt through
+records the clean source commit used for deployment. The candidate keys
+match the receipt through
 [`check-deposit-freshness-evidence.mjs`](scripts/check-deposit-freshness-evidence.mjs).
-The receipts retain their original run commit identifiers. DCO sign-off
-rewrote commit metadata after the measurements. The
-[source revision map](evidence/deposit-freshness/source-revisions.json)
-records the signed replacement and identical Git tree hash for each
-recorded commit. The checker verifies those trees as well as the keys.
+The checker verifies that the recorded commit is an ancestor of this PR
+and matches the deployed keys.
 Node `2.1.300-7de85eaf`, indexer `4.4.200` and proof server `9.0.2`
 ran in the isolated CI Compose stack with the image digests in
 [`docker-compose.ci.yml`](infra/docker-compose.ci.yml). The node genesis
@@ -240,7 +234,7 @@ independent of the former shared-round read. Even on a warm account,
 same-colour credits and the next inbox position retain genuine conflicts.
 
 A separate [two-account payment receipt](evidence/deposit-freshness/payment-localnet.json)
-comes from clean source `e74c2c54f09f16e12913aa59a8225632905600e4`.
+records its clean source commit and both accounts' verifier keys.
 The K256 payer approved a 10-unit withdrawal when it held 20 units and
 the payee held none. The payee then received a one-unit permissionless
 credit. The wallet built fresh payer and payee transcripts with the

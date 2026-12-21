@@ -13,17 +13,10 @@ const [raceFile = resolve(contract, 'evidence/deposit-freshness/localnet.json'),
   paymentFile = resolve(contract, 'evidence/deposit-freshness/payment-localnet.json')] = process.argv.slice(2);
 const evidence = JSON.parse(readFileSync(raceFile));
 const manifest = JSON.parse(readFileSync(resolve(contract, 'contracts/managed/account/compiler/contract-manifest.json')));
-const recordedRevisions = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/source-revisions.json')));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const big = value => BigInt(value);
-function sourceCommit(recorded) {
-  const mapped = recordedRevisions.find(row => row.recordedCommit === recorded);
-  const commit = mapped?.signedCommit ?? recorded;
+function sourceCommit(commit) {
   execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root });
-  if (mapped) {
-    const tree = execFileSync('git', ['rev-parse', `${commit}^{tree}`], { cwd: root, encoding: 'utf8' }).trim();
-    assert.equal(tree, mapped.sourceTree, recorded);
-  }
   return commit;
 }
 
