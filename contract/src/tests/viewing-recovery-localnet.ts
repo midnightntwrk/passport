@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import type { MidnightProvider } from '@midnightntwrk/midnight-js-types';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
 import { CONFIG } from '../node/wallet.js';
 import { createFileViewingKeyStore } from '../node/viewing-key-store.js';
@@ -16,8 +17,9 @@ import { createSdkChainRecoveryAdapter } from '../wallet/sdk-chain-recovery.js';
 import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
 import { generateEncKeyPair, sealInboxEntry } from '../wallet/inbox.js';
 import { coinId, emptyCoinStore } from '../wallet/witnesses.js';
-import { newRecoverySecret, newSessionNonce, newPaperKey, deriveShare } from '../wallet/recovery.js';
-import { recoveryKey } from '../wallet/recovery-gate.js';
+import { fieldToBytes, newRecoverySecret } from '../wallet/recovery.js';
+import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
+import { recoverySession } from './recovery-fixtures.js';
 import { viewingSnapshot, reconstructRecoverySecret, ViewingRecoveryError, type GuardianRecoveryInput } from '../wallet/viewing-recovery.js';
 import { mintToUser, userCoinPublicKey } from './flow.js';
 import { confirmTransaction } from './instrumentation.js';
@@ -39,12 +41,6 @@ async function rpc(method: string, params: unknown[] = []) {
   assert.ok(response.ok);
   const body: any = await response.json(); assert.equal(body.error, undefined);
   return body.result;
-}
-function session(address: Uint8Array) {
-  const secret = newRecoverySecret(), sessionNonce = newSessionNonce();
-  const shares = Array.from({ length: 3 }, (_, index) => ({ index: index + 1,
-    sigma: deriveShare(sessionNonce, address, newPaperKey()) }));
-  return { recoverySecret: secret.bytes, sessionNonce, n: 3, t: 1, shares };
 }
 function quorum(profile: any): GuardianRecoveryInput {
   return { n: profile.n, t: profile.t, shares: profile.shares.map((share: any) => ({ index: share.index, sigma: BigInt(share.sigma) })) };
@@ -83,11 +79,14 @@ async function record(txId: string) {
   assert.equal(strip(row.block.hash), strip(confirmed.nodeBlockHash));
   receipt.transactions.push({ ...confirmed, identifiers: row.identifiers });
 }
-function trackSubmission(providers: any) {
-  let count = 0;
+function trackSubmissions(providers: { midnightProvider: MidnightProvider }) {
+  const submissions: Buffer[] = [];
   const original = providers.midnightProvider.submitTx.bind(providers.midnightProvider);
-  providers.midnightProvider.submitTx = async (...args: any[]) => { count++; return original(...args); };
-  return () => count;
+  providers.midnightProvider.submitTx = async tx => {
+    submissions.push(Buffer.from(tx.serialize()));
+    return original(tx);
+  };
+  return submissions;
 }
 const isCode = (code: string) => (error: unknown) => error instanceof ViewingRecoveryError && error.code === code;
 
@@ -114,7 +113,7 @@ async function main() {
     birth.bytes.fill(0);
     const ownerStore = await createFileViewingKeyStore({ directory: resolve(directory, 'owner-vault'), encryptionKey: randomBytes(32) });
     await account.persistViewingKey(enc1.secretKey, { networkId, store: ownerStore });
-    const first = session(account.addressBytes);
+    const first = recoverySession(account.addressBytes);
     const initial = await account.publishViewingRecoverySession(device, first); await record(initial.txId);
     assert.equal(initial.viewingRecovery.wrap, 'verified-current');
     const enc2 = generateEncKeyPair();
@@ -125,7 +124,7 @@ async function main() {
     first.recoverySecret.fill(0); enc1.secretKey.fill(0);
     await account.persistViewingKey(enc2.secretKey, { networkId, store: ownerStore });
     assert.equal((await account.viewingRecoveryStatus()).wrap, 'known-stale');
-    const refreshed = session(account.addressBytes);
+    const refreshed = recoverySession(account.addressBytes);
     await assert.rejects(account.publishViewingRecoverySession(device,
       { ...refreshed, shares: refreshed.shares.slice(0, 2) }), isCode('guardians-unavailable'));
     const published = await account.publishViewingRecoverySession(device, refreshed); await record(published.txId);
@@ -169,7 +168,7 @@ async function main() {
   } else if (phase === 'restore') {
     const profile = JSON.parse(await readFile(recoveryPath, 'utf8'));
     const nextProfile = JSON.parse(await readFile(successorPath, 'utf8'));
-    const ctx = await setupWallet(publicSeed), sends = trackSubmission(ctx.providers);
+    const ctx = await setupWallet(publicSeed), submissions = trackSubmissions(ctx.providers);
     const account = await CustodyAccount.connect(ctx.providers, compiledAccountContract(), profile.address, emptyCoinStore(),
       { privateStateId: `recover-${randomUUID()}` });
     const store = await createFileViewingKeyStore({ directory: resolve(directory, 'recovered-vault'), encryptionKey: Buffer.from(profile.vaultKeyHex, 'hex') });
@@ -185,18 +184,27 @@ async function main() {
       { networkId: profile.networkId, maxEntries: 4096, maxCoinIndices: 4096, apply: true });
     assert.equal(holdings.coverage.complete, true); assert.equal(holdings.verifiedSubtotal[0].value, 800n);
     assert.equal(holdings.holdings.filter(holding => holding.status === 'live').length, 2);
-    assert.equal(sends(), 0, 'restoration and reconstruction submit nothing');
+    assert.equal(submissions.length, 0, 'restoration and reconstruction submit nothing');
     const snapshot = viewingSnapshot(account.address, await account.ledgerState());
     const secret = reconstructRecoverySecret(snapshot, input), reserved = newRecoverySecret();
     try {
+      const current = recoveryKey(secret).pk, next = recoveryKey(reserved.bytes).pk;
       const submitted = await account.recoverSubmit(secret, new JubjubDevice(BigInt(nextProfile.successorScalar)),
-        recoveryKey(reserved.bytes).pk, BigInt(Math.floor(Date.now() / 1000) + 60));
+        next, BigInt(Math.floor(Date.now() / 1000) + 60));
       await record(submitted.txId);
+      assert.equal(submissions.length, 1);
+      const [publicTx] = submissions;
+      // Examine the finalized transaction passed to the node. Private proof inputs include both openings.
+      assert.ok(publicTx.includes(Buffer.from(recoveryKeyHash(next))), 'pending commitment in public transaction');
+      for (const { x, y } of [current, next]) {
+        assert.ok(!publicTx.includes(Buffer.from(fieldToBytes(x))), 'private recovery x in public transaction');
+        assert.ok(!publicTx.includes(Buffer.from(fieldToBytes(y))), 'private recovery y in public transaction');
+      }
     } finally { secret.fill(0); reserved.bytes.fill(0); }
     assert.equal((await account.viewingRecoveryStatus()).pendingRecovery, true);
-    assert.equal(sends(), 1);
     receipt.steps.push({ phase, result: 'PASS', noOriginalInventoryOrViewingSecret: true, insufficientQuorumRefused: true,
-      restoredFromGuardianQuorum: true, persistedBeforeSubmission: true, viewingOnlySubmissions: 0, verifiedValue: '800', recoveryPending: true });
+      restoredFromGuardianQuorum: true, persistedBeforeSubmission: true, viewingOnlySubmissions: 0, verifiedValue: '800',
+      recoveryPending: true, publicCommitmentFound: true, recoveryCoordinatesAbsent: true });
   } else {
     // This process never reads the guardian profile or the consumed recovery
     // secret. It starts with empty private state and loads only the durable key.
@@ -228,7 +236,7 @@ async function main() {
     const expectations = JSON.parse(await readFile(expectationsPath, 'utf8'));
     assert.equal(after.holdings.find(holding => holding.id === expectations.originalId)?.status, 'spent');
     assert.equal(after.holdings.find(holding => holding.id === expectations.siblingId)?.status, 'live');
-    const fresh = session(account.addressBytes);
+    const fresh = recoverySession(account.addressBytes);
     const published = await account.publishViewingRecoverySession(successor, fresh); await record(published.txId);
     assert.equal(published.viewingRecovery.wrap, 'verified-current'); fresh.recoverySecret.fill(0);
     receipt.steps.push({ phase, result: 'PASS', keyReloadedWithoutGuardianMaterial: true,

@@ -14,7 +14,9 @@ import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/acc
 import { TemporaryBootstrapKey, deserializeSignedBootstrapRecord, serializeSignedBootstrapRecord,
   signedBootstrapActivationArgs, type BootstrapNetworkConfig } from '../wallet/signed-bootstrap.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
-import { deviceAtId, JubjubDevice } from '../wallet/signer.js';
+import { deviceAtId, JubjubDevice, K256Device } from '../wallet/signer.js';
+import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
+import { recoverySession } from './recovery-fixtures.js';
 import { queryTxPosition } from '../wallet/capture.js';
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { setupWallet, compiledAccountContract, deployFaucet } from '../node/setup.js';
@@ -187,6 +189,26 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     label = 'recover_cancel_with_p256'; await recordTx(label, await account.recoverCancel(installedDevice));
     assert.equal(resumedAssertions, 1, 'the resumed device uses its supplied assertion provider');
     assert.equal((await account.ledgerState()).pending_recovery, false);
+
+    step('prove recovery publication with P-256 and K256 owners');
+    label = 'add K256 publisher';
+    const publisher = await account.addDevice(installedDevice, K256Device.generate());
+    await recordTx(label, publisher);
+    for (const owner of [installedDevice, publisher.device]) {
+      label = `publish_recovery_session_with_${owner.arm}`;
+      const fresh = recoverySession(account.addressBytes);
+      try {
+        const published = await account.publishViewingRecoverySession(owner, fresh);
+        await recordTx(label, published);
+        const state = await account.ledgerState();
+        assert.deepEqual(state.recovery_key_hash, recoveryKeyHash(recoveryKey(fresh.recoverySecret).pk));
+        assert.deepEqual(state.recovery_session, fresh.sessionNonce);
+        assert.equal(published.viewingRecovery.wrap, 'verified-current');
+      } finally { fresh.recoverySecret.fill(0); }
+    }
+    label = 'remove K256 publisher';
+    await recordTx(label, await account.removeDeviceById(installedDevice, publisher.deviceId));
+
     label = 'rotate_enc_key_with_p256'; const viewingKey = bytes();
     await recordTx(label, await account.rotateEncKey(installedDevice, viewingKey));
     assert.deepEqual((await account.ledgerState()).enc_key, viewingKey);

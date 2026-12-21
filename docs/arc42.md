@@ -4,7 +4,7 @@
 > implementation, and its remaining gaps. The [documentation map](README.md)
 > assigns ownership of requirements, standards, decisions, and evidence.
 
-**Schema 8 update · 2026/12/17.** [Sections 6.3–6.4](#63-device-addition-and-removal)
+**Schema 9 update · 2026/12/21.** [Sections 6.3–6.4](#63-device-addition-and-removal)
 describe the current wallet's enrolment, grant and removal rules. It implements
 a draft change to accepted MIP-0033 GR-2. Older deployment measurements and
 the review basis below retain their original scope.
@@ -224,7 +224,7 @@ record after its waiting period. Logical blocks are not separately deployed serv
 | Surface | Current source/evidence boundary |
 |---|---|
 | Custody / authorisation (C1, C4, C5) | Three arms, shared ledger; [reference guide](../contract/README.md) documents deviations and validation layers. |
-| Grants (C10–C12, C23) | **Schema 8 only.** Enrolment IDs identify issuers. See [§6.4](#64-scoped-grant) for the wallet's draft departure from accepted GR-2. |
+| Grants (C10–C12, C23) | **Schema 9 only.** Enrolment IDs identify issuers. See [§6.4](#64-scoped-grant) for the wallet's draft departure from accepted GR-2. |
 | Recovery (C13–C15) | MIP-0022; publication, submit, cancel and finalise circuits exist. Finalisation clears all device entries before installing the successor. The old absent-circuit gap against MIP-0013 §8's MUST is no longer present; full conformance is not inferred. |
 | Direct passkey authorisation (C5, C9) | `p256` / `wa-json134`; [WEBAUTHN.md](../contract/WEBAUTHN.md) and [measurements](../contract/P256-MEASUREMENTS.md) delimit browser and proof evidence. |
 | Proving / viewing state (C6, C16, C17) | Reference client plus bounded [browser-proving](../experiments/account-custody-prototype/BROWSER-PROVING-SCOPE.md) and [viewing-key-sharing](plans/viewing-key-sharing.md) work; not a completed production private-state service. |
@@ -303,7 +303,7 @@ recovery or the outcome of an uncertain journal operation.
 
 ### 6.3 Device Addition, Rotation and Removal
 
-In [schema 8](../contract/README.md#device-ids), an account assigns each
+In [schema 9](../contract/README.md#device-ids), an account assigns each
 enrolment a public ID within its recovery epoch. The wallet returns a signer
 bound to that ID on addition and confirmation of rotation. A caller must choose the signing
 enrolment explicitly, including ID 0. Matching a key cannot identify one

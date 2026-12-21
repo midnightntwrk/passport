@@ -454,6 +454,23 @@ nonces. The submission deadline is inclusive (`block_time <= now_upper`).
 See the [MIP-0022 amendment](../docs/mps-mip/mips/per-device-authorisation-amendment.md#5-recovery-viewing-keys-and-cancellation)
 and the [schema 8 localnet receipts](evidence/device-recovery/README.md).
 
+### Schema 9 recovery checks
+
+Run `npm run ci:compile`, `npm run build` and `npm run ci:reference` from
+`contract/` after installing the pinned dependencies. The reference suite
+checks independent v2 publication and submission vectors, the public encoding
+of commitments, and the state after rejected approvals. It also inspects
+the first deployment transaction for fixed-key and signed-passkey accounts
+using fixture verifier keys and simulated providers.
+
+The manual [proof and localnet workflow](../.github/workflows/reference-localnet.yml)
+generates fresh keys. Its recovery receipt records the public transaction
+check for the pending hash and both private point encodings. The signed
+bootstrap receipt records K256 and P-256 publication proofs and confirmations.
+The [October ECC inventory](evidence/ecc-validation/README.md) and
+[schema 8 receipts](evidence/device-recovery/README.md) retain their original
+toolchains and account formats.
+
 ### Grant execution and client checks
 
 Ordinary grantees live in the `grants` map. Authentication grants live in `auth_grants`. Withdrawal checks bind the grantee,

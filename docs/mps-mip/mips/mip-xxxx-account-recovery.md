@@ -37,8 +37,10 @@ H(P) = SHA-256(tag("midnight:account:recovery:key:jubjub:v1") ||
 
 Each coordinate occupies 32 bytes in little-endian order. Both
 `recovery_key_hash` and `pending_recovery_key_hash` use this format.
-Zero is reserved for an empty pending slot. The constructor takes only
-the birth hash. The client checks reconstruction candidates by hashing
+Zero is reserved for an empty pending slot. The constructor, publication
+and submission reject it as a key commitment. Finalisation checks this
+invariant again before promoting the pending value. The constructor takes
+only the birth hash. The client checks reconstruction candidates by hashing
 their derived points. Scalar reduction can produce aliases, so clients
 must still authenticate the wrap with the original secret.
 
@@ -56,6 +58,10 @@ must still authenticate the wrap with the original secret.
 - The pending record holds `H(P')`. Cancellation clears it, and
   permissionless finalisation installs it. Neither operation needs the
   opening. The approval lifetime below still applies.
+
+The birth commitment is part of the initial state from which the account
+address is derived. Including that address in the commitment would create
+a circular dependency. Approvals bind the account separately.
 
 The digest is deterministic. Reusing a point is linkable and anyone who
 already knows it can test it. A delegated prover sees the points during
