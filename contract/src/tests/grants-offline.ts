@@ -1,6 +1,6 @@
 // Off-node execution of the scoped-grants seam (`spec_version = 9`) through
-// the compact-runtime local simulator: no node, no docker, no proof, no
-// ledger admission. Zswap inputs and outputs are simulated. Block time
+// the compact-runtime local simulator. Only the manual proof lane also
+// proves account calls. Zswap inputs and outputs are simulated. Block time
 // is the simulator's `time` parameter, which is what
 // makes the `expires_at` items expressible here at all.
 //
@@ -90,6 +90,7 @@ import {
 } from '../wallet/signer.js';
 import { generateEncKeyPair, openInboxEntry, sealInboxEntry, type PlainCoin } from '../wallet/inbox.js';
 import { AccountSim } from './sim.js';
+import { proveWithdrawal } from './withdrawal-proofs.js';
 import { predictChangeCoin, predictSentCoin } from './grant-coins.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { k256GrantIdFixture } from './k256-fixtures.js';
@@ -948,18 +949,22 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
   const { publicKey, secretKey } = generateEncKeyPair();
   await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, publicKey), [publicKey]);
 
-  async function issue(slot: bigint, pinSelf = false) {
+  async function issue(slot: bigint, options: { pin?: Uint8Array; toContract?: boolean; signer?: AnyGrantee } = {}) {
+    const contract = options.toContract ?? toContract, signer = options.signer ?? grantee;
     const scope = spendScope({
-      withdrawShielded: !toContract, withdrawShieldedToContract: toContract,
+      withdrawShielded: !contract, withdrawShieldedToContract: contract,
       color, cap: 10n, perCallCap: 6n, maxCoinValue: 10n, expiresAt: 0n, readPkHash: rnd(32),
-      rpIdHash: grantee.arm === 'p256' ? grantee.policy.rp_id_hash : undefined,
-      ...(pinSelf ? { recipientKind: RECIPIENT_CONTRACT_ADDRESS, recipient: sim.address } : {}),
+      rpIdHash: signer.arm === 'p256' ? signer.policy.rp_id_hash : undefined,
+      ...(options.pin ? {
+        recipientKind: contract ? RECIPIENT_CONTRACT_ADDRESS : RECIPIENT_ZSWAP_COIN_PUBLIC_KEY,
+        recipient: options.pin,
+      } : {}),
     });
-    const id = grantee.grantId(sim.address, origin, slot), salt = rnd(32);
+    const id = signer.grantId(sim.address, origin, slot), salt = rnd(32);
     await sim.authorised('issue_grant',
       (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, id, scopeDigest(salt, scope), scope.read),
       [id, ...scopeArgs(scope), salt]);
-    return { id, opening: openingOf(scope, salt, origin, slot) };
+    return { id, signer, opening: openingOf(scope, salt, origin, slot) };
   }
   const grant = await issue(0n);
 
@@ -975,18 +980,18 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
   async function spend(coin: QualifiedCoin, amount: bigint, options: {
     reject?: string; grant?: typeof grant; recipient?: Uint8Array; encPk?: Uint8Array; signedColor?: Uint8Array;
   } = {}) {
-    const { id, opening } = options.grant ?? grant;
+    const { id, signer, opening } = options.grant ?? grant;
     const dest = options.recipient ?? recipient, encPk = options.encPk ?? publicKey;
     const signedColor = options.signedColor ?? color;
-    const hasChange = coin.value !== amount;
+    const hasChange = coin.value > amount;
     const entry = hasChange ? sealInboxEntry(encPk, predictChangeCoin(coin, amount)) : new Uint8Array(192);
     const before = sim.ledger(), record = before.grants.lookup(id);
     const ctx = { contractAddress: sim.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
     const inputs = [dest, signedColor, amount, entry, encPk, coin] as const;
-    const auth = grantee.arm === 'jubjub'
-      ? grantee.sign(jubjubGrantChallenges[method](ctx, grantee.pk, ...inputs))
-      : await grantee.sign((grantee.arm === 'k256' ? k256GrantChallenges : p256GrantChallenges)
-        [method](ctx, grantee.pk, ...inputs));
+    const auth = signer.arm === 'jubjub'
+      ? signer.sign(jubjubGrantChallenges[method](ctx, signer.pk, ...inputs))
+      : await signer.sign((signer.arm === 'k256' ? k256GrantChallenges : p256GrantChallenges)
+        [method](ctx, signer.pk, ...inputs));
     sim.privateState = withSelectedCoin(sim.privateState, coin);
     const call = () => sim.call(circuit, { bytes: dest }, signedColor, amount, entry, encPk, ...grantAuthArgs(opening, auth));
 
@@ -996,6 +1001,8 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
       // real coin and the signature covers both it and the different colour.
       await assert.rejects(options.signedColor ? () => sim.withWitnessColor(coin.color, call) : call,
         { name: 'CompactError', message: `failed assert: ${options.reject}` }, circuit);
+      // AccountSim commits only on success. These snapshots catch in-place
+      // mutation in the simulator, not rollback on a live ledger.
       assert.deepEqual(sim.state.state.encode(), state, circuit);
       assert.deepEqual(sim.privateState, store, circuit);
       return;
@@ -1003,6 +1010,7 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
 
     type Change = { is_some: boolean; value: PlainCoin };
     const result = await call() as Change | [PlainCoin, Change];
+    if (!options.grant) await proveWithdrawal(sim, circuit, hasChange);
     const zswap = sim.lastZswap;
     assert.ok(zswap);
     assert.deepEqual(zswap.inputs, [coin]);
@@ -1036,6 +1044,15 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
   }
 
   const oversized = await deposit(11n, 1n), exact = await deposit(6n, 2n), partial = await deposit(10n, 3n);
+  const small = await deposit(3n, 4n), pinned = await issue(1n, { pin: recipient });
+  await spend(small, 3n, { grant: await issue(2n, { toContract: !toContract }), reject: 'operation not in scope' });
+  await spend(small, 3n, { grant: pinned, recipient: rnd(32), reject: 'recipient not admitted by pin' });
+  await spend(small, 4n, { reject: 'result of subtraction would be negative' });
+  if (grantee.arm === 'k256') {
+    const connector = new K256Grantee(grantee.sk, K256_ENVELOPE_CONNECTOR);
+    await spend(small, 3n, { grant: await issue(3n, { signer: connector }), reject: 'envelope not admitted for a spend grant' });
+  }
+  await spend(small, 3n, { grant: pinned });
   await spend(oversized, 4n, { reject: 'coin above max_coin_value' });
   await spend(exact, 6n, { reject: 'stale encryption key', encPk: staleKey });
   await spend(partial, 4n, { reject: 'stale encryption key', encPk: staleKey });
@@ -1043,7 +1060,7 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
   await spend(partial, 0n, { reject: 'shielded grant amount must be positive' });
   if (toContract) {
     const self = { reject: 'shielded grant recipient is self', recipient: sim.address };
-    for (const scope of [grant, await issue(1n, true)]) {
+    for (const scope of [grant, await issue(4n, { pin: sim.address })]) {
       await spend(exact, 6n, { ...self, grant: scope });
       await spend(partial, 4n, { ...self, grant: scope });
     }
@@ -1053,8 +1070,8 @@ async function shieldedSpends(grantee: AnyGrantee, toContract: boolean): Promise
   const change = await spend(partial, 4n);
   assert.ok(change);
   // Even after exhausting the cap, zero must not churn the change coin.
-  sim.privateState = withCoin(sim.privateState, { ...change, mtIndex: 4n });
-  await spend({ ...change, mt_index: 4n }, 0n, { reject: 'shielded grant amount must be positive' });
+  sim.privateState = withCoin(sim.privateState, { ...change, mtIndex: 5n });
+  await spend({ ...change, mt_index: 5n }, 0n, { reject: 'shielded grant amount must be positive' });
   ok(sim.ledger().grants.lookup(grant.id).nonce === 2n, `${circuit} accepts exact and partial spends only`);
   return circuit;
 }

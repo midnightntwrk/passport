@@ -72,7 +72,7 @@ if (process.argv[2] === 'cleanup') {
     INDEXER_WS_URL: 'ws://localhost:8088/api/v4/graphql/ws',
     MIDNIGHT_NODE_CONTAINER: `${project}-node-1`, MIDNIGHT_PROOF_CONTAINER: `${project}-proof-server-1` };
   const evidence = { version: 1, status: 'RUNNING', project, startedAt: new Date().toISOString(),
-    scope: 'Full keyed build, two native-prover/SDK controls, a proof-verified in-memory grant-authentication resolver, three-process JubJub guardian recovery, and signed-bootstrap activation with a software P-256 passkey. No physical browser ceremony, full localnet matrix, or complete wallet-recovery claim.' };
+    scope: 'Full keyed build, two native-prover/SDK controls, shielded withdrawal account proof generation, a proof-verified in-memory grant-authentication resolver, three-process JubJub guardian recovery, and signed-bootstrap activation with a software P-256 passkey. No physical browser ceremony, full localnet matrix, or complete wallet-recovery claim.' };
   const save = () => writeFile(resolve(outputDirectory, 'result.json'), JSON.stringify(evidence, null, 2));
   async function jsonPost(url, body) {
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -145,9 +145,32 @@ if (process.argv[2] === 'cleanup') {
       ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/change-qualification.ts'], 300_000);
     assert.match(proverOutput, /# tests 2\b/); assert.match(proverOutput, /# pass 2\b/); assert.match(proverOutput, /# fail 0\b/);
     await writeFile(resolve(outputDirectory, 'native-prover-controls.log'), proverOutput);
+    // Reuse the full runtime refusal matrix, then require a proof for each
+    // successful exact/change path. These are account calls, without native
+    // spend proofs or a receiving contract's claim.
+    env.PASSPORT_PROVE_WITHDRAWALS = '1';
+    const grants = await run('shielded-grant-proofs', process.execPath,
+      ['--import', 'tsx', 'src/tests/grants-offline.ts'], 1_800_000);
+    assert.match(grants, /^\s*[1-9]\d* passed, 0 failed \(6 shielded grant circuits\)\s*$/m,
+      'missing shielded grant completion summary');
+    const owners = await run('shielded-owner-proofs', process.execPath,
+      ['--import', 'tsx', '--test', '--test-reporter=tap', '--test-name-pattern=^withdraw_shielded',
+        'src/tests/device-ids.ts'], 1_800_000);
+    delete env.PASSPORT_PROVE_WITHDRAWALS;
+    assert.match(owners, /^# fail 0$/m, 'missing successful owner test summary');
+    const proofs = Array.from((grants + '\n' + owners).matchAll(/^(?:# )?withdrawal-proof (\w+) (exact|change)$/gm),
+      ([, circuit, spend]) => `${circuit} ${spend}`).sort();
+    const expected = ['jubjub', 'k256', 'p256'].flatMap(arm => ['', '_to_contract'].flatMap(dest =>
+      ['', '_grant'].flatMap(auth => ['exact', 'change'].map(spend =>
+        `withdraw_shielded${dest}_with${auth}_${arm} ${spend}`))));
+    assert.deepEqual(proofs, expected.sort(), 'expected exact and change proofs for all twelve withdrawal circuits');
+    await writeFile(resolve(outputDirectory, 'shielded-withdrawals.json'), JSON.stringify({
+      layer: 'account proof generation only', proofs, refusals: 'generated runtime only',
+    }, null, 2));
     env.PASSPORT_GRANT_PROOF_SERVER = env.PROOF_SERVER_URL;
+    // The schema 9 run (50830303069) hit the old 20-minute limit here.
     const registryProofs = await run('grant-authentication-proofs', process.execPath,
-      ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/grant-authentication-registry.ts'], 1_200_000);
+      ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/grant-authentication-registry.ts'], 2_400_000);
     assert.match(registryProofs, /# tests 1\b/);
     assert.match(registryProofs, /# pass 1\b/);
     assert.match(registryProofs, /# fail 0\b/);

@@ -16,7 +16,8 @@ jobs:
   reference-localnet:
     name: Reference proof and localnet
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # Allow two additional 30-minute withdrawal proof batches.
+    timeout-minutes: 210
     env:
       CI_LANE: localnet
       CI_EVIDENCE_DIR: ${{ github.workspace }}/reference-localnet-evidence
@@ -79,7 +80,7 @@ jobs:
         run: node scripts/ci-run.mjs test-unshielded-contract-keyed tap - -- npm run test:unshielded-contract-keyed
       - name: Verify interrupted bootstrap deployment inspection
         run: node scripts/ci-run.mjs test-signed-bootstrap-keyed tap - -- npm run test:signed-bootstrap-keyed
-      - name: Run proof controls, recovery, and signed bootstrap
+      - name: Run proof controls, shielded withdrawals, recovery, and signed bootstrap
         run: node scripts/ci-localnet.mjs
       - name: Stop only this run's localnet and remove its volumes
         if: always()

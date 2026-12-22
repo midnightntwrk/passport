@@ -135,9 +135,9 @@ export class AccountSim {
     this.lastZswap = r.context.callContext.currentZswapLocalState;
     const proof = r.context.callProofDataTrace.at(-1);
     this.lastPublicTranscript = proof?.publicTranscript;
-    if (proof) this.lastProofPreimage = proofDataIntoSerializedPreimage(
+    this.lastProofPreimage = proof ? proofDataIntoSerializedPreimage(
       proof.input, proof.output, proof.publicTranscript, proof.privateTranscriptOutputs, circuit,
-    );
+    ) : undefined;
     this.state = r.context.callContext.currentQueryContext.state;
     if (r.context.callContext.currentPrivateState !== undefined) {
       this.privateState = r.context.callContext.currentPrivateState;

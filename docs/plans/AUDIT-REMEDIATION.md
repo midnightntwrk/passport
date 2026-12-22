@@ -11,11 +11,11 @@ requires regression evidence; it does not automatically establish a complete
 
 **Completed: pinned reference regression CI, TODO-CI-01.**
 [#208](https://github.com/midnightntwrk/passport/pull/208) merged on 2026/11/11
-at `99062671d939641cb9ed9274d3d18fce764d539a`. On 2026/11/17 the user made
-`Reference regression` a required check on `main`; the branch-protection API
-and an open PR's required-check list confirm it. Routine checks generate no
-keys; keyed SDK assembly, full proving, and localnet remain manual. See the
-[configuration receipt](../../contract/evidence/reference-ci-required-checks-2026-11-17.json).
+at `99062671d939641cb9ed9274d3d18fce764d539a`. The required check
+`Reference regression` was missing on 2026/12/22. We restored it on `main`
+and [verified the requirement on PR #360](../../contract/evidence/reference-ci-required-checks-2026-12-22.json).
+Routine checks generate no keys. Keyed SDK assembly, full proving and localnet
+remain manual.
 
 **Completed: restore and persist current viewing capability, REC-WRAP-001
 and REC-WALLET-001.** #207 merged on 2026/11/11 at 15:57:35 UTC. Its merge tree
@@ -37,7 +37,7 @@ background merge watcher or establish that any later task has started.
 | 5 | Durable change capture and recovery backfill | `CUST-02`; `TODO-CUST-02` | Merged in #205 | Merge `c87933d`, 2026/11/11 |
 | 6 | Chain-verified holdings reconstruction | `CUST-03`; `TODO-CUST-03` | Merged in #206 | Merge `617f256`, 2026/11/11 |
 | 7 | Restore and persist current viewing capability | `REC-WRAP-001`; `REC-WALLET-001` | Merged in #207 | Merge `dc57bcc`, 2026/11/11 |
-| 8 | Pinned reference regression and manual proof/localnet validation | `TODO-CI-01` | Completed: #208 merged; required check verified 2026/11/17 | Merged after priority 7 |
+| 8 | Pinned reference regression and manual proof/localnet validation | `TODO-CI-01` | #208 merged, required check restored and verified 2026/12/22 | Merged after priority 7 |
 
 ## 1. Reliable device reconnection
 
@@ -330,15 +330,15 @@ manual keyed SDK/proof/recovery tier, and retained evidence. See the
   SDK assembly case explicit in the manual tier, with no silent skipped tests.
 - [x] Merge the workflow: #208, commit `99062671d939641cb9ed9274d3d18fce764d539a`.
 - [x] Separately configure and verify `Reference regression` as a required
-  check on `main` (2026/11/17).
+  check on `main` (2026/11/17, restored 2026/12/22).
 
 The implementation uses Sol for workflow/helpers, Astra for independent review,
 and Luna for test-inventory extraction. The primary agent owns integration,
 the heavy lane, live execution, documentation, and evidence reconciliation.
 The initial branch-protection read on 2026/11/11 required only `scan` and
-`DCO`. The 2026/11/17 read now requires both plus `Reference regression`,
+`DCO`. The 2026/11/17 read showed both plus `Reference regression`,
 bound to GitHub Actions (app ID 15368). Up-to-date branches and enforcement
-for administrators are enabled. `gh pr checks 210 --required` also lists the
+for administrators were enabled. `gh pr checks 210 --required` also listed the
 regression job, confirming that the policy applies to an open PR. This closes
 the separate configuration acceptance step; the
 [receipt](../../contract/evidence/reference-ci-required-checks-2026-11-17.json)
