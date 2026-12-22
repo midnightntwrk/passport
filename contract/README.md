@@ -436,7 +436,9 @@ curves and provide no end-to-end post-quantum guarantee.
 addition, removal or credential rotation. An enrolled owner can still
 invalidate an approval or veto a pending recovery. The account checks
 the epoch, `recovery_revision` and `view_revision` independently of device
-nonces. The submission deadline is inclusive (`block_time <= now_upper`).
+nonces. The submission deadline is inclusive (`block_time <= now_upper`) and
+may run at most 3600 seconds ahead (`now_upper <= block_time + 3600`), so
+a bundle can only be submitted during the hour before its deadline.
 
 - **Before submission**, publishing a new recovery session or rotating
   the account encryption key invalidates the old approval. Check that the

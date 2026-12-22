@@ -328,6 +328,22 @@ test('recoverSubmit rejects a wrong secret or invalid or reused successor key be
   assert.deepEqual(f.sim.ledger().pending_recovery_key_hash, recoveryKeyHash(fresh));
 });
 
+test('recoverSubmit surfaces the refusal of a deadline more than an hour ahead and leaves nothing pending', async () => {
+  const f = await generatedFixture();
+  await f.account.publishViewingRecoverySession(f.sim.device, f.options);
+  const { JubjubDevice } = await import('../wallet/signer.js');
+  const fresh = recoveryKey(83n).pk, successor = new JubjubDevice(79n);
+  const now = BigInt(f.sim.now), round = f.sim.ledger().round;
+  const submit = (nowUpper: bigint) => f.account.recoverSubmit(f.options.recoverySecret, successor, fresh, nowUpper);
+  await assert.rejects(submit(now + 3601n), /now bound is too far ahead/);
+  await assert.rejects(submit(now * 1000n), /now bound is too far ahead/);
+  assert.equal(f.sim.ledger().pending_recovery, false);
+  assert.equal(f.sim.ledger().round, round);
+
+  await submit(now + 3600n);
+  assert.equal(f.sim.ledger().pending_not_before, now + 3600n + f.sim.ledger().veto_window);
+});
+
 test('lost publication acknowledgement preserves uncertainty even when generated state changed', async () => {
   const f = await generatedFixture(); f.loseAcknowledgement();
   await assert.rejects(f.account.publishViewingRecoverySession(f.sim.device, f.options), /lost fixture acknowledgement/);

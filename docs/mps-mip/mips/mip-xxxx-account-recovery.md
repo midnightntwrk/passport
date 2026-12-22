@@ -83,7 +83,9 @@ separates recovery from device activity. In Passport schema 8, spending,
 managing grants, adding or removing a device, and rotating a device key
 leave an outstanding co-signature valid. A holder can submit the bundle
 through `now_upper` inclusive if `device_epoch`, `recovery_revision` and
-`view_revision` still match. Publishing a session or rotating the account
+`view_revision` still match. The contract also requires
+`now_upper <= block_time + 3600`, which limits a bundle to the hour before
+its deadline. Publishing a session or rotating the account
 encryption key invalidates the unsubmitted bundle.
 
 After submission, monitor the pending record and explicitly veto an
