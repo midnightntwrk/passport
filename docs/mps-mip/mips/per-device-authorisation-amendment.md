@@ -564,10 +564,11 @@ MUST NOT reinterpret outstanding signatures or infer an enrolment nonce
 from a schema 7 credential counter.
 
 **Dedicated k1 keys.** The party that chooses a k1 device key is responsible
-for keeping it dedicated to the account. Any interface that signs
-caller-chosen bytes or a caller-supplied digest with that key, such as a
-dApp connector or a signer shared with other applications, can produce an
-owner approval. The contract cannot detect it.
+for keeping it dedicated to the account. Any interface that signs a
+caller-supplied digest with that key, or hashes and signs caller-chosen bytes
+without a prefix, can produce an owner approval. A raw-digest signing API on an
+HSM or on a signer shared with other applications is one. The contract cannot
+detect it.
 
 **Consent.** Resolve the caller and target from one verified snapshot.
 Before signing removal, the wallet MUST show a live enrolment and its ID.
