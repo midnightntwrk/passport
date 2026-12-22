@@ -419,6 +419,16 @@ even if you already did so before removal. If no trusted owner remains, use
 account recovery if configured. Handle viewing keys and existing sessions
 [separately](GRANT-AUTHENTICATION.md#removing-a-device).
 
+**Planted IDs.** An enrolled device can add further IDs under any key, and each
+keeps owner authority after the first is removed.
+`removeUnknownDevices(trusted, knownIds)` removes every live ID outside
+`knownIds`, one transaction each, and always keeps the caller.
+`unknownDeviceIds(knownIds)` lists them without signing. Keep `knownIds` in
+your own records. `remaining` reports IDs enrolled during the pass, so repeat
+until it is empty. A device that acts first can still remove the trusted owner.
+Afterwards publish a fresh recovery session, because one published by a
+removed device stays in place.
+
 `proposeRotation`, `proposeRotationEntry` and `confirmRotation` pass
 `{ account, deviceId, warning }` to the UI callback before signing.
 In the example, `showRotationPrompt` displays those details and returns
@@ -1079,8 +1089,10 @@ whole-wallet recovery.
 
 1. **Revocation covers one enrolment.** Schema 10 removes the ID and
    disables grants issued by that ID. The same key can remain enrolled
-   under another ID. See [device IDs](#device-ids) and the historical
-   schema-6 behaviour in erratum 8.
+   under another ID, and a removed device can have enrolled other keys.
+   `removeUnknownDevices` removes the IDs an owner does not list. See
+   [device IDs](#device-ids) and the historical schema-6 behaviour in
+   erratum 8.
 2. **Key validity at enrolment differs from validity at use.** Opaque device
    entries/grant IDs can commit unusable keys. The constructor can store an
    unusable birth hash that cannot open the gate. Weak signer-key guards,

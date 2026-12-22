@@ -285,6 +285,16 @@ export interface DeviceEnrolmentResult extends TxResult {
   deviceId: bigint;
 }
 
+export interface DeviceRemovalResult extends TxResult {
+  deviceId: bigint;
+}
+
+export interface UnknownDeviceRemovalResult {
+  removed: DeviceRemovalResult[];
+  /** Live IDs outside the known set after the pass, such as one enrolled during it. */
+  remaining: bigint[];
+}
+
 /** JSON-safe allocation observed before submission. It is not a receipt. */
 export interface PendingDeviceEnrolment {
   readonly networkContext: string;
@@ -1809,6 +1819,26 @@ export class CustodyAccount {
     return this.removeTarget(device, target, state);
   }
 
+  /** Live IDs outside `known`, in ascending order. */
+  async unknownDeviceIds(known: Iterable<bigint>): Promise<bigint[]> {
+    return idsOutside(await this.ledgerState(), knownIds(known));
+  }
+
+  /** Remove every live ID outside `known`, in ascending order, with one signed
+   *  transaction each. The caller's ID is always kept. Supply `known` from the
+   *  owner's own records: the wallet's counter cache is not a device list. */
+  async removeUnknownDevices(device: EnrolledDevice, known: Iterable<bigint>): Promise<UnknownDeviceRemovalResult> {
+    const keep = knownIds(known).add(checkedDeviceId(device.deviceId));
+    const removed: DeviceRemovalResult[] = [];
+    for (const deviceId of idsOutside(await this.ledgerState(), keep)) {
+      // Each removal advances the caller's nonce, so sign against a fresh snapshot.
+      const state = await this.ledgerState();
+      if (!state.devices.member(deviceId)) continue;
+      removed.push({ ...await this.removeTarget(device, deviceId, state), deviceId });
+    }
+    return { removed, remaining: idsOutside(await this.ledgerState(), keep) };
+  }
+
   private forgetDeviceId(id: bigint): void {
     for (const [key, hint] of this.counters) {
       if (hint.deviceId === id.toString()) this.counters.delete(key);
@@ -2494,6 +2524,18 @@ function entryMatcher(state: Ledger, id: bigint): ((candidate: Uint8Array) => bo
   if (!state.devices.member(id)) return undefined;
   const current = state.devices.lookup(id);
   return entry => equalBytes(current, entry);
+}
+
+function knownIds(known: Iterable<bigint>): Set<bigint> {
+  const ids = new Set<bigint>();
+  for (const id of known) ids.add(checkedDeviceId(id));
+  return ids;
+}
+
+function idsOutside(state: Ledger, keep: ReadonlySet<bigint>): bigint[] {
+  const ids: bigint[] = [];
+  for (const [id] of state.devices) if (!keep.has(id)) ids.push(id);
+  return ids.sort((a, b) => Number(a - b));
 }
 
 function deviceIdForEntry(state: Ledger, entry: Uint8Array): bigint {

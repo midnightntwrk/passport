@@ -593,6 +593,70 @@ test('removing a shared credential requires an explicit target ID, including zer
   assert.equal(sim.ledger().devices.member(0n), false);
 });
 
+test('removeUnknownDevices removes an ID planted before removal and keeps every known ID', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(30n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), owner = sim.device;
+  const tablet = await account.addDevice(owner, new JubjubDevice(31n));
+  const laptop = await account.addDevice(owner, new JubjubDevice(32n));
+  const plant = await account.addDevice(laptop.device, new JubjubDevice(33n));
+  const recoveryPk = new JubjubDevice(34n).pk, session = new Uint8Array(32).fill(7), wrap = new Uint8Array(64);
+  const phi = [1n, 2n, 0n, 0n] as const;
+  // Signed while enrolled, so only the circuit can refuse it.
+  const takeover = plant.device.sign(jubjubChallenges.publishRecoverySession(
+    await account.callContext(plant.device), plant.device.pk, recoveryPk, session, phi, 2n, wrap), 0n);
+
+  assert.deepEqual(await account.unknownDeviceIds([0n, tablet.deviceId]), [laptop.deviceId, plant.deviceId]);
+  assert.deepEqual(await account.removeUnknownDevices(owner, [tablet.deviceId]), {
+    removed: [{ txId: 'simulated-4', deviceId: laptop.deviceId }, { txId: 'simulated-5', deviceId: plant.deviceId }],
+    remaining: [],
+  });
+  const live = sim.ledger();
+  assert.equal(live.device_count, 2n);
+  for (const id of [0n, tablet.deviceId]) assert.equal(live.devices.member(id), true);
+  for (const id of [laptop.deviceId, plant.deviceId]) assert.equal(live.devices.member(id), false);
+  const before = sim.state;
+  await assert.rejects(sim.call('publish_recovery_session_with_jubjub',
+    recoveryPk, session, ...phi, 2n, wrap, ...authArgs(takeover)), /unknown device entry/);
+  assert.equal(sim.state, before);
+  await account.rotateEncKey(tablet.device, new Uint8Array(32).fill(8));
+});
+
+test('removeUnknownDevices sends nothing when every live ID is known', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(35n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const tablet = await account.addDevice(sim.device, new JubjubDevice(36n));
+  const before = sim.state;
+  assert.deepEqual(await account.removeUnknownDevices(sim.device, [tablet.deviceId]), { removed: [], remaining: [] });
+  await assert.rejects(account.removeUnknownDevices(sim.device, [0x10000n]), /Uint16/);
+  assert.equal(sim.state, before);
+});
+
+test('removeUnknownDevices reports an ID enrolled during the pass', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(37n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const laptop = await account.addDevice(sim.device, new JubjubDevice(38n));
+  const plant = await account.addDevice(laptop.device, new JubjubDevice(39n));
+  // The planted ID enrols another one as soon as the first removal lands.
+  let replanted = false;
+  const callTx = new Proxy({}, { get: (_, name: string) => async (...args: unknown[]) => {
+    const result = await sim.call(name, ...args);
+    if (!replanted) {
+      replanted = true;
+      await account.addDevice(plant.device, new JubjubDevice(40n));
+    }
+    return { public: { txId: name }, private: { result } };
+  } });
+  const racing = client(sim.address, () => sim.ledger(), callTx);
+  assert.deepEqual(await racing.removeUnknownDevices(sim.device, []), {
+    removed: [{ txId: 'remove_device_with_jubjub', deviceId: laptop.deviceId }, { txId: 'remove_device_with_jubjub', deviceId: plant.deviceId }],
+    remaining: [3n],
+  });
+  assert.deepEqual(await account.removeUnknownDevices(sim.device, []), {
+    removed: [{ txId: 'simulated-4', deviceId: 3n }], remaining: [],
+  });
+  assert.equal(sim.ledger().device_count, 1n);
+});
+
 test('lost-device removal works with independently restored high-counter owner and target', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(21n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const targetKey = new JubjubDevice(22n), entry = deviceAtId(targetKey, 0n).entryAt(sim.address, 0n, 4096n);
