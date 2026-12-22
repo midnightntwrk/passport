@@ -220,7 +220,7 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
     getEncryptionPublicKey: () => state.shielded.encryptionPublicKey.toHexString(),
     async balanceTx(tx, ttl) {
       // The intent TTL is chosen before proving, so a slow proof can exhaust
-      // the remaining submission window. The full CI bootstrap journey uses
+      // the remaining submission window. The full CI localnet journeys use
       // TX_TTL_MS=300000; other reference scenarios retain the 60000 default.
       // The ledger's fee-model dismissal budget is a separate cost/size limit.
       const transactionTtl = ttl ?? new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));

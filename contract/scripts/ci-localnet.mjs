@@ -9,7 +9,7 @@ import { createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { signedBootstrapFailureCheckpoint } from './ci-localnet-diagnostics.mjs';
+import { signedBootstrapFailureCheckpoint, viewingRecoveryFailureCheckpoint } from './ci-localnet-diagnostics.mjs';
 
 const contract = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const project = process.env.CI_COMPOSE_PROJECT;
@@ -65,7 +65,16 @@ async function run(label, executable, args, timeoutMs = 120_000) {
       if (checkpoint) record.bootstrap = checkpoint;
     } catch { /* A missing receipt must not replace the original failure. */ }
   }
-  if (label === 'signed-bootstrap') record.transactionTtlMs = Number(env.TX_TTL_MS);
+  if (label.startsWith('viewing-') && record.status === 'FAIL') {
+    try {
+      const report = JSON.parse(await readFile(resolve(privateDirectory, 'fixture/receipt.json'), 'utf8'));
+      const checkpoint = viewingRecoveryFailureCheckpoint(report, label.slice('viewing-'.length));
+      if (checkpoint) record.recovery = checkpoint;
+    } catch { /* A missing private receipt must not replace the original failure. */ }
+  }
+  if (label.startsWith('viewing-') || label === 'signed-bootstrap') {
+    record.transactionTtlMs = Number(env.TX_TTL_MS);
+  }
   if (record.status === 'FAIL' && env.MIDNIGHT_PROOF_CONTAINER) {
     const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
       { encoding: 'utf8', timeout: 5_000 });
@@ -236,6 +245,9 @@ if (process.argv[2] === 'cleanup') {
     await recordImage('node');
     await recordImage('indexer');
     await save();
+    // The SDK fixes an intent's TTL before proving; a slow on-node proof can
+    // exhaust the 60-second reference default before fee balancing/submission.
+    env = { ...env, TX_TTL_MS: '300000' };
     const fixture = resolve(privateDirectory, 'fixture');
     for (const phase of ['provision', 'restore', 'finalise-spend']) {
       const text = await run(`viewing-${phase}`, process.execPath,
@@ -264,7 +276,7 @@ if (process.argv[2] === 'cleanup') {
     const bootstrapDirectory = resolve(privateDirectory, 'signed-bootstrap');
     env = { ...env, EVIDENCE_DIR: bootstrapDirectory,
       SIGNED_BOOTSTRAP_EXPECTED_GENESIS: evidence.genesisHash,
-      CI_BOOTSTRAP_PROVER_RESTART: '1', TX_TTL_MS: '300000' };
+      CI_BOOTSTRAP_PROVER_RESTART: '1' };
     const bootstrapOutput = await run('signed-bootstrap', process.execPath,
       ['--import', 'tsx', 'src/tests/signed-bootstrap-conformance.ts'], 1_800_000);
     assert.ok(bootstrapOutput.includes('◆ signed bootstrap: fresh proofs and on-node activation: PASS'));

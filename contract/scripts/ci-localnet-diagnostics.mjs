@@ -29,3 +29,35 @@ export function signedBootstrapFailureCheckpoint(report) {
       ? details.ciProverRestarts : 0,
   };
 }
+
+// The recovery fixture retains its full private receipt until CI cleanup.
+// Publish only a stage selected from this literal set and the number of
+// transactions that the fixture already confirmed on chain.
+const viewingPhases = new Set(['provision', 'restore', 'finalise-spend']);
+const viewingFinaliseStages = new Set([
+  'load-successor',
+  'wait-veto-window',
+  'recover-finalise',
+  'confirm-finalise',
+  'verify-finalise',
+  'reconstruct-holdings',
+  'withdraw-recovered-coin',
+  'verify-withdrawal',
+  'confirm-withdrawal',
+  'confirm-change-backfill',
+  'verify-after-spend',
+  'publish-successor-session',
+  'confirm-successor-session',
+  'verify-publication',
+]);
+
+export function viewingRecoveryFailureCheckpoint(report, expectedPhase) {
+  if (!viewingPhases.has(expectedPhase) || report?.scenario !== 'viewing-recovery-localnet'
+    || report.status !== 'FAIL' || report.failedPhase !== expectedPhase) return null;
+  const transactions = report.transactions;
+  return {
+    stage: expectedPhase === 'finalise-spend' && viewingFinaliseStages.has(report.failedStage)
+      ? report.failedStage : 'unknown',
+    settledTransactions: Array.isArray(transactions) && transactions.length <= 10 ? transactions.length : 0,
+  };
+}

@@ -212,10 +212,22 @@ In a focused replay of the merged schema-10 main, activation generated its
 proof in 49.5 seconds but the node rejected the transaction with code 228
 (`IntentTtlExpired`). The reference wallet's default 60-second intent TTL
 starts before proving, leaving too little time for fee balancing and node
-admission. The CI bootstrap runner now selects a five-minute TTL for that
-journey and records it in its public command receipt. This does not change
+admission. The CI node journeys now select a five-minute TTL and record it
+in their public command receipts. This does not change
 the reference wallet's default or the ledger's separate dismissal budget.
 The exact-source hosted rerun remains the resolution gate.
+
+On [run 51126462017](https://github.com/midnightntwrk/passport/actions/runs/51126462017),
+the complete keyed build, 24 shielded proofs, grant registry, viewing
+provision, and viewing restore passed. `viewing-finalise-spend` exited 1
+after 119 seconds, without a timeout or reported prover OOM kill. The runner
+discarded its private failure receipt, so this run cannot identify the
+failing internal operation. The same three-process recovery journey passed
+locally at that exact source revision with the default 60-second TTL.
+The CI runner now applies the five-minute TTL to recovery as well as signed
+bootstrap, and exports only a fixed stage and settled-transaction count if
+a recovery process fails. A new hosted run must validate the outcome; the
+run above never reached signed bootstrap.
 
 ## Merge enforcement
 

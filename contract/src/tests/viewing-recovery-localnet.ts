@@ -33,6 +33,13 @@ const receiptPath = resolve(directory, 'receipt.json');
 const publicSeed = '0'.repeat(63) + '1';
 const json = (value: unknown) => JSON.stringify(value, (_key, value) => typeof value === 'bigint' ? value.toString() : value, 2);
 let receipt: any = { scenario: 'viewing-recovery-localnet', steps: [], transactions: [], sources: {} };
+// The runner may publish this fixed label on failure. Keep every profile,
+// transaction identifier, and provider error in the private fixture.
+type FinaliseStage = 'load-successor' | 'wait-veto-window' | 'recover-finalise' | 'confirm-finalise'
+  | 'verify-finalise' | 'reconstruct-holdings' | 'withdraw-recovered-coin' | 'verify-withdrawal'
+  | 'confirm-withdrawal' | 'confirm-change-backfill' | 'verify-after-spend'
+  | 'publish-successor-session' | 'confirm-successor-session' | 'verify-publication';
+let finaliseStage: FinaliseStage = 'load-successor';
 const save = (path: string, value: unknown) => writeFile(path, json(value), { mode: 0o600 });
 
 async function rpc(method: string, params: unknown[] = []) {
@@ -216,28 +223,44 @@ async function main() {
     const store = await createFileViewingKeyStore({ directory: resolve(directory, 'recovered-vault'), encryptionKey: Buffer.from(profile.vaultKeyHex, 'hex') });
     const loaded = await account.loadViewingKey({ networkId: profile.networkId, store });
     assert.equal(loaded.localKey, 'current'); assert.equal(loaded.persisted, true); assert.equal(loaded.pendingRecovery, true);
+    finaliseStage = 'wait-veto-window';
     const pending = await account.ledgerState();
     const deadline = Number(pending.pending_not_before) * 1000 + 12_000;
     while (Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, Math.min(deadline - Date.now(), 10_000)));
-    const finalised = await account.recoverFinalise(); await record(finalised.txId);
+    finaliseStage = 'recover-finalise';
+    const finalised = await account.recoverFinalise();
+    finaliseStage = 'confirm-finalise';
+    await record(finalised.txId);
+    finaliseStage = 'verify-finalise';
     const status = await account.viewingRecoveryStatus();
     assert.equal(status.localKey, 'current'); assert.equal(status.pendingRecovery, false); assert.equal(status.wrap, 'absent');
+    finaliseStage = 'reconstruct-holdings';
     const holdings = await account.recoverHoldings(recoveryAdapter(profile.networkId, ctx.providers),
       { networkId: profile.networkId, maxEntries: 4096, maxCoinIndices: 4096, apply: true });
     assert.equal(holdings.verifiedSubtotal[0].value, 800n);
     const input = holdings.holdings.find(holding => holding.status === 'live' && holding.coin.value === 600n)!;
     assert.ok(input);
+    finaliseStage = 'withdraw-recovered-coin';
     const spent = await account.withdrawShielded(successor, await userCoinPublicKey(ctx), input.coin.color, 100n, input.id);
+    finaliseStage = 'verify-withdrawal';
     assert.equal(spent.change?.value, 500n); assert.equal(spent.capture?.stage, 'complete');
-    await record(spent.txId); await record(spent.capture!.recovery.backfill!.transactionIds[0]);
+    finaliseStage = 'confirm-withdrawal';
+    await record(spent.txId);
+    finaliseStage = 'confirm-change-backfill';
+    await record(spent.capture!.recovery.backfill!.transactionIds[0]);
+    finaliseStage = 'verify-after-spend';
     const after = await account.recoverHoldings(recoveryAdapter(profile.networkId, ctx.providers),
       { networkId: profile.networkId, maxEntries: 4096, maxCoinIndices: 4096, apply: true });
     assert.equal(after.verifiedSubtotal[0].value, 700n);
     const expectations = JSON.parse(await readFile(expectationsPath, 'utf8'));
     assert.equal(after.holdings.find(holding => holding.id === expectations.originalId)?.status, 'spent');
     assert.equal(after.holdings.find(holding => holding.id === expectations.siblingId)?.status, 'live');
+    finaliseStage = 'publish-successor-session';
     const fresh = recoverySession(account.addressBytes);
-    const published = await account.publishViewingRecoverySession(successor, fresh); await record(published.txId);
+    const published = await account.publishViewingRecoverySession(successor, fresh);
+    finaliseStage = 'confirm-successor-session';
+    await record(published.txId);
+    finaliseStage = 'verify-publication';
     assert.equal(published.viewingRecovery.wrap, 'verified-current'); fresh.recoverySecret.fill(0);
     receipt.steps.push({ phase, result: 'PASS', keyReloadedWithoutGuardianMaterial: true,
       emptyPrivateStoreReconstructed: true, finalisationPreservedCurrentViewing: true, consumedBackupReportedAbsent: true,
@@ -246,6 +269,7 @@ async function main() {
   }
   receipt.status = phase === 'finalise-spend' ? 'PASS' : 'IN_PROGRESS';
   delete receipt.failedPhase;
+  delete receipt.failedStage;
   receipt.lastUpdated = new Date().toISOString();
   await save(receiptPath, receipt);
   console.log(`viewing-recovery-localnet ${phase}: PASS`);
@@ -254,6 +278,7 @@ async function main() {
 try { await main(); process.exit(0); }
 catch (error) {
   console.error(error); receipt.status = 'FAIL'; receipt.failedPhase = phase;
+  if (phase === 'finalise-spend') receipt.failedStage = finaliseStage;
   await save(receiptPath, receipt).catch(() => undefined);
   process.exit(1);
 }
