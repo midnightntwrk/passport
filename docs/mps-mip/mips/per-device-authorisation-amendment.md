@@ -164,7 +164,7 @@ proposal only. Unchanged requirements carry over from the linked texts at
 
 | Accepted text | Proposed amendment |
 |---|---|
-| [MIP-0012 §§4, 7–8](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0012-native-asset-custody.md) | Distinguish signature freshness from ledger ordering. Preserve INV-7. |
+| [MIP-0012 §§3–4, 7–8](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0012-native-asset-custody.md) | Retype `round` as a `Counter` that no circuit reads. Distinguish signature freshness from ledger ordering. Preserve INV-7. |
 | [MIP-0013 §§1, 3–10](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0013-account-authorisation.md) | Replace the device set and shared `auth_nonce` with enrolments. Revise AUTH-2, AUTH-3, AUTH-7, AUTH-8 and AUTH-9. |
 | [MIP-0030 §§1–4](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0030-ecdsa-account-authorisation.md) | Use the same enrolment and nonce rules for k1 and r1. Replace the device signing preimages. |
 | [MIP-0033 §§3–4, 6–7, 9–10, 12–14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md) | Separate issuer and holder, permit same-account key reuse, and distinguish successive issues of a grant. |
@@ -199,6 +199,24 @@ INV-7. The advance MUST NOT read `round`, and no call reads it. Record
 versions come from the issuance serial and the revision counters. A
 signer MUST NOT sign the current account round as a general condition.
 Unrelated activity would invalidate the approval again.
+
+**MIP-0012 §§3 and 4.** The accepted text types `round` as `Uint<64>`
+and names it the replay anchor and the freshness element of the gate.
+Replace both statements:
+
+- §3 declares `round: Counter`. It is a consistency post-condition for
+  observers. It is not a replay anchor.
+- The freshness element of §4 is contract state that the gated call
+  reads and advances, and that no deposit or inbox append writes. The
+  table above lists it for each authority. `round` is not a freshness
+  element: an increment that does not read it pins nothing.
+
+A read-and-write increment of `round` pins the transaction to the
+value read, so any permissionless deposit invalidates every pending
+authorised transaction. A `Counter` occupies the same 64-bit cell as a
+`Uint<64>`, so the stored layout is unchanged. An implementation that
+increments `round` by reading it must change every such circuit, which
+changes their verifier keys.
 
 All counters use checked arithmetic. A counter MUST NOT wrap, saturate,
 or roll back within its lifetime. A new enrolment or grant issuance starts
