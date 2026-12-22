@@ -2,7 +2,7 @@
 // Public evidence is allowlisted. Private profiles and raw service/fixture logs
 // stay in a separate temporary directory and are removed after the run.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
@@ -43,6 +43,25 @@ async function run(label, executable, args, timeoutMs = 120_000) {
   clearTimeout(timer); children.delete(child); log?.end();
   const record = { label, command: [executable, ...args], elapsedMs: Date.now() - start,
     ...result, timedOut, status: result.code === 0 && !timedOut ? 'PASS' : 'FAIL' };
+  // Raw TAP and Docker logs can contain witness data. Only copy known markers.
+  if (label === 'grant-authentication-proofs') {
+    const last = [...stdout.matchAll(/^# registry-proof (\d+) (\d+) (prove|apply|complete)$/gm)].at(-1);
+    if (last) record.registry = { transaction: Number(last[1]), calls: Number(last[2]), phase: last[3] };
+  }
+  if (label.startsWith('shielded-')) {
+    const pattern = /^(?:# )?withdrawal-(start|proof) (withdraw_shielded(?:_to_contract)?_with(?:_grant)?_(?:jubjub|k256|p256)) (exact|change)$/gm;
+    const last = [...stdout.matchAll(pattern)].at(-1);
+    if (last) record.withdrawal = { phase: last[1], circuit: last[2], spend: last[3] };
+    const reason = stdout.match(/^(?:# )?withdrawal-failure (http-\d{3}|aborted|transport|provider)$/m);
+    if (reason) record.proofFailure = reason[1];
+  }
+  if (record.status === 'FAIL' && env.MIDNIGHT_PROOF_CONTAINER) {
+    const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
+      { encoding: 'utf8', timeout: 5_000 });
+    if (state.status === 0 && /^(true|false)$/.test(state.stdout.trim())) {
+      record.proverOomKilled = state.stdout.trim() === 'true';
+    }
+  }
   commands.push(record);
   if (outputDirectory) await writeFile(resolve(outputDirectory, 'localnet-commands.json'), JSON.stringify(commands, null, 2));
   console.log(`${label}: ${record.status} (${record.elapsedMs} ms)`);
@@ -72,7 +91,7 @@ if (process.argv[2] === 'cleanup') {
     INDEXER_WS_URL: 'ws://localhost:8088/api/v4/graphql/ws',
     MIDNIGHT_NODE_CONTAINER: `${project}-node-1`, MIDNIGHT_PROOF_CONTAINER: `${project}-proof-server-1` };
   const evidence = { version: 1, status: 'RUNNING', project, startedAt: new Date().toISOString(),
-    scope: 'Full keyed build, two native-prover/SDK controls, a proof-verified in-memory grant-authentication resolver, three-process JubJub guardian recovery, and signed-bootstrap activation with a software P-256 passkey. No physical browser ceremony, full localnet matrix, or complete wallet-recovery claim.' };
+    scope: 'Full keyed build, two native-prover/SDK controls, shielded withdrawal account proof generation, a proof-verified in-memory grant-authentication resolver, three-process JubJub guardian recovery, and signed-bootstrap activation with a software P-256 passkey. No physical browser ceremony, full localnet matrix, or complete wallet-recovery claim.' };
   const save = () => writeFile(resolve(outputDirectory, 'result.json'), JSON.stringify(evidence, null, 2));
   async function jsonPost(url, body) {
     const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -108,30 +127,22 @@ if (process.argv[2] === 'cleanup') {
     evidence.ownedProject = true;
     await save();
     await run('pull-pinned-images', 'docker', [...compose, 'pull'], 600_000);
-    await run('start-node-prover', 'docker', [...compose, 'up', '-d', 'node', 'proof-server']);
-    evidence.genesisHash = await until('node block production', async () => {
-      const head = await rpc('chain_getHeader');
-      return Number.parseInt(head.number, 16) >= 2 ? await rpc('chain_getBlockHash', [0]) : null;
-    });
-    evidence.proverVersion = await until('proof server', async () => {
+    // Proof-only tests use an in-memory ledger. Leave the node and indexer
+    // stopped until the recovery journey needs them.
+    await run('start-prover', 'docker', [...compose, 'up', '-d', 'proof-server']);
+    const proverReady = () => until('proof server', async () => {
       // Fixed loopback development service, no credentials, and no redirects.
       const response = await fetch('http://localhost:6300/version', { signal: AbortSignal.timeout(2_000), redirect: 'error' });
       return response.ok ? response.text() : null;
     });
+    evidence.proverVersion = await proverReady();
     assert.match(evidence.proverVersion, /\b9\.0\.2\b/);
-    // This indexer can exit when started before block 1 exists.
-    await run('start-indexer', 'docker', [...compose, 'up', '-d', 'indexer']);
-    evidence.indexedAnchor = await until('matching indexed node head', async () => {
-      const data = await jsonPost('http://localhost:8088/api/v4/graphql', { query: '{ block { height hash } }' });
-      const block = data.data?.block;
-      if (!block || block.height < 2) return null;
-      const hash = await rpc('chain_getBlockHash', [block.height]);
-      assert.equal(hash.replace(/^0x/, ''), block.hash.replace(/^0x/, '')); return block;
-    });
-    evidence.nodeVersion = await rpc('system_version');
-    evidence.runtimeVersion = await rpc('state_getRuntimeVersion');
+    async function freshProver(batch) {
+      await run(`restart-before-${batch}`, 'docker', [...compose, 'restart', 'proof-server']);
+      assert.equal(await proverReady(), evidence.proverVersion);
+    }
     evidence.images = [];
-    for (const service of ['node', 'indexer', 'proof-server']) {
+    async function recordImage(service) {
       const id = (await run(`identity-${service}`, 'docker', [...compose, 'ps', '--quiet', service])).trim();
       assert.ok(id);
       const info = (await run(`inspect-${service}`, 'docker', ['inspect', '--format',
@@ -140,14 +151,43 @@ if (process.argv[2] === 'cleanup') {
         '{{json .RepoDigests}}']));
       evidence.images.push({ service, configuredImage: info[0], imageId: info[1], repoDigests: image });
     }
+    await recordImage('proof-server');
     await save();
     const proverOutput = await run('native-prover-controls', process.execPath,
       ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/change-qualification.ts'], 300_000);
     assert.match(proverOutput, /# tests 2\b/); assert.match(proverOutput, /# pass 2\b/); assert.match(proverOutput, /# fail 0\b/);
     await writeFile(resolve(outputDirectory, 'native-prover-controls.log'), proverOutput);
+    // Start a fresh client and prover for each four-proof batch so neither
+    // process retains the previous arm's large proving keys and buffers.
+    const proofs = [];
+    for (const arm of ['jubjub', 'k256', 'p256']) {
+      env.PASSPORT_PROVE_WITHDRAWALS = arm;
+      for (const role of ['grant', 'owner']) {
+        const label = `shielded-${role}-proofs-${arm}`;
+        await freshProver(label);
+        const grant = role === 'grant';
+        const suite = grant ? ['src/tests/grants-offline.ts']
+          : ['--test', '--test-reporter=tap', '--test-name-pattern=^withdraw_shielded', 'src/tests/device-ids.ts'];
+        const output = await run(label, process.execPath, ['--import', 'tsx', ...suite], arm === 'p256' ? 900_000 : 450_000);
+        assert.match(output, grant ? /^\s*[1-9]\d* passed, 0 failed \(6 shielded grant circuits\)\s*$/m : /^# fail 0$/m,
+          `missing successful ${label} summary`);
+        const batch = Array.from(output.matchAll(/^(?:# )?withdrawal-proof (\w+) (exact|change)$/gm),
+          ([, circuit, spend]) => `${circuit} ${spend}`).sort();
+        const expected = ['', '_to_contract'].flatMap(dest => ['exact', 'change'].map(spend =>
+          `withdraw_shielded${dest}_with${grant ? '_grant' : ''}_${arm} ${spend}`));
+        assert.deepEqual(batch, expected.sort(), `missing or duplicate proofs for ${label}`);
+        proofs.push(...batch);
+      }
+    }
+    delete env.PASSPORT_PROVE_WITHDRAWALS;
+    await writeFile(resolve(outputDirectory, 'shielded-withdrawals.json'), JSON.stringify({
+      layer: 'account proof generation only', proofs: proofs.sort(), refusals: 'generated runtime only',
+    }, null, 2));
+    await freshProver('grant-authentication');
     env.PASSPORT_GRANT_PROOF_SERVER = env.PROOF_SERVER_URL;
+    // The schema 9 run (50830303069) hit the old 20-minute limit here.
     const registryProofs = await run('grant-authentication-proofs', process.execPath,
-      ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/grant-authentication-registry.ts'], 1_200_000);
+      ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/grant-authentication-registry.ts'], 2_400_000);
     assert.match(registryProofs, /# tests 1\b/);
     assert.match(registryProofs, /# pass 1\b/);
     assert.match(registryProofs, /# fail 0\b/);
@@ -164,6 +204,27 @@ if (process.argv[2] === 'cleanup') {
     }
     await writeFile(resolve(outputDirectory, 'grant-authentication.json'),
       JSON.stringify({ status: 'PASS', layer: 'proof-verified in-memory ledger', updates }, null, 2));
+
+    await freshProver('recovery');
+    await run('start-node', 'docker', [...compose, 'up', '-d', 'node']);
+    evidence.genesisHash = await until('node block production', async () => {
+      const head = await rpc('chain_getHeader');
+      return Number.parseInt(head.number, 16) >= 2 ? await rpc('chain_getBlockHash', [0]) : null;
+    });
+    // This indexer can exit when started before block 1 exists.
+    await run('start-indexer', 'docker', [...compose, 'up', '-d', 'indexer']);
+    evidence.indexedAnchor = await until('matching indexed node head', async () => {
+      const data = await jsonPost('http://localhost:8088/api/v4/graphql', { query: '{ block { height hash } }' });
+      const block = data.data?.block;
+      if (!block || block.height < 2) return null;
+      const hash = await rpc('chain_getBlockHash', [block.height]);
+      assert.equal(hash.replace(/^0x/, ''), block.hash.replace(/^0x/, '')); return block;
+    });
+    evidence.nodeVersion = await rpc('system_version');
+    evidence.runtimeVersion = await rpc('state_getRuntimeVersion');
+    await recordImage('node');
+    await recordImage('indexer');
+    await save();
     const fixture = resolve(privateDirectory, 'fixture');
     for (const phase of ['provision', 'restore', 'finalise-spend']) {
       const text = await run(`viewing-${phase}`, process.execPath,

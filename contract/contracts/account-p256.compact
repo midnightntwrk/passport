@@ -228,7 +228,7 @@ export circuit withdraw_unshielded_to_contract_with_p256(
 export circuit withdraw_shielded_with_p256(
   recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>, auth: P256Auth
 ): Maybe<ShieldedCoinInfo> {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   require_authorised_with_p256(auth, challenge_withdraw_shielded_with_p256(
     approval_domain(0, 0, 0), auth.pk, recipient, color, amount, coin, device_nonce(auth.device_id)));
   return do_withdraw_shielded(recipient, amount, coin);
@@ -237,7 +237,7 @@ export circuit withdraw_shielded_with_p256(
 export circuit withdraw_shielded_to_contract_with_p256(
   recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>, auth: P256Auth
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   require_authorised_with_p256(auth, challenge_withdraw_shielded_to_contract_with_p256(
     approval_domain(0, 0, 0), auth.pk, recipient, color, amount, coin, device_nonce(auth.device_id)));
   return do_withdraw_shielded_to_contract(recipient, amount, coin);
@@ -490,11 +490,11 @@ export circuit withdraw_shielded_with_grant_p256(
   origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
   pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>, auth: P256GrantAuth
 ): Maybe<ShieldedCoinInfo> {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const [id, g] = authenticate_grant_with_p256(auth, origin_hash, slot, scope_salt);
   const new_spent = check_spend_scope(g, g.scope.op_withdraw_shielded, scope_salt, coin.color,
     recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev, 2, recipient.bytes);
-  check_shielded_grant_bounds(coin, max_coin_value, enc_pk);
+  check_shielded_grant_bounds(coin, max_coin_value, enc_pk, amount, none<ContractAddress>());
   const challenge = challenge_withdraw_shielded_with_grant_p256(
     kernel.self(), auth.pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce);
   settle_grant_with_p256(id, g, auth, challenge, scope_salt, new_spent);
@@ -508,11 +508,11 @@ export circuit withdraw_shielded_to_contract_with_grant_p256(
   origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
   pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>, auth: P256GrantAuth
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const [id, g] = authenticate_grant_with_p256(auth, origin_hash, slot, scope_salt);
   const new_spent = check_spend_scope(g, g.scope.op_withdraw_shielded_to_contract, scope_salt, coin.color,
     recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev, 3, recipient.bytes);
-  check_shielded_grant_bounds(coin, max_coin_value, enc_pk);
+  check_shielded_grant_bounds(coin, max_coin_value, enc_pk, amount, some<ContractAddress>(recipient));
   const challenge = challenge_withdraw_shielded_to_contract_with_grant_p256(
     kernel.self(), auth.pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce);
   settle_grant_with_p256(id, g, auth, challenge, scope_salt, new_spent);

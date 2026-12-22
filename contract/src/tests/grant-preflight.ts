@@ -1,18 +1,20 @@
 // Pre-sign client policy: real challenge/signature adapters with controlled
 // ledger/clock/transport fixtures, plus an actual generated-runtime journey.
 // This suite does not establish browser, proof, or node admission behaviour.
-import { dataRead } from './sdk-fixtures.js';
+import { contractRead, dataRead } from './sdk-fixtures.js';
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { CompiledContract } from '@midnightntwrk/compact-js';
-import { ContractState } from '@midnight-ntwrk/compact-runtime';
+import { ContractOperation, ContractState } from '@midnight-ntwrk/compact-runtime';
 import { Contract, type Witnesses } from '../wallet/contract.js';
 import { CustodyAccount, GrantPreflightError, type GrantPreflightOptions } from '../wallet/account.js';
-import { readAccountLedger } from '../index.js';
+import { AccountBundleError, accountBundleId, accountVerifierHashes, readAccountLedger } from '../index.js';
+import { allCircuits } from '../wallet/wave-deploy.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
-  type AnyGrantee } from '../wallet/signer.js';
+  RECIPIENT_CONTRACT_ADDRESS, RECIPIENT_ZSWAP_COIN_PUBLIC_KEY, type AnyGrantee } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
@@ -101,6 +103,41 @@ for (const arm of arms) for (const twin of twins) {
     assert.equal(f.state.ledgerReads, 2); assert.equal(f.state.headReads, 2);
   });
 }
+
+for (const arm of arms) {
+  test(`${arm}: zero and self shielded grant spends fail before coin selection or signing`, async () => {
+    const { account, grantee, opening, state, options } = fixture(arm);
+    const change = new Uint8Array(192);
+    state.onCoin = () => assert.fail('unexpected coin selection');
+    await assert.rejects(account.withdrawShieldedWithGrant(grantee, opening, b(6), b(5), 0n, change, undefined, options),
+      expectCode('invalid_amount'));
+    await assert.rejects(account.withdrawShieldedToContractWithGrant(grantee, opening, b(6), b(5), 0n, change, undefined, options),
+      expectCode('invalid_amount'));
+    await assert.rejects(account.withdrawShieldedToContractWithGrant(grantee, opening, account.addressBytes.slice(), b(5), 1n, change, undefined, options),
+      expectCode('self_recipient'));
+    assert.equal(state.signs, 0);
+    assert.equal(state.submissions, 0);
+  });
+}
+
+test('shielded grant issuance refuses only the self contract pin before signing', async t => {
+  const { account, state, options } = fixture();
+  (account as any).requireUseCounter = async () => ({ counter: 0n, epoch: 2n });
+  const device = deviceAtId(new JubjubDevice(31n), 0n);
+  const sign = t.mock.method(device, 'sign');
+  const terms = { withdrawShieldedToContract: true, color: b(5), cap: 10n, expiresAt: 0n,
+    recipient: account.addressBytes.slice(), readPkHash: b(9) };
+  const pinned = spendScope({ ...terms, recipientKind: RECIPIENT_CONTRACT_ADDRESS });
+  await assert.rejects(account.issueGrant(device, b(2), pinned, b(3), options), expectCode('self_recipient'));
+  assert.equal(sign.mock.callCount(), 0);
+  assert.equal(state.submissions, 0);
+  await account.issueGrant(device, b(2), { ...pinned, recipient: b(6) }, b(3), options);
+  // The same bytes in a coin public key do not address the account.
+  const user = spendScope({ ...terms, withdrawShielded: true, recipientKind: RECIPIENT_ZSWAP_COIN_PUBLIC_KEY });
+  await account.issueGrant(device, b(4), user, b(5), options);
+  assert.equal(sign.mock.callCount(), 2);
+  assert.equal(state.submissions, 2);
+});
 
 test('explicit never-expiring grants still check liveness, but never read clocks', async () => {
   for (const twin of twins) {
@@ -371,5 +408,168 @@ test('connect checks the live account before touching private state, even withou
     }
   }
   await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 9 account bundle required/);
-  await assert.rejects(connect(sim.state), /reached SDK attachment/);
+});
+
+test('bundle ID is stable for the recorded schema 8 deployment regardless of key order', () => {
+  const receipt = new URL('../../evidence/device-recovery/inbox-rotation-localnet.json', import.meta.url);
+  const verifierHashes: Record<string, string> = JSON.parse(readFileSync(receipt, 'utf8')).details.verifierHashes;
+  const expected = 'sha256:1a418ff3283a05c5a3e8cea7d1f89b6769b55bdf07418714d2d199a633f5d3ff';
+  assert.equal(accountBundleId(verifierHashes), expected);
+  assert.equal(accountBundleId(Object.fromEntries(Object.entries(verifierHashes).reverse())), expected);
+});
+
+test('schema 9 bundle IDs differ only in the twelve shielded withdrawal verifiers', () => {
+  const receipt = new URL('../../evidence/schema-9/receipt.json', import.meta.url);
+  const { verifiers } = JSON.parse(readFileSync(receipt, 'utf8')).deployment;
+  const before = Object.fromEntries(verifiers.map(({ circuit, sha256 }) => [circuit, sha256]));
+  const hashes = new URL('../../evidence/shielded-withdrawals/verifier-hashes.json', import.meta.url);
+  const after: Record<string, string> = JSON.parse(readFileSync(hashes, 'utf8'));
+  assert.equal(accountBundleId(before), 'sha256:c4c61882a74baf85c154c1f3d893296051d8e5fa75a107d9a6ff3d43e7116d22');
+  assert.equal(accountBundleId(after), 'sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e');
+  const ids = Object.keys(after).sort();
+  assert.equal(ids.length, 73);
+  assert.deepEqual(ids, Object.keys(before).sort());
+  assert.deepEqual(ids.filter(id => before[id] !== after[id]), arms.flatMap(arm => [
+    `withdraw_shielded_with_${arm}`, `withdraw_shielded_to_contract_with_${arm}`,
+    `withdraw_shielded_with_grant_${arm}`, `withdraw_shielded_to_contract_with_grant_${arm}`,
+  ]).sort());
+});
+
+test('bundle IDs cover arbitrary operation names and require lowercase SHA-256 digests', () => {
+  const hashes = { future_op: 'cd'.repeat(32), ['__proto__']: 'ab'.repeat(32) };
+  const expected = 'sha256:2a826ad6f88d7eb2f2670cf429c39e2dafa073ed3537ad29655729b7d0c961b8';
+  assert.equal(accountBundleId(hashes), expected);
+  assert.equal(accountBundleId(Object.fromEntries(Object.entries(hashes).reverse())), expected);
+  assert.throws(() => accountBundleId({}), /verifier|SHA-256/);
+  for (const bad of ['bad', 'AA'.repeat(32), 'zz'.repeat(32)]) {
+    assert.throws(() => accountBundleId({ ...hashes, future_op: bad }), /verifier|SHA-256/);
+  }
+});
+
+function verifierFixtures() {
+  // Real serialised keys exercise the runtime codec without generating proving keys in PR CI.
+  const fixtures = new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/', import.meta.url);
+  const first = readFileSync(new URL('deposit.verifier', fixtures));
+  const second = readFileSync(new URL('withdraw.verifier', fixtures));
+  return { first, second };
+}
+
+function operation(verifier?: Uint8Array) {
+  const op = new ContractOperation();
+  if (verifier) op.verifierKey = verifier;
+  return op;
+}
+
+test('deployed verifier hashes distinguish binary operation IDs from text names', () => {
+  const { first, second } = verifierFixtures();
+  const live = new ContractState();
+  live.setOperation(new Uint8Array([255]), operation(first));
+  live.setOperation('#ff', operation(second));
+  assert.deepEqual(accountVerifierHashes(live), {
+    '#ff': createHash('sha256').update(first).digest('hex'),
+    '##ff': createHash('sha256').update(second).digest('hex'),
+  });
+});
+
+test('connect identifies the deployed verifier bundle before accessing private state', async t => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(41n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const compiled = CompiledContract.make('account', Contract).pipe(
+    CompiledContract.withWitnesses(makeWitnesses()), CompiledContract.withCompiledFileAssets('contracts/managed/account'));
+  const { first, second } = verifierFixtures();
+  const grant = 'withdraw_shielded_to_contract_with_grant_p256', deposit = 'deposit_unshielded';
+  const local: Record<string, Uint8Array> = Object.fromEntries(allCircuits().map(id => [id, id === grant ? second : first]));
+  const bundleId = (keys: Record<string, Uint8Array>) => accountBundleId(Object.fromEntries(
+    Object.entries(keys).map(([id, key]) => [id, createHash('sha256').update(key).digest('hex')])));
+  const localId = bundleId(local);
+  const touch = t.mock.fn(() => { throw new Error('reached private state'); });
+  const connect = (installed: Record<string, Uint8Array | undefined>, getVerifierKey = async (id: string) => local[id],
+    privateStateId?: string) => {
+    const live = new ContractState();
+    live.data = sim.state;
+    for (const [id, verifier] of Object.entries(installed)) live.setOperation(id, operation(verifier));
+    return CustodyAccount.connect({
+      config: { networkId: 'undeployed', ttlSeconds: 60 },
+      publicDataProvider: {
+        queryContractState: async () => contractRead(live),
+        watchForDeployTxData: async () => { throw new Error('reached SDK attachment'); },
+      },
+      zkConfigProvider: { getVerifierKey, getArtifactRuntimeVersion: async () => '0.22.0' },
+      privateStateProvider: { forContract: touch, set: touch },
+    }, compiled, sim.addressHex, undefined, { privateStateId });
+  };
+
+  async function checkDifference(installed: typeof local, missing: string[], extra: string[], mismatched: string[]) {
+    const required = bundleId(installed);
+    const fetched: string[] = [];
+    await assert.rejects(connect(installed, async id => { fetched.push(id); return local[id]; }), error => {
+      assert.ok(error instanceof AccountBundleError);
+      assert.equal(error.name, 'AccountBundleError');
+      assert.equal(error.message, `This deployment requires account bundle ${required}. Local bundle ${localId}.`
+        + (mismatched.length ? ` Different verifiers for ${mismatched.join(', ')}.` : '')
+        + (missing.length ? ` Missing on chain (${missing.join(', ')}).` : '')
+        + (extra.length ? ` Extra on chain (${extra.join(', ')}).` : ''));
+      assert.equal(error.requiredBundleId, required);
+      assert.equal(error.localBundleId, localId);
+      assert.notEqual(localId, required);
+      assert.deepEqual(error.missingCircuitIds, missing);
+      assert.deepEqual(error.extraCircuitIds, extra);
+      assert.deepEqual(error.mismatchedCircuitIds, mismatched);
+      assert.deepEqual(error.unavailableCircuitIds, []);
+      return true;
+    });
+    assert.deepEqual(fetched.sort(), Object.keys(local).sort());
+  }
+
+  // Swapping keys preserves the set of digests but changes the circuit-to-key mapping.
+  const swapped = { [grant]: first, [deposit]: second };
+  const extra = { future_op: second, ['__proto__']: first };
+  const missingIds = ['deposit_shielded', 'rotate_enc_key_with_k256'];
+  const extraIds = ['__proto__', 'future_op'];
+  const partial = { ...local };
+  for (const id of missingIds) delete partial[id];
+  await checkDifference({ ...local, ...swapped }, [], [], [deposit, grant]);
+  await checkDifference(partial, missingIds, [], []);
+  await checkDifference({ ...local, ...extra }, [], extraIds, []);
+  await checkDifference({ ...partial, ...extra, ...swapped }, missingIds, extraIds, [deposit, grant]);
+  await assert.rejects(connect({ ...local, ...swapped }, undefined, 'saved-account'), AccountBundleError);
+  assert.equal(touch.mock.callCount(), 0);
+
+  const cause = new Error('missing local verifier file');
+  await assert.rejects(connect(local, async id => {
+    if (id === deposit) throw cause;
+    return local[id];
+  }), error => {
+    assert.ok(error instanceof AccountBundleError);
+    assert.equal(error.name, 'AccountBundleError');
+    assert.equal(error.message, `This deployment requires account bundle ${localId}. Could not load local verifiers for ${deposit}.`);
+    assert.equal(error.requiredBundleId, localId);
+    assert.equal(error.localBundleId, undefined);
+    assert.deepEqual(error.mismatchedCircuitIds, []);
+    assert.deepEqual(error.unavailableCircuitIds, [deposit]);
+    assert.equal(error.cause, cause);
+    return true;
+  });
+  const mixed = { ...partial, ...extra, ...swapped };
+  await assert.rejects(connect(mixed, async id => {
+    if (id === deposit) throw cause;
+    if (id === 'deposit_shielded') return new Uint8Array();
+    return local[id];
+  }), error => {
+    assert.ok(error instanceof AccountBundleError);
+    assert.equal(error.name, 'AccountBundleError');
+    assert.equal(error.message, `This deployment requires account bundle ${bundleId(mixed)}.`
+      + ` Could not load local verifiers for deposit_shielded, ${deposit}. Different verifiers for ${grant}.`
+      + ' Missing on chain (deposit_shielded, rotate_enc_key_with_k256). Extra on chain (__proto__, future_op).');
+    assert.equal(error.requiredBundleId, bundleId(mixed));
+    assert.equal(error.localBundleId, undefined);
+    assert.deepEqual(error.missingCircuitIds, missingIds);
+    assert.deepEqual(error.extraCircuitIds, extraIds);
+    assert.deepEqual(error.unavailableCircuitIds, ['deposit_shielded', deposit]);
+    assert.deepEqual(error.mismatchedCircuitIds, [grant]);
+    return true;
+  });
+  await assert.rejects(connect({ ...local, [grant]: undefined }), /account_not_capable: missing deployed verifier/);
+  assert.equal(touch.mock.callCount(), 0);
+  await assert.rejects(connect(local), /reached SDK attachment/);
+  assert.equal(touch.mock.callCount(), 0);
 });

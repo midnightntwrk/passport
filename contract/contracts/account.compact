@@ -170,6 +170,14 @@ include "account-auth-grant-use";
 
 witness held_coin(color: Bytes<32>): QualifiedShieldedCoinInfo;
 
+// The witness is supplied by the prover. A wallet's colour filter alone
+// cannot bind the signed request to the asset sendShielded will consume.
+circuit withdrawal_coin(color: Bytes<32>): QualifiedShieldedCoinInfo {
+  const coin = held_coin(color);
+  assert(coin.color == color, "shielded coin color mismatch");
+  return coin;
+}
+
 // ── Public ledger state ─────────────────────────────────────────────────────
 
 // MIP-0012 §3.
@@ -1403,7 +1411,7 @@ export circuit withdraw_shielded_with_jubjub(
   grind_nonce: Uint<64>,
   device_id: Uint<16>,
 ): Maybe<ShieldedCoinInfo> {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const challenge = challenge_withdraw_shielded_with_jubjub(
     approval_domain(0, 0, 0), sig_r, pk, recipient, color, amount, coin, device_nonce(device_id), grind_nonce
   );
@@ -1421,7 +1429,7 @@ export circuit withdraw_shielded_with_k256(
   envelope:    Uint<8>,
   device_id: Uint<16>,
 ): Maybe<ShieldedCoinInfo> {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const challenge = challenge_withdraw_shielded_with_k256(
     approval_domain(0, 0, 0), pk, recipient, color, amount, coin, device_nonce(device_id)
   );
@@ -1454,7 +1462,7 @@ export circuit withdraw_shielded_to_contract_with_jubjub(
   grind_nonce: Uint<64>,
   device_id: Uint<16>,
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const challenge = challenge_withdraw_shielded_to_contract_with_jubjub(
     approval_domain(0, 0, 0), sig_r, pk, recipient, color, amount, coin, device_nonce(device_id), grind_nonce
   );
@@ -1472,7 +1480,7 @@ export circuit withdraw_shielded_to_contract_with_k256(
   envelope:    Uint<8>,
   device_id: Uint<16>,
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const challenge = challenge_withdraw_shielded_to_contract_with_k256(
     approval_domain(0, 0, 0), pk, recipient, color, amount, coin, device_nonce(device_id)
   );
@@ -2287,21 +2295,21 @@ circuit check_spend_scope(
   return new_spent;
 }
 
-// The shielded twins' additional step-5 predicates: the consumed coin's
-// value is bounded by the committed max_coin_value (R7), and the enc_key
-// the grantee encrypted the change entry to is the live one, so a rotation
-// between signing and inclusion aborts the call instead of orphaning change.
-// Kept as a separate chip, shared by every grantee arm: the MIP states the
-// step-5 predicate set as normative and its order informative (the one
-// normative order being the widened sum tested against cap before it is
-// narrowed, which check_spend_scope keeps), so these two predicates follow
-// the shared chip's five. Every predicate is still asserted before any
-// custody chip executes (GR-7); only the abort precedence differs.
+// MIP-0033 step 5, before any custody chip (GR-7). R7 bounds the whole coin
+// the grantee can consume. The current key prevents rotation orphaning change.
+// Passport also rejects zero spends (coin churn at the cap) and self payments
+// (only change reaches the inbox), even if a wildcard or pin admits them.
 circuit check_shielded_grant_bounds(
-  coin:           QualifiedShieldedCoinInfo,
-  max_coin_value: Uint<128>,
-  enc_pk:         Bytes<32>,
+  coin:               QualifiedShieldedCoinInfo,
+  max_coin_value:     Uint<128>,
+  enc_pk:             Bytes<32>,
+  amount:             Uint<128>,
+  contract_recipient: Maybe<ContractAddress>,
 ): [] {
+  assert(amount > 0, "shielded grant amount must be positive");
+  if (contract_recipient.is_some) {
+    assert(contract_recipient.value != kernel.self(), "shielded grant recipient is self");
+  }
   assert(coin.value <= max_coin_value, "coin above max_coin_value");
   assert(enc_pk == enc_key, "stale encryption key");
 }
@@ -2490,14 +2498,14 @@ export circuit withdraw_shielded_with_grant_k256(
   spent_prev:       Uint<128>,
   sig:              Secp256k1EcdsaSignature,
 ): Maybe<ShieldedCoinInfo> {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const [id, g] = authenticate_grant_with_k256(pk, envelope, origin_hash, slot);
   const new_spent = check_spend_scope(
     g, g.scope.op_withdraw_shielded, scope_salt, coin.color,
     recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev,
     2 as Uint<8>, recipient.bytes
   );
-  check_shielded_grant_bounds(coin, max_coin_value, enc_pk);
+  check_shielded_grant_bounds(coin, max_coin_value, enc_pk, amount, none<ContractAddress>());
   const challenge = challenge_withdraw_shielded_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce
   );
@@ -2532,14 +2540,14 @@ export circuit withdraw_shielded_to_contract_with_grant_k256(
   spent_prev:       Uint<128>,
   sig:              Secp256k1EcdsaSignature,
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const [id, g] = authenticate_grant_with_k256(pk, envelope, origin_hash, slot);
   const new_spent = check_spend_scope(
     g, g.scope.op_withdraw_shielded_to_contract, scope_salt, coin.color,
     recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev,
     3 as Uint<8>, recipient.bytes
   );
-  check_shielded_grant_bounds(coin, max_coin_value, enc_pk);
+  check_shielded_grant_bounds(coin, max_coin_value, enc_pk, amount, some<ContractAddress>(recipient));
   const challenge = challenge_withdraw_shielded_to_contract_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce
   );
@@ -2635,14 +2643,14 @@ export circuit withdraw_shielded_with_grant_jubjub(
   sig_s:            Field,
   grind_nonce:      Uint<64>,
 ): Maybe<ShieldedCoinInfo> {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const [id, g] = authenticate_grant_with_jubjub(pk, origin_hash, slot);
   const new_spent = check_spend_scope(
     g, g.scope.op_withdraw_shielded, scope_salt, coin.color,
     recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev,
     2 as Uint<8>, recipient.bytes
   );
-  check_shielded_grant_bounds(coin, max_coin_value, enc_pk);
+  check_shielded_grant_bounds(coin, max_coin_value, enc_pk, amount, none<ContractAddress>());
   const challenge = challenge_withdraw_shielded_with_grant_jubjub(
     kernel.self(), sig_r, pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin,
     g.nonce, grind_nonce
@@ -2673,14 +2681,14 @@ export circuit withdraw_shielded_to_contract_with_grant_jubjub(
   sig_s:            Field,
   grind_nonce:      Uint<64>,
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  const coin = held_coin(color);
+  const coin = withdrawal_coin(color);
   const [id, g] = authenticate_grant_with_jubjub(pk, origin_hash, slot);
   const new_spent = check_spend_scope(
     g, g.scope.op_withdraw_shielded_to_contract, scope_salt, coin.color,
     recipient_kind, pinned_recipient, max_coin_value, amount, spent_prev,
     3 as Uint<8>, recipient.bytes
   );
-  check_shielded_grant_bounds(coin, max_coin_value, enc_pk);
+  check_shielded_grant_bounds(coin, max_coin_value, enc_pk, amount, some<ContractAddress>(recipient));
   const challenge = challenge_withdraw_shielded_to_contract_with_grant_jubjub(
     kernel.self(), sig_r, pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin,
     g.nonce, grind_nonce

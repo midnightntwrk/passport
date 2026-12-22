@@ -192,7 +192,52 @@ hardware device-key operations remain a separate test.
 Keep the old account's matching wallet, contract bundle, recovery material
 and private coin store available. For
 example, the [schema 6 client](https://github.com/midnightntwrk/passport/blob/606d51c78ccfa41e46580da9b6b27255cb66d588/contract/src/wallet/account.ts)
-supports owner withdrawals. Check the bundle against the actual deployment.
+supports owner withdrawals.
+
+**Pin the contract bundle for each funded deployment, even within schema 9.**
+Record the network, account address and installed verifier digest
+for each circuit. Before replacing `contracts/managed/account`, archive the
+matching generated runtime, compiler manifest, verifier keys, ZKIR and exact
+toolchain build. Keep the proving keys until you have verified you can
+[regenerate them from the original ZKIR](../experiments/proving-key-regeneration/README.md)
+with that build and the required public parameters. Check regenerated files
+against the archived manifest before relying on them.
+
+**Select the bundle by its verifier hashes.** Index each trusted, fully keyed
+build by `accountBundleId(expectedVk)`, using the generated contract's
+`expectedVk`. A build compiled with `--skip-zk` has no verifier hashes.
+To look up the required ID before connecting, use the wallet's
+[Ledger 9 state reader](src/wallet/sdk-state.ts) to decode the SDK response.
+
+```ts
+import { accountBundleId, accountVerifierHashes } from './src/index.js';
+import { queryContractState } from './src/wallet/sdk-state.js';
+
+const state = await queryContractState(providers.publicDataProvider, address);
+if (!state) throw new Error('Account not found');
+const requiredBundleId = accountBundleId(accountVerifierHashes(state));
+```
+
+The [schema 9 deployment receipt](evidence/schema-9/receipt.json) records
+`circuit` and `sha256` for each entry in `deployment.verifiers`. Use live
+state if the maintenance authority could have replaced any keys.
+
+`CustodyAccount.connect` requires a schema 9 layout. Use the original client
+for earlier schemas. For schema 9 it fingerprints the installed verifiers
+independently of the local circuit list before opening private state. Even if
+a build adds or removes circuits, `AccountBundleError` identifies both `requiredBundleId`
+and `localBundleId`. It lists circuits missing on chain (`missingCircuitIds`),
+installed only on chain (`extraCircuitIds`) and present on both sides with
+different keys (`mismatchedCircuitIds`). Only local circuit names go to the
+ZK provider.
+
+If a local key cannot be loaded, `unavailableCircuitIds` identifies it
+separately from confirmed mismatches. The required ID is still available and
+the local ID is undefined. The comparison uses the ZK provider's keys. Keep
+the generated JavaScript, ZKIR and keys from the same build together.
+Load the matching archived client and assets and retry.
+The wallet does not download or switch bundles automatically. The SDK also
+verifies the keys during attachment.
 
 1. Use that client to connect to the old account on its original network.
    Verify owner access or complete recovery with the original setup.
@@ -795,6 +840,11 @@ async function spendGrant(
 }
 ```
 
+The high-level wallet refuses zero shielded grant amounts and self-addressed
+shielded contract payments before requesting a signature. Issuance also
+refuses a contract pin to the account itself when the scope allows shielded
+contract payments.
+
 For a shielded twin, pass timing after the optional `encPk` argument, using
 `undefined` to select the encryption key from the checked ledger snapshot.
 For issuance, pass timing after `scopeSalt`. Missing node data or timing
@@ -833,6 +883,47 @@ journey issues a finite grant, spends through it, and rejects use after
 revocation. Fixture migrations retain deliberate circuit and admission
 negative controls through raw authorisations. This is client and generated-
 runtime evidence, with no new proof, real-browser, or node admission run.
+
+### Shielded withdrawal rules
+
+For Jubjub, K256 and P-256, every owner and grant withdrawal to a user or
+contract must satisfy `held_coin(color).color == color` in the circuit.
+Signing the selected coin and the requested colour binds both values.
+The equality check ensures the signer approves the asset that moves.
+
+Shielded grants also require the following before settlement.
+
+- `amount > 0`, so a grantee cannot consume a coin without using any allowance.
+- `coin.value <= max_coin_value` and `enc_pk == enc_key`, even on an exact spend.
+- For a contract destination, `recipient != kernel.self()` under both a wildcard
+  and a matching pin. The inbox records only change, so a payment to the
+  account itself would leave the sent coin undiscoverable via the inbox.
+
+[MIP-0033 §6.2 step 5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L755-L768)
+specifies the coin bound and current encryption key. The positive amount
+and non-self contract destination are additional Passport profile rules
+for shielded grants. Clients following the accepted MIP alone can therefore
+submit requests that Passport refuses.
+
+A successful grant spend advances the grant nonce once and commits to
+`spent_prev + amount`. An exact spend leaves the inbox unchanged. A partial
+spend appends the signed `change_entry` once. The circuit cannot tell whether
+that ciphertext describes the actual change.
+
+Run `npm run test:grants-offline` after compilation. [Reference CI](scripts/ci-reference.mjs)
+executes all six shielded grant circuits locally. The simulator commits
+returned state only on success. Snapshots around each refusal detect in-place
+mutations of sender state. They cannot establish node rollback, proof
+admission or a receiving contract's claim.
+
+The [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
+changed even though the signing bytes, ledger layout and `spec_version = 9`
+stayed the same. Existing accounts still enforce their installed rules.
+**Keep the pre-change bundle and select it by the required bundle ID.**
+If the [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
+has retired, [withdraw with the matching old client and keys](#withdrawing-from-an-earlier-account)
+before funding a fresh deployment with the new rules. Keep the old bundle
+until all receipts and any change are reconciled.
 
 ### Multiple shielded coins per asset
 
