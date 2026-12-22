@@ -38,7 +38,7 @@ export function approvalDomain(ctx: CallContext, ...args: Binding) {
   const [binding, grantId, read] = args;
   const account = { bytes: ctx.contractAddress };
   const s = ctx.snapshot;
-  if (!s) throw new Error('A ledger snapshot is required for schema 9 approvals');
+  if (!s) throw new Error('A ledger snapshot is required for schema 10 approvals');
   const cursor = binding === 'add' ? s.next_device_id
     : binding === 'all' || binding === 'grant' ? s.grant_generation : 0n;
   const revision = binding === 'grant' ? grantRevision(s, grantId)

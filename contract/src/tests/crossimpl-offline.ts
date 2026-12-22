@@ -329,7 +329,7 @@ async function checkGrantLifecycle(owner: JubjubDevice | K256Device) {
       if (op === issue) {
         assert.equal(sim.ledger().grant_issuers.lookup(id), deviceId);
         prior = sim.ledger().grants.lookup(id).issued_at;
-        assert.equal(prior, sim.ledger().round);
+        assert.equal(prior, sim.ledger().grant_issuance);
       }
       else if (op === 'revoke_grant') assert.equal(sim.ledger().grants.lookup(id).active, false);
       else assert.equal(sim.ledger().grant_generation, 1n);

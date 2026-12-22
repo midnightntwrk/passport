@@ -22,9 +22,9 @@ test('payments reject retired payer and recipient accounts before loading keys',
   const archived = ContractState.deserialize(readFileSync(new URL('./vectors/account-schema5.bin', import.meta.url)));
   const providers = { zkConfigProvider: { getVerifierKey: () => assert.fail('unexpected key lookup') } } as any;
   await assert.rejects(requirePaymentOperation(providers, 'old', 'withdraw_unshielded_to_contract_with_jubjub', 'payer', archived),
-    /account_not_capable: schema 9 required/);
+    /account_not_capable: schema 10 required/);
   await assert.rejects(requirePaymentOperation(providers, 'old', 'deposit_unshielded', 'recipient', archived),
-    /unsupported_recipient: schema 9 required/);
+    /unsupported_recipient: schema 10 required/);
 });
 
 const fixtures = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/unshielded-contract-signing-vectors.json',
@@ -170,7 +170,7 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
       await issue(scope);
       const record = a.ledger().grants.lookup(id);
       assert.equal(a.ledger().grant_issuers.lookup(id), 0n);
-      assert.equal(record.issued_at, a.ledger().round);
+      assert.equal(record.issued_at, a.ledger().grant_issuance);
       assert.equal(record.scope.op_withdraw_unshielded_to_contract, true);
       const g = { contractAddress: a.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
       const signed = grantee.arm === 'jubjub'

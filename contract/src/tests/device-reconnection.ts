@@ -41,7 +41,7 @@ function membership() {
   const entries = new Map<bigint, Uint8Array>([[0n, new Uint8Array(32)]]);
   const state = () => {
     const snapshot = new Map(entries);
-    return { spec_version: 9n, device_epoch: epoch, device_nonces: { member: (id: bigint) => snapshot.has(id), lookup: () => authNonce },
+    return { spec_version: 10n, device_epoch: epoch, device_nonces: { member: (id: bigint) => snapshot.has(id), lookup: () => authNonce },
       network_context: new Uint8Array(32).fill(1), view_revision: 0n, devices: {
       member: (id: bigint) => snapshot.has(id),
       lookup: (id: bigint) => { lookups++; return snapshot.get(id); },

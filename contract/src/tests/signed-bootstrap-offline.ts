@@ -140,7 +140,7 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
 
 test('B01/B07/B08: deploy first, deposit before activation, install exactly one target and preserve unrelated state', async () => {
   const f = await dormant();
-  assert.equal(f.sim.ledger().spec_version, 9n);
+  assert.equal(f.sim.ledger().spec_version, 10n);
   assert.equal(f.sim.ledger().next_device_id, 0n);
   assert.equal(f.sim.ledger().booted, false);
   assert.equal(f.sim.ledger().devices.size(), 0n);
