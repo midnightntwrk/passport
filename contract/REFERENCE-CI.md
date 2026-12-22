@@ -198,10 +198,24 @@ after 548 seconds; it did not time out and Docker did not report a prover
 out-of-memory kill. The previous runner removed the private failure receipt
 without retaining a safe stage marker, so that run does not identify the
 failing bootstrap operation. The runner now restarts the prover after
-recovery and before signed bootstrap, and preserves only a fixed stage name
-and completion counts from a failed bootstrap receipt. The raw error,
+recovery, after bootstrap deployment, and after each finalised bootstrap
+transaction. The local reproduction showed the prover using 15.84 GiB
+after nine bootstrap transactions even with a fresh pre-bootstrap server;
+the host Node process was using another 3.21 GiB. These sampled values
+support resetting retained prover keys between transactions but do not
+establish the hosted failure's cause. A successful receipt records the
+restart count. A failure receipt preserves only a fixed stage name and
+completion counts from the private bootstrap receipt. The raw error,
 onboarding approval, and transaction identifiers remain private. A new
-hosted run is required to verify whether the restart resolves the failure.
+hosted run is required to verify the complete bootstrap journey.
+In a focused replay of the merged schema-10 main, activation generated its
+proof in 49.5 seconds but the node rejected the transaction with code 228
+(`IntentTtlExpired`). The reference wallet's default 60-second intent TTL
+starts before proving, leaving too little time for fee balancing and node
+admission. The CI bootstrap runner now selects a five-minute TTL for that
+journey and records it in its public command receipt. This does not change
+the reference wallet's default or the ledger's separate dismissal budget.
+The exact-source hosted rerun remains the resolution gate.
 
 ## Merge enforcement
 

@@ -25,5 +25,7 @@ export function signedBootstrapFailureCheckpoint(report) {
     stage: bootstrapStages.has(details?.stage) ? details.stage : 'unknown',
     completedProofs: Array.isArray(details?.samples) ? details.samples.length : 0,
     settledTransactions: Array.isArray(details?.transactions) ? details.transactions.length : 0,
+    ciProverRestarts: Number.isSafeInteger(details?.ciProverRestarts) && details.ciProverRestarts >= 0
+      ? details.ciProverRestarts : 0,
   };
 }

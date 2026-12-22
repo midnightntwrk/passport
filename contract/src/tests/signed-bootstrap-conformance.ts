@@ -33,6 +33,27 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
   const journal = path.join(directory, `on-node-${Date.now()}.jsonl`);
   const log = (kind: string, value: unknown) => appendFileSync(journal, JSON.stringify({ kind, value },
     (_key, value) => typeof value === 'bigint' ? value.toString() : value) + '\n');
+  let ciProverRestarts = 0;
+  const restartOwnedProver = async (stage: string) => {
+    if (process.env.CI_BOOTSTRAP_PROVER_RESTART !== '1') return;
+    const project = process.env.CI_COMPOSE_PROJECT ?? '';
+    assert.match(project, /^passport-ci-[a-z0-9-]+$/, 'CI prover restart requires an owned Compose project');
+    const container = `${project}-proof-server-1`;
+    assert.equal(process.env.MIDNIGHT_PROOF_CONTAINER, container, 'CI prover restart target mismatch');
+    execFileSync('docker', ['restart', container], { stdio: 'ignore', timeout: 30_000 });
+    for (let attempt = 0; attempt < 30; attempt++) {
+      try {
+        const response = await fetch(CONFIG.proofServer + '/version', { signal: AbortSignal.timeout(2_000) });
+        if (response.ok && (await response.text()).trim() === '9.0.2') {
+          ciProverRestarts++;
+          log('prover-restart', { stage, count: ciProverRestarts });
+          return;
+        }
+      } catch { /* Wait for the owned prover to become ready. */ }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error('owned CI prover did not become ready after restart');
+  };
   const samples: { label: string; keyLocation: string; milliseconds: number; proofBytes: number }[] = [];
   const transactions: { label: string; txId: string; status?: string; blockHeight?: number }[] = [];
   const artifact = path.join(managedPath, 'account');
@@ -74,6 +95,9 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     assert.equal(position.error, undefined); assert.equal(position.status, 'SUCCESS');
     const record = { label: name, txId: result.txId, status: position.status, blockHeight: position.blockHeight };
     transactions.push(record); log('transaction', record);
+    // A settled transaction has no in-flight proof. Release the server's
+    // retained keys before the next independent bootstrap operation.
+    await restartOwnedProver(name);
   };
   const observeNetwork = async (): Promise<BootstrapNetworkConfig> => {
     const response = await fetch(CONFIG.node, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -128,6 +152,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     log('deployment-interruption', { address: checkpoint.deployment.address, stage: 'before first submission; checkpoint durable' });
     const session = await CustodyAccount.resumePasskeyDeployment(ctx.providers, compiledAccountContract(), checkpoint, deployOptions, key);
     assert.equal(session.address, checkpoint.deployment.address, 'resumption deploys the same committed account address');
+    await restartOwnedProver('deployment complete');
     const account = session.account; accountAddress = account.address;
     assert.deepEqual(session.userId, account.addressBytes); assert.equal(session.userId.length, 32);
     assert.equal((await account.ledgerState()).booted, false);
@@ -239,7 +264,8 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
     assert.equal(lostReceipt.retired, true);
     assert.equal(samples.length, beforeResume, 'historical completion generates no new proof');
     const details = { account: account.address, network: { caip2Id: network.caip2Id, genesis: hex(network.genesisHash) },
-      provenance, samples, transactions, savedApprovalAfterKeyErasure: true, resumedDeploymentCheckpoint: true, completeVerifierRoster: allCircuits(),
+      provenance, samples, transactions, ciProverRestarts,
+      savedApprovalAfterKeyErasure: true, resumedDeploymentCheckpoint: true, completeVerifierRoster: allCircuits(),
       resumedAfterDeviceUseWithoutReceipt: true,
       custodyFixture: { kind: 'faucet-minted non-native localnet token', color: hex(color), deposited: '1000', remaining: '800' },
       negativeEnforcingLayer: 'host build; no negative proof submitted',
@@ -252,7 +278,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
   } catch (error) {
     writeEvidence({ testId: 'signed-bootstrap', name: 'conformance', fileName: 'signed-bootstrap-conformance.json',
       description: 'Signed-bootstrap on-node conformance attempt', verdict: 'FAIL', note: String(error),
-      details: { account: accountAddress, provenance, stage: label, samples, transactions } }, directory);
+      details: { account: accountAddress, provenance, stage: label, samples, transactions, ciProverRestarts } }, directory);
     throw error;
   }
 });

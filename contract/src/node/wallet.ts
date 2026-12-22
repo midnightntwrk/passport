@@ -219,10 +219,10 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
     getCoinPublicKey: () => state.shielded.coinPublicKey.toHexString(),
     getEncryptionPublicKey: () => state.shielded.encryptionPublicKey.toHexString(),
     async balanceTx(tx, ttl) {
-      // Node 2.1.0 enforces a fee-model dismissal window far below the
-      // 30-minute TTL older stacks accepted (Malformed(FeeCalculation(
-      // OutsideTimeToDismiss))); a short TTL keeps the fee calculation
-      // inside the window. Balancing-to-submission is sub-second here.
+      // The intent TTL is chosen before proving, so a slow proof can exhaust
+      // the remaining submission window. The full CI bootstrap journey uses
+      // TX_TTL_MS=300000; other reference scenarios retain the 60000 default.
+      // The ledger's fee-model dismissal budget is a separate cost/size limit.
       const transactionTtl = ttl ?? new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
       const handle = walletCtx.wallet.adoptTransaction(tx.serialize(), 'Unbound');
       await waitForDustFeeBudget(walletCtx, handle, transactionTtl);

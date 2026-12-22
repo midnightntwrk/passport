@@ -65,6 +65,7 @@ async function run(label, executable, args, timeoutMs = 120_000) {
       if (checkpoint) record.bootstrap = checkpoint;
     } catch { /* A missing receipt must not replace the original failure. */ }
   }
+  if (label === 'signed-bootstrap') record.transactionTtlMs = Number(env.TX_TTL_MS);
   if (record.status === 'FAIL' && env.MIDNIGHT_PROOF_CONTAINER) {
     const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
       { encoding: 'utf8', timeout: 5_000 });
@@ -262,12 +263,14 @@ if (process.argv[2] === 'cleanup') {
     await freshProver('signed-bootstrap');
     const bootstrapDirectory = resolve(privateDirectory, 'signed-bootstrap');
     env = { ...env, EVIDENCE_DIR: bootstrapDirectory,
-      SIGNED_BOOTSTRAP_EXPECTED_GENESIS: evidence.genesisHash };
+      SIGNED_BOOTSTRAP_EXPECTED_GENESIS: evidence.genesisHash,
+      CI_BOOTSTRAP_PROVER_RESTART: '1', TX_TTL_MS: '300000' };
     const bootstrapOutput = await run('signed-bootstrap', process.execPath,
       ['--import', 'tsx', 'src/tests/signed-bootstrap-conformance.ts'], 1_800_000);
     assert.ok(bootstrapOutput.includes('◆ signed bootstrap: fresh proofs and on-node activation: PASS'));
     const bootstrap = JSON.parse(await readFile(resolve(bootstrapDirectory, 'signed-bootstrap-conformance.json'), 'utf8'));
     assert.equal(bootstrap.verdict, 'PASS');
+    assert.equal(bootstrap.details.ciProverRestarts, bootstrap.details.transactions.length + 1);
     assert.ok(bootstrap.details.samples.some(sample => /\/activate_initial_passkey(?:\?|$)/.test(sample.keyLocation)));
     for (const arm of ['p256', 'k256']) {
       const label = `publish_recovery_session_with_${arm}`;
