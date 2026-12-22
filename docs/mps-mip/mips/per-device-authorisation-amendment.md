@@ -490,7 +490,7 @@ unchanged while `round` advances many times.
 |---|---|
 | Rotate viewing key | Verify code 6 and the prior viewing revision. Store the new key and set `view_revision = r'`. |
 | Publish session | Require no pending recovery. Verify code 15 and both revisions. Retain the artefact validation rules. Set `recovery_revision = r'`. |
-| Submit recovery | Require no pending recovery and `block_time <= now_upper <= block_time + 3600`. Verify the two signatures below, record the authorised successor and deadline, and set `recovery_revision = r'`. No device approval is required. |
+| Submit recovery | Require no pending recovery and `block_time <= now_upper <= block_time + lead`, where `lead` is a profile-defined number of seconds (3600 in Passport). Verify the two signatures below, record the authorised successor and deadline, and set `recovery_revision = r'`. No device approval is required. |
 | Cancel | Require a pending attempt. Any active enrolment can use code 16 with that attempt's revision. Clear the pending record immediately and set `recovery_revision = r'`. Leave the epoch unchanged. |
 | Finalise | Require the pending record and elapsed veto window. Apply the complete reset below and set `recovery_revision = r'`. |
 
@@ -515,8 +515,10 @@ validating the pending payload to cancel it.
 **Ordinary activity does not cancel recovery.** A co-signed submission remains
 usable through `now_upper` inclusive after spending, grant management, device
 enrolment, removal or credential rotation. Submission also requires
-`now_upper <= block_time + 3600`, so the deadline can run at most one hour
-ahead and cannot defer finalisation further. In Passport the upper bound holds
+`now_upper <= block_time + lead`, so the deadline can run ahead by at most
+the profile's lead and cannot defer finalisation further. Each profile fixes
+its lead. Passport uses 3600 seconds, which the contract exports as
+`RECOVERY_SUBMIT_LEAD_SECONDS()`. In Passport the upper bound holds
 only for deployments whose `recover_submit` verifier matches account bundle
 `sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737`.
 Earlier schema 9 deployments do not enforce it. An enrolled device can still
