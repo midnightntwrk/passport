@@ -233,8 +233,9 @@ HSM or MPC key shared with other applications. The contract cannot detect such
 a key.
 
 A k256 boot commitment must be derived under envelope 0. An account whose
-commitment uses another envelope cannot activate, and recovery is the only
-exit.
+commitment uses another envelope cannot activate. Recovery reaches it only if
+`opts.recovery` was supplied at deployment, because the default deployment
+discards the generated birth secret.
 
 [WEBAUTHN.md](WEBAUTHN.md) specifies the exact P-256 profile and exclusions.
 The Ledger pilot adds a Boolean selector to the P-256 authorisation ABI;
@@ -335,11 +336,17 @@ so the ledger does not show their envelope. With the account's matching client:
 
 Do this while the original verifier keys are installed. Where the maintenance
 authority is still live, replace the envelope-1 device before installing the
-current verifier keys. Under the current keys an envelope-1 device approves
-nothing, including its own replacement, and an account whose boot commitment
-uses envelope 1 cannot activate. An account whose only owner device is under
-envelope 1, or whose boot commitment uses envelope 1, is reachable through
-recovery only.
+current verifier keys. A dormant account whose boot commitment uses envelope 1
+must activate under the original keys first, then replace the device the same
+way. Under the current keys an envelope-1 device approves nothing, including
+its own replacement, and an account whose boot commitment uses envelope 1
+cannot activate.
+
+After that, only recovery reaches an account whose sole owner device is under
+envelope 1 or whose boot commitment uses envelope 1, and recovery needs prior
+setup: `opts.recovery` supplied at deployment, or a recovery session published
+while a device could still approve. The default deployment discards the
+generated birth secret, so without that setup the account is unreachable.
 
 Accounts on earlier schemas that admit envelope 1 have the same exposure.
 Withdraw from them as described at the start of this section.
