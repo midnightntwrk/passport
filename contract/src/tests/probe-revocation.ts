@@ -1,25 +1,24 @@
-// Exercise two independent enrolments of one credential on a localnet.
+// A device enrols a second ID before the owner removes it. Fails if any ID
+// outside the owner's known set is still live after the removal pass.
 import { strict as assert } from 'node:assert';
 import { runScenario, step, waitForLedger } from './runner.js';
 import { standardSetup } from './flow.js';
 import { JubjubDevice } from '../wallet/signer.js';
 
-await runScenario('independent device enrolments', async () => {
-  const { account, device } = await standardSetup();
-  const credential = JubjubDevice.generate();
+await runScenario('removal of a device and the ID it planted', async () => {
+  const { account, device: owner } = await standardSetup();
 
-  step('enrol one credential under two IDs');
-  const first = await account.addDevice(device, credential);
-  await waitForLedger(() => account.ledgerState(), 'first ID added', l => l.devices.member(first.deviceId));
-  const second = await account.addDevice(device, credential);
-  const before = await waitForLedger(() => account.ledgerState(), 'second ID added', l => l.devices.member(second.deviceId));
-  assert.notEqual(first.deviceId, second.deviceId);
-  assert.notDeepEqual(before.devices.lookup(first.deviceId), before.devices.lookup(second.deviceId));
+  step('enrol a laptop, which enrols a second ID under another key');
+  const laptop = await account.addDevice(owner, JubjubDevice.generate());
+  await waitForLedger(() => account.ledgerState(), 'laptop added', l => l.devices.member(laptop.deviceId));
+  const plant = await account.addDevice(laptop.device, JubjubDevice.generate());
+  await waitForLedger(() => account.ledgerState(), 'planted ID added', l => l.devices.member(plant.deviceId));
+  assert.deepEqual(await account.unknownDeviceIds([owner.deviceId]), [laptop.deviceId, plant.deviceId]);
 
-  step('remove the first ID and check the other enrolment');
-  await account.removeDeviceById(device, first.deviceId);
-  const after = await waitForLedger(() => account.ledgerState(), 'first ID removed', l => !l.devices.member(first.deviceId));
-  assert.equal(after.device_count, before.device_count - 1n);
-  assert.deepEqual(after.devices.lookup(second.deviceId), before.devices.lookup(second.deviceId));
-  assert.equal(await account.resolveUseCounter(second.device), 0n);
+  step('remove every ID the owner does not know');
+  const { removed, remaining } = await account.removeUnknownDevices(owner, [owner.deviceId]);
+  const after = await waitForLedger(() => account.ledgerState(), 'unknown IDs removed', l => l.device_count === 1n);
+  assert.deepEqual(removed.map(r => r.deviceId), [laptop.deviceId, plant.deviceId]);
+  assert.deepEqual(remaining, []);
+  assert.deepEqual([...after.devices].map(([id]) => id), [owner.deviceId]);
 });

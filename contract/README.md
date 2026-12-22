@@ -1316,7 +1316,7 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
 | `test:deposit-freshness`, `test:deposit-freshness-localnet` | [Prepared calls across deposits](DEPOSIT-FRESHNESS.md), including genuine conflicts and state-growth limits. |
 | `test:device-recovery-localnet` | Check all schema 10 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
-| `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
+| `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario fails if an ID planted by a removed device stays live. |
 
 FROST committee signing is outside these account suites. General browser
 connection, private-state service integration and independent cryptographic
