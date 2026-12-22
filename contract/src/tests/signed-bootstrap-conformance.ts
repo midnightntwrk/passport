@@ -252,7 +252,7 @@ await runScenario('signed bootstrap: fresh proofs and on-node activation', async
   } catch (error) {
     writeEvidence({ testId: 'signed-bootstrap', name: 'conformance', fileName: 'signed-bootstrap-conformance.json',
       description: 'Signed-bootstrap on-node conformance attempt', verdict: 'FAIL', note: String(error),
-      details: { account: accountAddress, provenance, samples, transactions } }, directory);
+      details: { account: accountAddress, provenance, stage: label, samples, transactions } }, directory);
     throw error;
   }
 });

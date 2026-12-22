@@ -191,6 +191,18 @@ withdrawal circuit, spend type, phase and a limited error category when
 available. On failure it checks whether Docker reported an out-of-memory
 kill of the prover. Raw test output stays private.
 
+The [next run](https://github.com/midnightntwrk/passport/actions/runs/51059243939)
+completed all 24 shielded account proofs, the proof-verified grant registry,
+and all three recovery phases. Signed bootstrap then exited with code 1
+after 548 seconds; it did not time out and Docker did not report a prover
+out-of-memory kill. The previous runner removed the private failure receipt
+without retaining a safe stage marker, so that run does not identify the
+failing bootstrap operation. The runner now restarts the prover after
+recovery and before signed bootstrap, and preserves only a fixed stage name
+and completion counts from a failed bootstrap receipt. The raw error,
+onboarding approval, and transaction identifiers remain private. A new
+hosted run is required to verify whether the restart resolves the failure.
+
 ## Merge enforcement
 
 **Reference regression** was [required on 2026/11/17](evidence/reference-ci-required-checks-2026-11-17.json)

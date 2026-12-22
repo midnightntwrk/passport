@@ -43,10 +43,10 @@ jobs:
           echo "COMPACT_DIR=$RUNNER_TEMP/reference-compact-0.37.0" >> "$GITHUB_ENV"
       - name: Record initial provenance
         run: node scripts/ci-evidence.mjs initial started
-      - name: Verify regression runner failure handling
+      - name: Verify runner failure handling and public diagnostics
         run: |
           set -euo pipefail
-          node --test --test-reporter=tap scripts/ci-run.test.mjs | tee "$CI_EVIDENCE_DIR/runner-controls.log"
+          node --test --test-reporter=tap scripts/ci-run.test.mjs scripts/ci-localnet-diagnostics.test.mjs | tee "$CI_EVIDENCE_DIR/runner-controls.log"
       - name: Reserve disk for complete reference keys
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted

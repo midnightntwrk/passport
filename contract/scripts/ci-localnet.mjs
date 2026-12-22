@@ -9,6 +9,7 @@ import { createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { signedBootstrapFailureCheckpoint } from './ci-localnet-diagnostics.mjs';
 
 const contract = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const project = process.env.CI_COMPOSE_PROJECT;
@@ -54,6 +55,15 @@ async function run(label, executable, args, timeoutMs = 120_000) {
     if (last) record.withdrawal = { phase: last[1], circuit: last[2], spend: last[3] };
     const reason = stdout.match(/^(?:# )?withdrawal-failure (http-\d{3}|aborted|transport|provider)$/m);
     if (reason) record.proofFailure = reason[1];
+  }
+  if (label === 'signed-bootstrap' && record.status === 'FAIL') {
+    // The child writes its failure receipt in the private fixture directory.
+    // Extract only a fixed stage and counts before that directory is removed.
+    try {
+      const report = JSON.parse(await readFile(resolve(env.EVIDENCE_DIR, 'signed-bootstrap-conformance.json'), 'utf8'));
+      const checkpoint = signedBootstrapFailureCheckpoint(report);
+      if (checkpoint) record.bootstrap = checkpoint;
+    } catch { /* A missing receipt must not replace the original failure. */ }
   }
   if (record.status === 'FAIL' && env.MIDNIGHT_PROOF_CONTAINER) {
     const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
@@ -247,6 +257,9 @@ if (process.argv[2] === 'cleanup') {
     // The receipt schema contains public identifiers, assertions, and hashes.
     // No other file from the fixture directory is copied to public evidence.
     await writeFile(resolve(outputDirectory, 'receipt.json'), JSON.stringify(receipt, null, 2));
+    // The three recovery phases proved on the same server. Release their
+    // retained keys and buffers before the independent signed-bootstrap run.
+    await freshProver('signed-bootstrap');
     const bootstrapDirectory = resolve(privateDirectory, 'signed-bootstrap');
     env = { ...env, EVIDENCE_DIR: bootstrapDirectory,
       SIGNED_BOOTSTRAP_EXPECTED_GENESIS: evidence.genesisHash };
