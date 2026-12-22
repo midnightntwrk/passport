@@ -87,9 +87,11 @@ own withdrawal, and the legacy deposit receives and credits that amount. Direct 
 schema-4 payee retain its original zero-deposit behaviour. Both schemas advance the round on
 a funded deposit, as required by MIP-0012 §4 and §7 (INV-7). Each newly funded color can add a
 mirror entry. All receipts also write the payee's shared `round`, including receipts of
-different colors. A receipt increments `round` without reading it. Among receipts, only one
-of the payment's color, at the payer or the payee, contends with a payment through a pinned
-read of that balance. The signed payment counters are `auth_nonce` and the grant nonce. A
+different colors. Schemas 4 and 5 read `round` to increment it, so there a receipt of any
+color can invalidate a payment prepared against the same round. From schema 10 a receipt
+increments `round` without reading it. There, among receipts, only one of the payment's
+color, at the payer or the payee, contends with a payment through a pinned read of that
+balance. The signed payment counters are `auth_nonce` and the grant nonce. A
 deposit advances neither.
 
 **Liveness.** This profile gives no finite bound in blocks or retries under sustained conflicting
@@ -108,7 +110,7 @@ against the settled state succeeded. On a later local node, a payment approved b
 one-unit credit to the payee settled when both calls were rebuilt with the original approval
 ([payment receipt](../../../contract/DEPOSIT-FRESHNESS.md#transcript-and-node-evidence)).
 Concurrent payer cases remain open. Binding a callable handle would leave these balance reads
-in place.
+in place, and on schemas 4 and 5 the shared `round` write.
 [Finalised stale-payment failure](https://github.com/midnightntwrk/passport/blob/f757626077cac3bc975740be0ba78f4494a6090e/contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
 [Wallet stale-state check](../../../contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
 [Schema-5 deposit circuit](https://github.com/midnightntwrk/passport/blob/6c55fc3bd6bb32783498b7db2f8669dc445be777/contract/contracts/account.compact#L1106-L1113) ·
