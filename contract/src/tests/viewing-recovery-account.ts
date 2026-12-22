@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CustodyAccount } from '../wallet/account.js';
-import type { JubjubPoint } from '../wallet/contract.js';
+import { pureCircuits, type JubjubPoint } from '../wallet/contract.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { deriveShare, fieldToBytes, FQ, sealWrap, split } from '../wallet/recovery.js';
 import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
@@ -333,15 +333,15 @@ test('recoverSubmit surfaces the refusal of a deadline more than an hour ahead a
   await f.account.publishViewingRecoverySession(f.sim.device, f.options);
   const { JubjubDevice } = await import('../wallet/signer.js');
   const fresh = recoveryKey(83n).pk, successor = new JubjubDevice(79n);
-  const now = BigInt(f.sim.now), round = f.sim.ledger().round;
+  const now = BigInt(f.sim.now), round = f.sim.ledger().round, lead = pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS();
   const submit = (nowUpper: bigint) => f.account.recoverSubmit(f.options.recoverySecret, successor, fresh, nowUpper);
-  await assert.rejects(submit(now + 3601n), /now bound is too far ahead/);
+  await assert.rejects(submit(now + lead + 1n), /now bound is too far ahead/);
   await assert.rejects(submit(now * 1000n), /now bound is too far ahead/);
   assert.equal(f.sim.ledger().pending_recovery, false);
   assert.equal(f.sim.ledger().round, round);
 
-  await submit(now + 3600n);
-  assert.equal(f.sim.ledger().pending_not_before, now + 3600n + f.sim.ledger().veto_window);
+  await submit(now + lead);
+  assert.equal(f.sim.ledger().pending_not_before, now + lead + f.sim.ledger().veto_window);
 });
 
 test('lost publication acknowledgement preserves uncertainty even when generated state changed', async () => {

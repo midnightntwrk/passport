@@ -64,7 +64,7 @@ async function rejects(f: () => Promise<unknown>, needle: string | RegExp, label
 const eqBytes = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
 
 const WINDOW = 3n * 24n * 3600n; // three days, in seconds
-const SUBMIT_LEAD = 3600n; // how far ahead of block time recover_submit accepts now_upper
+const SUBMIT_LEAD = pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS(); // how far ahead of block time recover_submit accepts now_upper
 
 interface SessionArtefacts {
   secretField: bigint;
@@ -391,6 +391,7 @@ await runScenario('recovery-sim', async () => {
 
   step('submission lead: a deadline at the full lead is accepted (§6 step 4)');
   {
+    assert(SUBMIT_LEAD === 3600n, 'the contract exports a one-hour lead');
     const lead = await mkSim();
     const deadline = BigInt(lead.now) + SUBMIT_LEAD;
     await lead.recoverSubmit(birth.field, deviceAtId(JubjubDevice.generate(), 0n), recoveryKey(newRecoverySecret().field).pk, deadline);

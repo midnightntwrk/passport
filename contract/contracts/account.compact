@@ -3339,7 +3339,11 @@ export circuit publish_recovery_session_with_k256(
 // same challenge. A delegated prover sees the points and signatures but
 // receives neither signing scalar. Only the successor entry and key hash
 // reach the pending record. The signed upper bound anchors the veto window
-// and may run at most 3600 seconds ahead of block time.
+// and may run at most RECOVERY_SUBMIT_LEAD_SECONDS() ahead of block time.
+export pure circuit RECOVERY_SUBMIT_LEAD_SECONDS(): Uint<64> {
+  return 3600;
+}
+
 export circuit recover_submit(
   successor_pk:          JubjubPoint,
   successor_recovery_pk: JubjubPoint,
@@ -3380,11 +3384,11 @@ export circuit recover_submit(
   // Block time <= now_upper: the kernel offers strict comparators only, so
   // the inclusive bound is the negation of the strict one.
   assert(!kernel.blockTimeGreaterThan(disclose(now_upper)), "now bound is in the past");
-  // now_upper <= block time + 3600, again as the negation of the strict
+  // now_upper <= block time + the lead, again as the negation of the strict
   // bound. Without it a signed far-future value defers finalisation and
   // blocks every other submission until that time. Block time is Unix
   // seconds, so the subtraction stays non-negative on a chain.
-  assert(!kernel.blockTimeLessThan(disclose(now_upper) - 3600), "now bound is too far ahead");
+  assert(!kernel.blockTimeLessThan(disclose(now_upper) - RECOVERY_SUBMIT_LEAD_SECONDS()), "now bound is too far ahead");
   pending_recovery    = true;
   pending_entry       = disclose(derive_device_entry_with_jubjub(
     kernel.self(), successor_pk, post_epoch, 0 as Uint<64>,
