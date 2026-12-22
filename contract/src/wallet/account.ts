@@ -130,6 +130,19 @@ import {
 } from './viewing-recovery.js';
 export { GrantPreflightError, type GrantPreflightOptions } from './grant-preflight.js';
 
+type ContractRecipient = { readonly kind: 'contract'; readonly address: Uint8Array };
+
+/** Bare bytes always mean UserAddress. Tag a Passport contract to request an atomic payment. */
+export type UnshieldedRecipient = Uint8Array | ContractRecipient;
+
+function contractRecipientAddress(recipient: ContractRecipient): Uint8Array {
+  const address = recipient?.address;
+  if (recipient?.kind !== 'contract' || !(address instanceof Uint8Array)) {
+    throw new TypeError('Expected user address bytes or a tagged contract address');
+  }
+  return address;
+}
+
 /** Selection alone is sufficient for a deliberately non-expiring grant.
  * Finite grants still require the complete preflight timing configuration. */
 export type ShieldedGrantOptions = { coinId?: string } & (GrantPreflightOptions | {
@@ -1532,8 +1545,11 @@ export class CustodyAccount {
     device: EnrolledDevice,
     color: Uint8Array,
     amount: bigint,
-    recipient: Uint8Array,
+    recipient: UnshieldedRecipient,
   ): Promise<TxResult> {
+    if (!(recipient instanceof Uint8Array)) {
+      return this.withdrawUnshieldedToContract(device, color, amount, contractRecipientAddress(recipient));
+    }
     const ctx = await this.callContext(device);
     const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);
     const auth = device.arm === 'jubjub'
@@ -2307,9 +2323,14 @@ export class CustodyAccount {
     opening: GrantOpening,
     color: Uint8Array,
     amount: bigint,
-    recipient: Uint8Array,
+    recipient: UnshieldedRecipient,
     options?: GrantPreflightOptions,
   ): Promise<TxResult> {
+    if (!(recipient instanceof Uint8Array)) {
+      return this.withdrawUnshieldedToContractWithGrant(
+        grantee, opening, color, amount, contractRecipientAddress(recipient), options,
+      );
+    }
     const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), options);
     const g = checked.context;
     const auth = grantee.arm === 'jubjub'

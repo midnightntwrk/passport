@@ -58,7 +58,7 @@ export { authenticationModuleProvider } from './wallet/authentication-module.js'
 export type { PreparedGrantAuthentication } from './wallet/authentication-module.js';
 export type { GrantAuthenticationWitness } from './wallet/witnesses.js';
 export type {
-  TxResult, DeviceEnrolmentResult, EnrolledDeviceResult, SpendOutcome, DirectSpendOutcome, ShieldedGrantOptions,
+  TxResult, DeviceEnrolmentResult, EnrolledDeviceResult, SpendOutcome, DirectSpendOutcome, UnshieldedRecipient, ShieldedGrantOptions,
   DeviceEnrolmentOptions, PendingDeviceEnrolment, DeviceRotationOptions,
   DeviceIdSearchOptions, DeviceIdMatch, DeviceIdSearchResult,
   DurableChangesOptions, ConnectOptions, RecoverHoldingsOptions,

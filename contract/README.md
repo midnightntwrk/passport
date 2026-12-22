@@ -67,10 +67,24 @@ Five circuits are shared, and each owner arm has its own authorisation path. The
 entry points. Each of the four withdrawal operations retains a `_with_grant_<arm>` entry point.
 [Deployment roster](src/wallet/wave-deploy.ts) · [Grant authentication, wallet integration, and conformance](GRANT-AUTHENTICATION.md)
 
-For an unshielded account payment, call
-`payer.withdrawUnshieldedToContract(device, color, amount, recipient)` or
-`payer.withdrawUnshieldedToContractWithGrant(grantee, opening, color, amount, recipient)`.
-Pass the payee's 32-byte contract address. The wallet pairs the payer's signed withdrawal with the
+For unshielded withdrawals, pass a 32-byte `Uint8Array` for a `UserAddress`.
+To pay another Passport account, tag its address as a contract. Choose one
+of these calls according to who signs the payment.
+
+```ts
+const recipient: UnshieldedRecipient = { kind: 'contract', address: payee.addressBytes };
+if (useGrant) {
+  await payer.withdrawUnshieldedWithGrant(grantee, opening, color, amount, recipient, options);
+} else {
+  await payer.withdrawUnshielded(device, color, amount, recipient);
+}
+```
+
+The exported `UnshieldedRecipient` type covers both forms. The tag selects the
+same signing and settlement path as `withdrawUnshieldedToContract` or
+`withdrawUnshieldedToContractWithGrant`, which still take the raw contract address.
+A user withdrawal grant alone cannot authorise a contract payment.
+The wallet pairs the payer's signed contract withdrawal with the
 payee's permissionless `deposit_unshielded` in one transaction. The reference wallet requires
 schema 9 and the recognised payment verifier keys on both sides. It also
 reads the recipient ledger and rechecks its round before proving. A matching

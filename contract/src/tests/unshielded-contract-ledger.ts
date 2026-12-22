@@ -18,6 +18,7 @@ import { AccountSim } from './sim.js';
 import { JubjubDevice, JubjubGrantee, authArgs, grantAuthArgs, jubjubChallenges, jubjubGrantChallenges,
   scopeArgs, scopeDigest, spendScope, openingOf, originHash, type GrantOpening } from '../wallet/signer.js';
 import { CustodyAccount } from '../wallet/account.js';
+import type { UnshieldedRecipient } from '../index.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
 import { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState, prepareContractPayment } from '../wallet/unshielded-contract-payment.js';
 
@@ -39,13 +40,21 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   await payer.call(receive, color, funding);
   const grantee = JubjubGrantee.generate();
   let opening: GrantOpening;
+  let userOpening: GrantOpening;
   if (route === 'grant') {
     const origin = originHash('https://grant.example'), salt = new Uint8Array(32).fill(9);
     const id = grantee.grantId(payer.address, origin, 0n);
-    const scope = spendScope({ withdrawUnshieldedToContract: true, color, recipient: payee.address, cap: amount, expiresAt: 0n });
+    // A finite grant also exercises forwarding of the wallet's timing options.
+    const expiresAt = BigInt(Math.max(payer.now, Math.floor(Date.now() / 1000))) + 3600n;
+    const scope = spendScope({ withdrawUnshieldedToContract: true, color, recipient: payee.address, cap: amount, expiresAt });
     await payer.authorised('issue_grant_v3', (ctx, device) => jubjubChallenges.issueGrantV3(ctx, device.pk, id, scopeDigest(salt, scope), scope.read),
       [id, ...scopeArgs(scope), salt]);
     opening = openingOf(scope, salt, origin, 0n);
+    const userId = grantee.grantId(payer.address, origin, 1n);
+    const userScope = spendScope({ withdrawUnshielded: true, color, cap: amount, expiresAt: 0n });
+    await payer.authorised('issue_grant', (ctx, device) => jubjubChallenges.issueGrant(ctx, device.pk, userId,
+      scopeDigest(salt, userScope), userScope.read), [userId, ...scopeArgs(userScope), salt]);
+    userOpening = openingOf(userScope, salt, origin, 1n);
   }
   const states = new Map<string, RuntimeState>();
   for (const [sim, circuitId] of [[payer, send], [payee, receive]] as const) {
@@ -195,9 +204,14 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   };
   const account = Object.assign(Object.create(CustodyAccount.prototype), { providers, counters: new Map(),
     address: payer.addressHex, addressBytes: payer.address }) as CustodyAccount;
-  const payFromWallet = (paymentColor = color, value = amount, recipient = payee.address, from = account) => route === 'device'
-    ? from.withdrawUnshieldedToContract(payer.device, paymentColor, value, recipient)
-    : from.withdrawUnshieldedToContractWithGrant(grantee, opening!, paymentColor, value, recipient);
+  const payFromWallet = (paymentColor = color, value = amount, address = payee.address, from = account) => {
+    const recipient: UnshieldedRecipient = { kind: 'contract', address };
+    return route === 'device'
+      ? from.withdrawUnshielded(payer.device, paymentColor, value, recipient)
+      : from.withdrawUnshieldedWithGrant(grantee, opening!, paymentColor, value, recipient, {
+          readNodeHeadTimeSeconds: async () => BigInt(payer.now), admissionMarginSeconds: 10n, proveAndBalanceSeconds: 15n,
+        });
+  };
   await t.test('the standalone payment helper uses the schema 9 account executable', async () => {
     const prepared = await prepareContractPayment(providers as any, payer.addressHex, payee.address, color, amount, send);
     let args: unknown[];
@@ -416,6 +430,14 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     });
   }
   if (route === 'grant') {
+    await t.test('a user-only wildcard grant cannot pay a tagged contract', async t => {
+      const signer = t.mock.method(grantee, 'sign');
+      order.length = 0;
+      await assert.rejects(account.withdrawUnshieldedWithGrant(grantee, userOpening, color, amount,
+        { kind: 'contract', address: payee.address }), /grant does not admit a root contract payment/);
+      assert.equal(signer.mock.callCount(), 0);
+      assert.deepEqual(order, []);
+    });
     await t.test('revocation during a DUST wait prevents the approved payment retry', async t => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const signer = t.mock.method(grantee, 'sign');
