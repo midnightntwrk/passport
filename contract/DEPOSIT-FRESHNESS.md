@@ -163,22 +163,27 @@ give verifier bytes in execution order by first arm and bootstrap mode.
 
 | All 73 operations | Baseline | Candidate |
 | --- | ---: | ---: |
-| ZKIR instructions | 72,266 | 71,462 |
-| Binary IR bytes | 2,149,659 | 2,129,558 |
-| Constraint rows | 8,333,100 | 8,330,042 |
+| ZKIR instructions | 72,266 | 71,475 |
+| Binary IR bytes | 2,149,659 | 2,129,862 |
+| Constraint rows | 8,333,100 | 8,330,076 |
 | Verifier bytes | 187,041 | 187,041 |
 | Waves, either mode and any first arm | 14 | 14 |
 | Largest wave of 15,000 bytes | 14,934 | 14,934 |
 
 No circuit changed `k`. Each deposit saves 61 rows and each veto saves
-19. Recovery submission grows by six rows and each ordinary grant issuer
-by ten. The 66-byte minimum packing margin is a verifier budget, not a
+19. Recovery submission grows by 40 rows, six from this change and 34 from
+the deadline bound added afterwards, and each ordinary grant issuer by ten. The 66-byte minimum packing margin is a verifier budget, not a
 measurement of available block space.
 
 The comparison was repeated with two unmodified, full `compactc` builds.
 Every binary IR and key hash in the candidate build matched the artifacts
 installed by the reference SDK. The independent comparison output matched
 `circuits.json` byte for byte. The localnet deployed all 73 of those keys.
+
+The candidate figures and `circuits.json` were then updated for the
+`recover_submit` deadline bound, the only circuit it changes. The localnet
+receipts predate it and carry the earlier `recover_submit` verifier,
+`159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927`.
 
 ### Combined shielded account proofs
 

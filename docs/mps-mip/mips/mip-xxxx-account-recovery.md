@@ -86,11 +86,11 @@ through `now_upper` inclusive if `device_epoch`, `recovery_revision` and
 `view_revision` still match. Publishing a session or rotating the account
 encryption key invalidates the unsubmitted bundle.
 
-A schema 9 deployment whose `recover_submit` verifier matches account bundle
-`sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737`
+A schema 10 deployment whose `recover_submit` verifier matches account bundle
+`sha256:866e0fc76100e53b903fab35f807d61f91da85f41e6c54cc11dab9b154312b4a`
 also requires `now_upper <= block_time + 3600`, which limits a bundle to the
-hour before its deadline. Schema 8 and earlier schema 9 deployments keep the
-unbounded check.
+hour before its deadline. Schema 8, schema 9 and earlier schema 10
+deployments keep the unbounded check.
 
 After submission, monitor the pending record and explicitly veto an
 unwanted attempt from a live device. Confirm cancellation before

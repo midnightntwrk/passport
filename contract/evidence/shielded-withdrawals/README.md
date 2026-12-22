@@ -96,11 +96,6 @@ These IDs identify the two Compact 0.37.0 builds measured here. Both have
 | --- | --- |
 | Localnet receipt before this change | `sha256:c4c61882a74baf85c154c1f3d893296051d8e5fa75a107d9a6ff3d43e7116d22` |
 | Revised withdrawals | `sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e` |
-| Revised withdrawals and the bounded `recover_submit` deadline | `sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737` |
-
-The published roster carries the third set. It differs from the second only
-in `recover_submit`, whose earlier digest is
-`95ebcbdfeb8b2ecc57aafd88039565cec53b00285771b408367edde08a310e3f`.
 
 When a wallet with the revised bundle connects to the original deployment,
 `CustodyAccount.connect` reports `AccountBundleError` before opening private

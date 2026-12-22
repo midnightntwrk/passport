@@ -534,17 +534,19 @@ a bundle can only be submitted during the hour before its deadline.
 
 **The one-hour limit depends on the deployed `recover_submit` verifier.**
 That verifier changed while the signing bytes, ledger layout and
-`spec_version = 9` stayed the same. A deployment whose verifiers match
-account bundle `sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737`
-enforces the limit. Earlier schema 9 deployments, including bundle
-`sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e`,
-accept any signed future deadline, and an account whose
+`spec_version = 10` stayed the same. A deployment whose verifiers match
+account bundle `sha256:866e0fc76100e53b903fab35f807d61f91da85f41e6c54cc11dab9b154312b4a`
+enforces the limit. Earlier schema 10 deployments, with bundle
+`sha256:7b245e015f58e536d9248c6a1a5fdedaf1785db70293028a30ee319b1b436c3c`,
+and every schema 9 deployment accept any signed future deadline, and an
+account whose
 [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
 has retired keeps that rule. For such an account, sign a deadline no more
-than an hour ahead and [keep the pre-change bundle](#withdrawing-from-an-earlier-account),
-selected by the required bundle ID. `CustodyAccount.connect` reports
-`AccountBundleError` naming `recover_submit` when the local build carries the
-other verifier. Fund a fresh deployment to have the limit enforced on chain.
+than an hour ahead and [keep its matching wallet and bundle](#withdrawing-from-an-earlier-account),
+selected by the required bundle ID. For a schema 10 account,
+`CustodyAccount.connect` reports `AccountBundleError` naming `recover_submit`
+when the local build carries the other verifier. Fund a fresh deployment to
+have the limit enforced on chain.
 
 `recoverSubmit` accepts the same optional final `GrantPreflightOptions`
 argument as the [grant methods](#grant-preflight-and-explicit-expiry). With it, the
