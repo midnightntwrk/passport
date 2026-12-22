@@ -7,8 +7,9 @@ on 19 December 2026. This local assessment proposes changes for review.
 It changes no upstream text or status.
 
 The [reference design](../contract/DEPOSIT-FRESHNESS.md) builds on
-[#300](https://github.com/midnightntwrk/passport/pull/300) and the
-[merged schema 9 recovery change](https://github.com/midnightntwrk/passport/pull/359).
+[#300](https://github.com/midnightntwrk/passport/pull/300), the
+[merged schema 9 recovery change](https://github.com/midnightntwrk/passport/pull/359)
+and the [shielded withdrawal checks](https://github.com/midnightntwrk/passport/pull/360).
 It separates three questions that a wallet must answer independently.
 
 * **Is the approval still valid?** Check its authority, nonce, exact
@@ -144,6 +145,12 @@ MIP-0022 versioning, exhaustion behaviour, privacy and wallet retry policy.
 Require both offline transcript and finalised node evidence for the exact
 verifier roster. Concurrency evidence alone cannot satisfy all five
 documents' Active criteria.
+
+The combined schema 10 build keeps #360's selected-coin and grant-bound
+checks and its pre-connection bundle fingerprint. Its schema 9 verifier IDs
+and proof receipts remain historical. A fresh schema 10 deployment needs its
+own matching generated runtime, keys and private store; the schema 9 proof
+receipts do not establish proof verification for the combined roster.
 
 The 64-bit round remains readable as a `bigint`. The additional issuance
 cell changes the full layout in schema 10. A verifier swap cannot initialise

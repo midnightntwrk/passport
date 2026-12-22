@@ -2,9 +2,11 @@
 
 ## Invariants and design before implementation
 
-The baseline is main at cde399595e062a215e205067fe98bc8f00e44ba3,
-which includes #300 and the merged #359 recovery changes. Keep its recovery key commitments,
-private openings, v2 challenges, signed time bounds and successor rules.
+The baseline is main at 7c5c2fad3559ebaa897ad4f4367efb628ff8a485,
+which includes #300, the merged #359 recovery changes and #360 shielded
+withdrawal checks. Keep its recovery key commitments, private openings,
+v2 challenges, signed time bounds, successor rules, selected-coin checks
+and grant bounds.
 
 * Each successful state-changing **account call** advances the 64-bit
   observer round once in execution order. A failed segment contributes
@@ -80,6 +82,10 @@ recovery transitions easier to read. This visibility merits upstream review.
 **Deployment break.** Appending that one field changes the generated row
 widths from 4/15/15 to 5/15/15. The old raw ledger reader is unsafe.
 Use the versioned reader and reject other schemas. All 73 keys change.
+#360's full-roster bundle check remains in the connect path, after the
+schema guard and before opening private state. Its schema 9 bundle IDs and
+proof receipts identify earlier deployments; they do not identify or prove
+this combined schema 10 roster.
 Even a live maintenance committee cannot migrate this layout by replacing
 keys. A retired committee cannot replace them at all. Preserve access to
 the original deployment until custody and change have been reconciled.
@@ -109,8 +115,8 @@ failure. Do not infer a payment or veto from a round change.
 
 ## Reproducing the comparison
 
-[Merged baseline cde39959](https://github.com/midnightntwrk/passport/commit/cde399595e062a215e205067fe98bc8f00e44ba3)
-includes #359 so that the comparison isolates the ordering changes.
+[Merged baseline 7c5c2fad](https://github.com/midnightntwrk/passport/commit/7c5c2fad3559ebaa897ad4f4367efb628ff8a485)
+includes #359 and #360 so that the comparison isolates the ordering changes.
 The candidate source revision is recorded in each evidence file and is an
 ancestor of this PR tip.
 Run from `contract/` at a
@@ -135,7 +141,7 @@ CI_EVIDENCE_DIR="$(mktemp -d)" npm run ci:reference
 
 # Keep the second bundle outside the provider registry, under this package.
 base="$(mktemp -d "$PWD/.benchmark.XXXXXXXX")"
-git -C .. archive cde399595e062a215e205067fe98bc8f00e44ba3:contract/contracts | tar -x -C "$base"
+git -C .. archive 7c5c2fad3559ebaa897ad4f4367efb628ff8a485:contract/contracts | tar -x -C "$base"
 compactc "$base/account.compact" "$base/managed"
 node --import tsx scripts/measure-deposit-freshness.mjs "$base/managed" contracts/managed/account > "$base/comparison.json"
 diff -u evidence/deposit-freshness/circuits.json "$base/comparison.json"
@@ -150,9 +156,9 @@ give verifier bytes in execution order by first arm and bootstrap mode.
 
 | All 73 operations | Baseline | Candidate |
 | --- | ---: | ---: |
-| ZKIR instructions | 72,176 | 71,372 |
-| Binary IR bytes | 2,147,530 | 2,127,431 |
-| Constraint rows | 8,332,926 | 8,329,868 |
+| ZKIR instructions | 72,266 | 71,462 |
+| Binary IR bytes | 2,149,659 | 2,129,558 |
+| Constraint rows | 8,333,100 | 8,330,042 |
 | Verifier bytes | 187,041 | 187,041 |
 | Waves, either mode and any first arm | 14 | 14 |
 | Largest wave of 15,000 bytes | 14,934 | 14,934 |
@@ -188,7 +194,7 @@ round read mismatch.
 
 ```sh
 baseline="$(mktemp -d "$PWD/.control.XXXXXXXX")"
-git -C .. archive cde399595e062a215e205067fe98bc8f00e44ba3:contract | tar -x -C "$baseline"
+git -C .. archive 7c5c2fad3559ebaa897ad4f4367efb628ff8a485:contract | tar -x -C "$baseline"
 cp src/tests/deposit-freshness.ts "$baseline/src/tests/"
 ln -s ../node_modules "$baseline/node_modules"
 compactc --skip-zk "$baseline/contracts/account.compact" "$baseline/contracts/managed/account"

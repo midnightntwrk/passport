@@ -305,7 +305,7 @@ recovery or the outcome of an uncertain journal operation.
 
 ### 6.3 Device Addition, Rotation and Removal
 
-In [schema 9](../contract/README.md#device-ids), an account assigns each
+Since [schema 9](../contract/README.md#device-ids), an account assigns each
 enrolment a public ID within its recovery epoch. The wallet returns a signer
 bound to that ID on addition and confirmation of rotation. A caller must choose the signing
 enrolment explicitly, including ID 0. Matching a key cannot identify one

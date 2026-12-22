@@ -8,9 +8,9 @@
   "waveBudget": 15000,
   "before": {
     "totals": {
-      "instructions": 72176,
-      "rows": 8332926,
-      "zkirBytes": 2147530,
+      "instructions": 72266,
+      "rows": 8333100,
+      "zkirBytes": 2149659,
       "verifierBytes": 187041
     },
     "waves": {
@@ -114,9 +114,9 @@
   },
   "after": {
     "totals": {
-      "instructions": 71372,
-      "rows": 8329868,
-      "zkirBytes": 2127431,
+      "instructions": 71462,
+      "rows": 8330042,
+      "zkirBytes": 2129558,
       "verifierBytes": 187041
     },
     "waves": {
@@ -1103,218 +1103,218 @@
     },
     "withdraw_shielded_to_contract_with_grant_jubjub": {
       "before": {
-        "instructions": 371,
-        "rows": 75868,
+        "instructions": 387,
+        "rows": 75901,
         "k": 17,
-        "zkirBytes": 12253,
+        "zkirBytes": 12619,
         "verifierBytes": 2313,
-        "verifierSha256": "e14649fc601a33471a4728b2c45c4860dbf4be14ff6ad74cba2db1cef619b0f7"
+        "verifierSha256": "5881151662dc39f82e894394627a8e79dad4effebd1fc59e52ea89f5e4d8a92c"
       },
       "after": {
-        "instructions": 358,
-        "rows": 75819,
+        "instructions": 374,
+        "rows": 75852,
         "k": 17,
-        "zkirBytes": 11929,
+        "zkirBytes": 12295,
         "verifierBytes": 2313,
-        "verifierSha256": "3e56f156db473953a454d54c6c2815f9a006dc9d89956689811e6dce79a1e761"
+        "verifierSha256": "ac60740cd11c60a948c0e2a1baa14372d2a256b8d9cd0edb0d7b2bb836d7f3f8"
       }
     },
     "withdraw_shielded_to_contract_with_grant_k256": {
       "before": {
-        "instructions": 476,
-        "rows": 115595,
+        "instructions": 492,
+        "rows": 115628,
         "k": 17,
-        "zkirBytes": 15284,
+        "zkirBytes": 15651,
         "verifierBytes": 2745,
-        "verifierSha256": "4fb1ae6e37b9b469aedb8bbe8ad61b7b15ad53fc58dc0ccfe426829eabaad970"
+        "verifierSha256": "508c92a008b6d7f7bf93d9dd74889e8d8c9975e58a5815d6ec8d8a8885631e14"
       },
       "after": {
-        "instructions": 463,
-        "rows": 115546,
+        "instructions": 479,
+        "rows": 115579,
         "k": 17,
-        "zkirBytes": 14960,
+        "zkirBytes": 15327,
         "verifierBytes": 2745,
-        "verifierSha256": "274dcb42b4fdb3b6d04e8de59aae030c6e19c00bf6cbce54b92b2b7e6f756159"
+        "verifierSha256": "de6c7f0c7c762e2b7d2406e77b50945394f36d68f9862eddb6fc4c32ddfd1c71"
       }
     },
     "withdraw_shielded_to_contract_with_grant_p256": {
       "before": {
-        "instructions": 2526,
-        "rows": 238826,
+        "instructions": 2542,
+        "rows": 238859,
         "k": 18,
-        "zkirBytes": 74000,
+        "zkirBytes": 74390,
         "verifierBytes": 2745,
-        "verifierSha256": "004674edc06675c2cdfa893a8fb874a5ca1e5ce316851ca6070d49b706a7bae6"
+        "verifierSha256": "f2df9061576b79d991fa7a7645c199e5fba54d694bc0095096701d6d8da009e0"
       },
       "after": {
-        "instructions": 2513,
-        "rows": 238777,
+        "instructions": 2529,
+        "rows": 238810,
         "k": 18,
-        "zkirBytes": 73665,
+        "zkirBytes": 74055,
         "verifierBytes": 2745,
-        "verifierSha256": "adc91b68bb5f67e533df8ddc2beef34523f45f9ca45b5caf7e708b265363301f"
+        "verifierSha256": "221b7c94aa210c403a8998a7557d99a63a91947d2d5d0c33f0c48bfada9ef1be"
       }
     },
     "withdraw_shielded_to_contract_with_jubjub": {
       "before": {
-        "instructions": 252,
-        "rows": 72972,
+        "instructions": 256,
+        "rows": 72978,
         "k": 17,
-        "zkirBytes": 8452,
+        "zkirBytes": 8549,
         "verifierBytes": 2313,
-        "verifierSha256": "9de02d5f66581b8298d2ce885e1a73447e7f2e6a625bf8fabeaf2a29cec36781"
+        "verifierSha256": "f663114af1e20942c73f8ac1ebcba5e9ed6c13c7c675029f5fcc1404206b83f6"
       },
       "after": {
-        "instructions": 237,
-        "rows": 72915,
+        "instructions": 241,
+        "rows": 72921,
         "k": 17,
-        "zkirBytes": 8079,
+        "zkirBytes": 8174,
         "verifierBytes": 2313,
-        "verifierSha256": "6751bb3f351515e9df33ac7501fc3ac705c3566b12ef22e927a1ac1393873399"
+        "verifierSha256": "ee2d52dbb8fa7590c9ea86abbf8f3cc44b570d781b8281c0e33d8bee2b90411e"
       }
     },
     "withdraw_shielded_to_contract_with_k256": {
       "before": {
-        "instructions": 360,
-        "rows": 111388,
+        "instructions": 364,
+        "rows": 111394,
         "k": 17,
-        "zkirBytes": 11589,
+        "zkirBytes": 11690,
         "verifierBytes": 2745,
-        "verifierSha256": "98470353c90bce5ccf3b7c8eccee8716966990434e546e4332a8524cbbbe80b4"
+        "verifierSha256": "0a9366aed62954408c1a9e5e3ed7845155f32c03b682f172ca6ec20af0c96907"
       },
       "after": {
-        "instructions": 345,
-        "rows": 111331,
+        "instructions": 349,
+        "rows": 111337,
         "k": 17,
-        "zkirBytes": 11219,
+        "zkirBytes": 11320,
         "verifierBytes": 2745,
-        "verifierSha256": "0cd291e8bcefe9f9afb38a45ed1e7f599479f0bca0348cc9d3a25c0af9725352"
+        "verifierSha256": "7613d5c6d7e2c4aa1a3e87227473d3b147a262cfec168ddec90c43e533879d6f"
       }
     },
     "withdraw_shielded_to_contract_with_p256": {
       "before": {
-        "instructions": 2400,
-        "rows": 232680,
+        "instructions": 2404,
+        "rows": 232686,
         "k": 18,
-        "zkirBytes": 69620,
+        "zkirBytes": 69722,
         "verifierBytes": 2745,
-        "verifierSha256": "5c10697edbc0c1239f14f231c7c75f7697c9ed0e53050dc5b3cdb4e2d5a5bdd4"
+        "verifierSha256": "0b511369e874a3ca5a2b55bee224a96db5ba80e70f16a34d509fdb2dbe45ff93"
       },
       "after": {
-        "instructions": 2385,
-        "rows": 232623,
+        "instructions": 2389,
+        "rows": 232629,
         "k": 18,
-        "zkirBytes": 69237,
+        "zkirBytes": 69339,
         "verifierBytes": 2745,
-        "verifierSha256": "b55620552ebd8aedf05c32abdf836551cb59969325b7bae0a9c9c02bf9929a15"
+        "verifierSha256": "d2c50493c4edd9e0643c79d2f98e20de4986e86ce140bed8e740723b043f0c01"
       }
     },
     "withdraw_shielded_with_grant_jubjub": {
       "before": {
-        "instructions": 356,
-        "rows": 70159,
+        "instructions": 362,
+        "rows": 70172,
         "k": 17,
-        "zkirBytes": 11594,
+        "zkirBytes": 11725,
         "verifierBytes": 2313,
-        "verifierSha256": "dbb1b282077b26afe20c6e3413325cd2cef5fe47a7b2581152cd21f63026843f"
+        "verifierSha256": "092d75662f2fec72c89b4926a92778fab7e60a27d774b1ed0ae13d956aeb96df"
       },
       "after": {
-        "instructions": 343,
-        "rows": 70110,
+        "instructions": 349,
+        "rows": 70123,
         "k": 17,
-        "zkirBytes": 11270,
+        "zkirBytes": 11401,
         "verifierBytes": 2313,
-        "verifierSha256": "335c7c3a7f5df7499886ce400d7db04ebc8bf6b23110d91a162223e5c93353d0"
+        "verifierSha256": "44bb6046b61661570951b27efa4f82d524fbdfc82ee5955cc5b5f8ea12a02ad0"
       }
     },
     "withdraw_shielded_with_grant_k256": {
       "before": {
-        "instructions": 461,
-        "rows": 109886,
+        "instructions": 467,
+        "rows": 109899,
         "k": 17,
-        "zkirBytes": 14626,
+        "zkirBytes": 14758,
         "verifierBytes": 2745,
-        "verifierSha256": "b15abe390f32c8e7b809c3f4ba1e04e2e17094d59d1d09764cd892571e7a9604"
+        "verifierSha256": "012e1a72b452fd9882e84a6ba3139a5528d4a323995e308abe37615b305d9bbe"
       },
       "after": {
-        "instructions": 448,
-        "rows": 109837,
+        "instructions": 454,
+        "rows": 109850,
         "k": 17,
-        "zkirBytes": 14302,
+        "zkirBytes": 14434,
         "verifierBytes": 2745,
-        "verifierSha256": "fe09bd5881c52467e3fb339ec67e1df2015fd2d63b32cceaa3f8928be0fff139"
+        "verifierSha256": "297063887eabab60317b9eaf7fdd332528d6ef75321f8bea85e655200976933b"
       }
     },
     "withdraw_shielded_with_grant_p256": {
       "before": {
-        "instructions": 2511,
-        "rows": 233097,
+        "instructions": 2517,
+        "rows": 233110,
         "k": 18,
-        "zkirBytes": 73315,
+        "zkirBytes": 73458,
         "verifierBytes": 2745,
-        "verifierSha256": "dcb9455b113441bc793171fc11b31ac8d28e834523bdfede79521fd087fa362b"
+        "verifierSha256": "78950ad66f3f8df50e27607d73128e9ba1da499a77a8429be59fd48cf92bb0dc"
       },
       "after": {
-        "instructions": 2498,
-        "rows": 233048,
+        "instructions": 2504,
+        "rows": 233061,
         "k": 18,
-        "zkirBytes": 72980,
+        "zkirBytes": 73125,
         "verifierBytes": 2745,
-        "verifierSha256": "1ec7ad5f6b38e26bd15916df732fb08c3b712c68a091e3af38d20e30b5690ce1"
+        "verifierSha256": "89eb682d0f3e7b89e1822f91282c8f83cdc89a3be79af89815bf8d0e0ece8998"
       }
     },
     "withdraw_shielded_with_jubjub": {
       "before": {
-        "instructions": 237,
-        "rows": 67243,
+        "instructions": 241,
+        "rows": 67249,
         "k": 17,
-        "zkirBytes": 7793,
+        "zkirBytes": 7890,
         "verifierBytes": 2313,
-        "verifierSha256": "aebbc18c85da9f0f29d0e04986930cd08fdbda53797e3551aa9754b0437cc3b0"
+        "verifierSha256": "965edd295b95a7204adbec4e9e34af029ea1a9bf018c751a0f4fe704dcdcf237"
       },
       "after": {
-        "instructions": 222,
-        "rows": 67186,
+        "instructions": 226,
+        "rows": 67192,
         "k": 17,
-        "zkirBytes": 7422,
+        "zkirBytes": 7517,
         "verifierBytes": 2313,
-        "verifierSha256": "6e08b82d124b96b8bd00ff8ff9b23276998e49db143783193cd268d330073494"
+        "verifierSha256": "72a66edcf6ae7d77e538f2b4783f70a808ca5a23fe7e65b0e614a8ff1aa55a62"
       }
     },
     "withdraw_shielded_with_k256": {
       "before": {
-        "instructions": 345,
-        "rows": 105659,
+        "instructions": 349,
+        "rows": 105665,
         "k": 17,
-        "zkirBytes": 10930,
+        "zkirBytes": 11031,
         "verifierBytes": 2745,
-        "verifierSha256": "1eb0123c32ad0ebefc8d5879c4393a05645047bc4e3c678edcd1c0efd259fd12"
+        "verifierSha256": "db26eb70d3dd7ebd44df7d91919081b641823eed0f3e470b049751d166605d17"
       },
       "after": {
-        "instructions": 330,
-        "rows": 105602,
+        "instructions": 334,
+        "rows": 105608,
         "k": 17,
-        "zkirBytes": 10560,
+        "zkirBytes": 10661,
         "verifierBytes": 2745,
-        "verifierSha256": "57dedfc311e514f58c07c4386549e182c7f7c1fdada4cf7c4884c1670200f6bb"
+        "verifierSha256": "398b6c1a90a09b2e2b97e5fcc525892d42570a459e1363ad5fdf25a0e7aa46c1"
       }
     },
     "withdraw_shielded_with_p256": {
       "before": {
-        "instructions": 2385,
-        "rows": 226971,
+        "instructions": 2389,
+        "rows": 226977,
         "k": 18,
-        "zkirBytes": 68934,
+        "zkirBytes": 69036,
         "verifierBytes": 2745,
-        "verifierSha256": "247ee97d095d7d9e132fb20b4beafd0749c7adf066b30bd524d197d75890a02a"
+        "verifierSha256": "42e8ad98d9df1624c4b3160b769785461ed088f07b4a0e3e0f90aa73135ef5ac"
       },
       "after": {
-        "instructions": 2370,
-        "rows": 226914,
+        "instructions": 2374,
+        "rows": 226920,
         "k": 18,
-        "zkirBytes": 68551,
+        "zkirBytes": 68653,
         "verifierBytes": 2745,
-        "verifierSha256": "5569fb4c97a5ed9b7e1206e8be2ff16576f99ef018caa6618417aea387870868"
+        "verifierSha256": "ea563e48c04f0ef55e255fc904673b40d51679052d4ca3f04977318ed8aa8511"
       }
     },
     "withdraw_unshielded_to_contract_with_grant_jubjub": {

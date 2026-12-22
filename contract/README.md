@@ -258,9 +258,10 @@ The [schema 9 deployment receipt](evidence/schema-9/receipt.json) records
 `circuit` and `sha256` for each entry in `deployment.verifiers`. Use live
 state if the maintenance authority could have replaced any keys.
 
-`CustodyAccount.connect` requires a schema 9 layout. Use the original client
-for earlier schemas. For schema 9 it fingerprints the installed verifiers
-independently of the local circuit list before opening private state. Even if
+The current `CustodyAccount.connect` requires a schema 10 layout. Use the
+matching archived client for schema 9 and earlier. The current client
+fingerprints the installed verifiers independently of the local circuit list
+before opening private state. Even if
 a build adds or removes circuits, `AccountBundleError` identifies both `requiredBundleId`
 and `localBundleId`. It lists circuits missing on chain (`missingCircuitIds`),
 installed only on chain (`extraCircuitIds`) and present on both sides with
@@ -955,9 +956,11 @@ returned state only on success. Snapshots around each refusal detect in-place
 mutations of sender state. They cannot establish node rollback, proof
 admission or a receiving contract's claim.
 
-The [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
-changed even though the signing bytes, ledger layout and `spec_version = 9`
-stayed the same. Existing accounts still enforce their installed rules.
+In the schema 9 #360 release, the [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
+changed while the signing bytes, ledger layout and `spec_version = 9`
+stayed the same. The subsequent [schema 10 freshness change](DEPOSIT-FRESHNESS.md)
+changes all 73 account verifiers and the ledger layout. Existing accounts
+still enforce their installed rules.
 **Keep the pre-change bundle and select it by the required bundle ID.**
 If the [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
 has retired, [withdraw with the matching old client and keys](#withdrawing-from-an-earlier-account)
