@@ -31,6 +31,23 @@ const coin = { bytes: bytes(0) };
 const configuration = { caip2Id: 'midnight:undeployed', genesisHash: bytes(7), anchorHeight: 0n, anchorHash: bytes(7) };
 const N = deriveBootstrapNetwork(configuration);
 
+// Ledger v9 starts several provider requests for one transaction. Two K256
+// calls can otherwise load two k=18 proving keys and prove both concurrently.
+// Only queue the provider work. The ledger still proves and applies one batch.
+function serialProvider(provider: ledger.ProvingProvider): ledger.ProvingProvider {
+  let ready = Promise.resolve();
+  function enqueue<T>(request: () => Promise<T>): Promise<T> {
+    const result = ready.then(request);
+    ready = result.then(() => undefined, () => undefined);
+    return result;
+  }
+  return {
+    check: (...args) => enqueue(() => provider.check(...args)),
+    lookupKey: (...args) => enqueue(() => provider.lookupKey(...args)),
+    prove: (...args) => enqueue(() => provider.prove(...args)),
+  };
+}
+
 test('both grantee profiles authenticate a resolver update atomically across rotation and relay', async t => {
   let now = 1800000000;
   const ttl = () => new Date((now + 300) * 1000);
@@ -39,7 +56,7 @@ test('both grantee profiles authenticate a resolver update atomically across rot
   let chain = ledger.LedgerState.blank(network);
   let provedCalls = 0, provedTransactions = 0;
   const url = process.env.PASSPORT_GRANT_PROOF_SERVER;
-  const prover = url ? httpClientProvingProvider(url, await nodeZkConfigRegistry(fileURLToPath(managed))) : undefined;
+  const prover = url ? serialProvider(httpClientProvingProvider(url, await nodeZkConfigRegistry(fileURLToPath(managed)))) : undefined;
   function apply(tx: ledger.FinalizedTransaction | ReturnType<ledger.UnprovenTransaction['bind']>) {
     const strict = new ledger.WellFormedStrictness();
     strict.enforceBalancing = false; // isolated ledger, no wallet/DUST
@@ -130,7 +147,14 @@ test('both grantee profiles authenticate a resolver update atomically across rot
           frame.privateTranscriptOutputs, frame.input, frame.output, frame.commCommData?.commCommRand ?? ledger.communicationCommitmentRandomness(), location);
       });
       const tx = ledger.Transaction.fromParts(network).addCalls({ tag: 'first' }, calls, chain.parameters, ttl());
-      apply((await tx.prove(prover, chain.parameters.transactionCostModel.runtimeCostModel)).bind());
+      // Only these fixed markers and counts may be copied to public diagnostics.
+      const progress = (phase: 'prove' | 'apply' | 'complete') =>
+        console.log(`registry-proof ${provedTransactions + 1} ${calls.length} ${phase}`);
+      progress('prove');
+      const proven = await tx.prove(prover, chain.parameters.transactionCostModel.runtimeCostModel);
+      progress('apply');
+      apply(proven.bind());
+      progress('complete');
       provedCalls += calls.length;
       provedTransactions++;
     }

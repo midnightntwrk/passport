@@ -1,0 +1,1537 @@
+{
+  "compiler-version": "0.37.0",
+  "compiler-commit": "60d8bf03033698ffcad47d905f861fcfae639859",
+  "language-version": "0.29.0",
+  "runtime-version": "0.22.0",
+  "zkir": "midnight-zkir 3.2.0",
+  "node": "v22.22.2",
+  "waveBudget": 15000,
+  "before": {
+    "totals": {
+      "instructions": 72266,
+      "rows": 8333100,
+      "zkirBytes": 2149659,
+      "verifierBytes": 187041
+    },
+    "waves": {
+      "jubjub-0": [
+        12726,
+        13878,
+        13293,
+        13725,
+        13725,
+        13725,
+        12861,
+        13878,
+        13725,
+        13725,
+        13725,
+        12861,
+        13926,
+        11268
+      ],
+      "jubjub-1": [
+        13302,
+        13878,
+        13293,
+        13725,
+        13725,
+        13725,
+        14310,
+        12429,
+        13725,
+        13725,
+        13725,
+        12861,
+        13350,
+        11268
+      ],
+      "k256-0": [
+        14454,
+        13725,
+        14742,
+        13878,
+        13293,
+        13725,
+        13725,
+        13725,
+        13878,
+        12861,
+        13725,
+        12861,
+        14502,
+        7947
+      ],
+      "k256-1": [
+        14598,
+        13725,
+        14742,
+        13878,
+        13725,
+        13725,
+        13725,
+        12861,
+        13878,
+        13725,
+        13293,
+        12861,
+        14358,
+        7947
+      ],
+      "p256-0": [
+        14454,
+        13725,
+        13725,
+        13725,
+        12861,
+        13878,
+        12429,
+        13725,
+        13725,
+        13293,
+        13878,
+        12429,
+        14934,
+        10260
+      ],
+      "p256-1": [
+        14598,
+        13725,
+        13725,
+        13725,
+        14742,
+        13878,
+        13725,
+        13725,
+        13725,
+        14310,
+        14742,
+        12861,
+        14934,
+        4626
+      ]
+    }
+  },
+  "after": {
+    "totals": {
+      "instructions": 71462,
+      "rows": 8330042,
+      "zkirBytes": 2129558,
+      "verifierBytes": 187041
+    },
+    "waves": {
+      "jubjub-0": [
+        12726,
+        13878,
+        13293,
+        13725,
+        13725,
+        13725,
+        12861,
+        13878,
+        13725,
+        13725,
+        13725,
+        12861,
+        13926,
+        11268
+      ],
+      "jubjub-1": [
+        13302,
+        13878,
+        13293,
+        13725,
+        13725,
+        13725,
+        14310,
+        12429,
+        13725,
+        13725,
+        13725,
+        12861,
+        13350,
+        11268
+      ],
+      "k256-0": [
+        14454,
+        13725,
+        14742,
+        13878,
+        13293,
+        13725,
+        13725,
+        13725,
+        13878,
+        12861,
+        13725,
+        12861,
+        14502,
+        7947
+      ],
+      "k256-1": [
+        14598,
+        13725,
+        14742,
+        13878,
+        13725,
+        13725,
+        13725,
+        12861,
+        13878,
+        13725,
+        13293,
+        12861,
+        14358,
+        7947
+      ],
+      "p256-0": [
+        14454,
+        13725,
+        13725,
+        13725,
+        12861,
+        13878,
+        12429,
+        13725,
+        13725,
+        13293,
+        13878,
+        12429,
+        14934,
+        10260
+      ],
+      "p256-1": [
+        14598,
+        13725,
+        13725,
+        13725,
+        14742,
+        13878,
+        13725,
+        13725,
+        13725,
+        14310,
+        14742,
+        12861,
+        14934,
+        4626
+      ]
+    }
+  },
+  "circuits": {
+    "activate_initial_device_with_jubjub": {
+      "before": {
+        "instructions": 93,
+        "rows": 13526,
+        "k": 14,
+        "zkirBytes": 2584,
+        "verifierBytes": 2313,
+        "verifierSha256": "832ecccdaa3fb4c8293e212ecc1405ff95fa13a03aca40bb560f2533f199929d"
+      },
+      "after": {
+        "instructions": 78,
+        "rows": 13465,
+        "k": 14,
+        "zkirBytes": 2227,
+        "verifierBytes": 2313,
+        "verifierSha256": "e71637742ab62912c095b53550feb261feede9af533a42f49cc4947aba5731f9"
+      }
+    },
+    "activate_initial_device_with_k256": {
+      "before": {
+        "instructions": 112,
+        "rows": 14857,
+        "k": 14,
+        "zkirBytes": 3100,
+        "verifierBytes": 2745,
+        "verifierSha256": "865ba74bab5552416ee96e30ce63cbb0e560d82d2a1d5134b6e73f9881b407df"
+      },
+      "after": {
+        "instructions": 97,
+        "rows": 14796,
+        "k": 14,
+        "zkirBytes": 2743,
+        "verifierBytes": 2745,
+        "verifierSha256": "f1c530491cdea58e8dd995d2b045d068479d0423948da2f37bf520085576ff88"
+      }
+    },
+    "activate_initial_device_with_p256": {
+      "before": {
+        "instructions": 99,
+        "rows": 16070,
+        "k": 14,
+        "zkirBytes": 2870,
+        "verifierBytes": 2745,
+        "verifierSha256": "074400f3278019d05c8e60bd0013ff40efaf386c56ad4ab5f0c26a7b79a6fe9a"
+      },
+      "after": {
+        "instructions": 84,
+        "rows": 16009,
+        "k": 14,
+        "zkirBytes": 2513,
+        "verifierBytes": 2745,
+        "verifierSha256": "8583ad1ca1fe203fb7d239c85fea2b9c2fac7b2f3b6375897041c461eb8e9f6b"
+      }
+    },
+    "activate_initial_passkey": {
+      "before": {
+        "instructions": 2553,
+        "rows": 227360,
+        "k": 18,
+        "zkirBytes": 75006,
+        "verifierBytes": 2889,
+        "verifierSha256": "9ccb381c0df4b7b1f59fc954940ec5aa7952c098a5ee08600d2117e6a60eeb2c"
+      },
+      "after": {
+        "instructions": 2538,
+        "rows": 227302,
+        "k": 18,
+        "zkirBytes": 74623,
+        "verifierBytes": 2889,
+        "verifierSha256": "e07c90985b30521de5418cdc700f9b02347abc10dbcdedfbe47f3c3058b25db2"
+      }
+    },
+    "add_device_with_jubjub": {
+      "before": {
+        "instructions": 206,
+        "rows": 47824,
+        "k": 16,
+        "zkirBytes": 6464,
+        "verifierBytes": 2313,
+        "verifierSha256": "c8f2e9ba668b309b8d7982e8b6475ceb3fef8e9d1dc182c763b2240eda83cd0d"
+      },
+      "after": {
+        "instructions": 191,
+        "rows": 47765,
+        "k": 16,
+        "zkirBytes": 6095,
+        "verifierBytes": 2313,
+        "verifierSha256": "55f2280bd5d11fa24662b2aae32b12a6d0adf18a01a842393395ec368cfdbd3c"
+      }
+    },
+    "add_device_with_k256": {
+      "before": {
+        "instructions": 314,
+        "rows": 88079,
+        "k": 17,
+        "zkirBytes": 9608,
+        "verifierBytes": 2745,
+        "verifierSha256": "ddef2d1512efd1551bbe2368bd405bca05fc0760f98f4daf8810b7627ba5b92b"
+      },
+      "after": {
+        "instructions": 299,
+        "rows": 88022,
+        "k": 17,
+        "zkirBytes": 9238,
+        "verifierBytes": 2745,
+        "verifierSha256": "b76c7278a52cc50774283fecee887968e65a2555272eb89b1669f1a4ef670b21"
+      }
+    },
+    "add_device_with_p256": {
+      "before": {
+        "instructions": 2354,
+        "rows": 209371,
+        "k": 18,
+        "zkirBytes": 67458,
+        "verifierBytes": 2745,
+        "verifierSha256": "7336f3bcd4ab33e77128a8971c80e7e87f25cd9ab90059ef5167a639c5e63b38"
+      },
+      "after": {
+        "instructions": 2339,
+        "rows": 209314,
+        "k": 18,
+        "zkirBytes": 67075,
+        "verifierBytes": 2745,
+        "verifierSha256": "55a021a8c88dc744c07d8425618a91ae6e0b6488feafc9c51d0a92f9edd2c9d5"
+      }
+    },
+    "append_inbox_with_jubjub": {
+      "before": {
+        "instructions": 180,
+        "rows": 49993,
+        "k": 16,
+        "zkirBytes": 5807,
+        "verifierBytes": 2313,
+        "verifierSha256": "28d7b1989f37d8f8c049f65b7a2236473c085c3aebb4b2b1ca05b882315f4322"
+      },
+      "after": {
+        "instructions": 165,
+        "rows": 49934,
+        "k": 16,
+        "zkirBytes": 5448,
+        "verifierBytes": 2313,
+        "verifierSha256": "8ff67d49c111ddc7793770254a5dd966bff4933f7808d7c849e97a7b3d01e9a8"
+      }
+    },
+    "append_inbox_with_k256": {
+      "before": {
+        "instructions": 288,
+        "rows": 90248,
+        "k": 17,
+        "zkirBytes": 8950,
+        "verifierBytes": 2745,
+        "verifierSha256": "b77e80143f051e9631a09677db229a5f9151ff74c49d36e67d8a8ec6afabb2d4"
+      },
+      "after": {
+        "instructions": 273,
+        "rows": 90191,
+        "k": 17,
+        "zkirBytes": 8580,
+        "verifierBytes": 2745,
+        "verifierSha256": "3a1fd85c8867e9f64219cf1a6cb808847014c8a402c6721863bbec3002f4e451"
+      }
+    },
+    "append_inbox_with_p256": {
+      "before": {
+        "instructions": 2328,
+        "rows": 211560,
+        "k": 18,
+        "zkirBytes": 66865,
+        "verifierBytes": 2745,
+        "verifierSha256": "4bdfd3121c340114d420bd31482bde6007d52de97825de4794eaffdad226148d"
+      },
+      "after": {
+        "instructions": 2313,
+        "rows": 211503,
+        "k": 18,
+        "zkirBytes": 66482,
+        "verifierBytes": 2745,
+        "verifierSha256": "829ba2bada89affa9f4f56abfbc9d6a5193a85d66446e85f006781abffd6349d"
+      }
+    },
+    "authenticate_with_grant_jubjub": {
+      "before": {
+        "instructions": 1571,
+        "rows": 129904,
+        "k": 17,
+        "zkirBytes": 48915,
+        "verifierBytes": 2313,
+        "verifierSha256": "2716646a98f03de17d093e530d90955368bd12da0f596eed7c6ca3a9f9f03470"
+      },
+      "after": {
+        "instructions": 1556,
+        "rows": 129847,
+        "k": 17,
+        "zkirBytes": 48532,
+        "verifierBytes": 2313,
+        "verifierSha256": "a398ef3e431db5c57d1f76750fa964f35cb202f46ad0c76641d360375b4aff21"
+      }
+    },
+    "authenticate_with_grant_k256": {
+      "before": {
+        "instructions": 1324,
+        "rows": 137236,
+        "k": 18,
+        "zkirBytes": 41216,
+        "verifierBytes": 2745,
+        "verifierSha256": "666078b10892e87e47991b007e5ef75511d5ccfacec196693211a3719337c575"
+      },
+      "after": {
+        "instructions": 1309,
+        "rows": 137179,
+        "k": 18,
+        "zkirBytes": 40833,
+        "verifierBytes": 2745,
+        "verifierSha256": "1c79208a150bac937a48b56fc236ef4df40d1dbc9f6f944abc787c020d21884a"
+      }
+    },
+    "confirm_rotation_with_jubjub": {
+      "before": {
+        "instructions": 158,
+        "rows": 43833,
+        "k": 16,
+        "zkirBytes": 5119,
+        "verifierBytes": 2313,
+        "verifierSha256": "f2f2d638d4cbcee6ddc26b7ba255bc63c73e8b0d8a9d27d0862de610f75b67fc"
+      },
+      "after": {
+        "instructions": 143,
+        "rows": 43774,
+        "k": 16,
+        "zkirBytes": 4762,
+        "verifierBytes": 2313,
+        "verifierSha256": "b2def8437ef61c2f723835ab680b913959499531e2e46136e387fdd94eb5c961"
+      }
+    },
+    "confirm_rotation_with_k256": {
+      "before": {
+        "instructions": 266,
+        "rows": 84088,
+        "k": 17,
+        "zkirBytes": 8235,
+        "verifierBytes": 2745,
+        "verifierSha256": "3749a8d7c8593bb0b46c46430ad168949e0b4798c18ceb6c40b820618c5193d6"
+      },
+      "after": {
+        "instructions": 251,
+        "rows": 84031,
+        "k": 17,
+        "zkirBytes": 7865,
+        "verifierBytes": 2745,
+        "verifierSha256": "7da8e216baaebd15f868ecaee7722c90ef3928d7207e950ac90a50e647d7a1e6"
+      }
+    },
+    "confirm_rotation_with_p256": {
+      "before": {
+        "instructions": 2321,
+        "rows": 206199,
+        "k": 18,
+        "zkirBytes": 66445,
+        "verifierBytes": 2745,
+        "verifierSha256": "373461f0e180df6a1bd843b1c8a7073937966e5ece3bf9045499c6478d134830"
+      },
+      "after": {
+        "instructions": 2306,
+        "rows": 206142,
+        "k": 18,
+        "zkirBytes": 66062,
+        "verifierBytes": 2745,
+        "verifierSha256": "023256719d436fbfcc884a41e1e6aab237fd698520676bc9ce9cab101bcfbb2c"
+      }
+    },
+    "deposit_shielded": {
+      "before": {
+        "instructions": 68,
+        "rows": 6537,
+        "k": 13,
+        "zkirBytes": 1934,
+        "verifierBytes": 2121,
+        "verifierSha256": "8c3616170ca0e44ff607bd2050127cd17677e52b52caac9094c92b014b080d31"
+      },
+      "after": {
+        "instructions": 53,
+        "rows": 6476,
+        "k": 13,
+        "zkirBytes": 1576,
+        "verifierBytes": 2121,
+        "verifierSha256": "a1545b5eae248029be8a6569d83e519dc5e57ff0a33e776ef84725f402408dc6"
+      }
+    },
+    "deposit_unshielded": {
+      "before": {
+        "instructions": 67,
+        "rows": 373,
+        "k": 9,
+        "zkirBytes": 1839,
+        "verifierBytes": 1353,
+        "verifierSha256": "af0919a4c30ffe44882aeace60812164bc486cc12f221d6679b96db01c0418ae"
+      },
+      "after": {
+        "instructions": 52,
+        "rows": 312,
+        "k": 9,
+        "zkirBytes": 1481,
+        "verifierBytes": 1353,
+        "verifierSha256": "46012e06972353499e9e0b04cbf2146e56d322f8dd3a1f9f248782e313aa6003"
+      }
+    },
+    "issue_auth_grant_with_jubjub": {
+      "before": {
+        "instructions": 851,
+        "rows": 75204,
+        "k": 17,
+        "zkirBytes": 27212,
+        "verifierBytes": 2313,
+        "verifierSha256": "c67cbc7d2b555162ffc357835e1b8f5552f1e268b6e9e94ed6d5062c680c5133"
+      },
+      "after": {
+        "instructions": 854,
+        "rows": 75214,
+        "k": 17,
+        "zkirBytes": 27296,
+        "verifierBytes": 2313,
+        "verifierSha256": "b3e82aa75dc2db798c45ddb09a3f4ec7cda4c5146265590e4305f490baf00425"
+      }
+    },
+    "issue_auth_grant_with_k256": {
+      "before": {
+        "instructions": 959,
+        "rows": 115468,
+        "k": 17,
+        "zkirBytes": 30337,
+        "verifierBytes": 2745,
+        "verifierSha256": "83003c2b0ead02f4fa2fbc2d8efe477da7fe48aaf29407bfa3c6264bca91bc2b"
+      },
+      "after": {
+        "instructions": 962,
+        "rows": 115478,
+        "k": 17,
+        "zkirBytes": 30421,
+        "verifierBytes": 2745,
+        "verifierSha256": "be3d29f95b991ef4b1035f92e3c5bc499ffd4e95a70d40f4f5e828604484fa3d"
+      }
+    },
+    "issue_auth_grant_with_p256": {
+      "before": {
+        "instructions": 2999,
+        "rows": 236760,
+        "k": 18,
+        "zkirBytes": 89870,
+        "verifierBytes": 2745,
+        "verifierSha256": "a31e4d41cd832c9ff7348e0ab4fa125ab8fa2f8ff78b665801dfee245a1a7af0"
+      },
+      "after": {
+        "instructions": 3002,
+        "rows": 236770,
+        "k": 18,
+        "zkirBytes": 89954,
+        "verifierBytes": 2745,
+        "verifierSha256": "89d47612b80d2c01dc275ddd9cf302fc761dabdce4930dc3153c052116652158"
+      }
+    },
+    "issue_grant_v3_with_jubjub": {
+      "before": {
+        "instructions": 485,
+        "rows": 77573,
+        "k": 17,
+        "zkirBytes": 17651,
+        "verifierBytes": 2313,
+        "verifierSha256": "d05019ee3ceb69746d5143a464555cd66ef4018f57a7670ced2301df964a18a8"
+      },
+      "after": {
+        "instructions": 488,
+        "rows": 77583,
+        "k": 17,
+        "zkirBytes": 17735,
+        "verifierBytes": 2313,
+        "verifierSha256": "8b88960e9f54ea46b96274182cb20110a8cf7be6186035a7ff19ed708a5a9f5e"
+      }
+    },
+    "issue_grant_v3_with_k256": {
+      "before": {
+        "instructions": 593,
+        "rows": 117837,
+        "k": 17,
+        "zkirBytes": 20782,
+        "verifierBytes": 2745,
+        "verifierSha256": "be3393ddb75530ec01a6737c313061047f6e125e8142ddbc93ff5ffba9154145"
+      },
+      "after": {
+        "instructions": 596,
+        "rows": 117847,
+        "k": 17,
+        "zkirBytes": 20866,
+        "verifierBytes": 2745,
+        "verifierSha256": "a03e4d45eb3a486c375e4f45a1988040e2f8a22342acbb0479e7564de2154557"
+      }
+    },
+    "issue_grant_v3_with_p256": {
+      "before": {
+        "instructions": 2633,
+        "rows": 239149,
+        "k": 18,
+        "zkirBytes": 79249,
+        "verifierBytes": 2745,
+        "verifierSha256": "dfd7aa0aaf8dd91d7c9dd1cd80d9a28b01b4560358c93a751e6a0af8710a98d0"
+      },
+      "after": {
+        "instructions": 2636,
+        "rows": 239159,
+        "k": 18,
+        "zkirBytes": 79333,
+        "verifierBytes": 2745,
+        "verifierSha256": "975065205b4176410cd692c0420f85112ed6e27ba6c1f98ca706d4be303130b9"
+      }
+    },
+    "issue_grant_with_jubjub": {
+      "before": {
+        "instructions": 477,
+        "rows": 77558,
+        "k": 17,
+        "zkirBytes": 17152,
+        "verifierBytes": 2313,
+        "verifierSha256": "6f5b426ae208f9bc95c265b75c038b76e5ef59bf994155c5264e2206613e48c9"
+      },
+      "after": {
+        "instructions": 480,
+        "rows": 77568,
+        "k": 17,
+        "zkirBytes": 17236,
+        "verifierBytes": 2313,
+        "verifierSha256": "5483b63b310843beb9bfadb34d0361e0963bfa047ed3127825c41e5decbfdf7f"
+      }
+    },
+    "issue_grant_with_k256": {
+      "before": {
+        "instructions": 585,
+        "rows": 117822,
+        "k": 17,
+        "zkirBytes": 20283,
+        "verifierBytes": 2745,
+        "verifierSha256": "999d7c23de5a8e81d218f859b889c070df8cd83f3ec5512265c64b9d06791039"
+      },
+      "after": {
+        "instructions": 588,
+        "rows": 117832,
+        "k": 17,
+        "zkirBytes": 20367,
+        "verifierBytes": 2745,
+        "verifierSha256": "0cd9e3fae4521fc343cd5bed1ffe82d7bd9481f161e95a5442c46811b68c72b0"
+      }
+    },
+    "issue_grant_with_p256": {
+      "before": {
+        "instructions": 2625,
+        "rows": 239114,
+        "k": 18,
+        "zkirBytes": 78734,
+        "verifierBytes": 2745,
+        "verifierSha256": "3efff306a89f8ad064473ebbb2543cddd6a284f65e6b7ff5ae4f4f01b4f6e083"
+      },
+      "after": {
+        "instructions": 2628,
+        "rows": 239124,
+        "k": 18,
+        "zkirBytes": 78818,
+        "verifierBytes": 2745,
+        "verifierSha256": "712316e91128cd2e818f05680bfb2e29052dd4ea21b75968dd6c611ae32b7d9e"
+      }
+    },
+    "propose_rotation_with_jubjub": {
+      "before": {
+        "instructions": 176,
+        "rows": 47718,
+        "k": 16,
+        "zkirBytes": 5778,
+        "verifierBytes": 2313,
+        "verifierSha256": "bb27f015829ef6a266357d270584c70bf679ec711a6c2f105a82a51d600a7c94"
+      },
+      "after": {
+        "instructions": 161,
+        "rows": 47659,
+        "k": 16,
+        "zkirBytes": 5415,
+        "verifierBytes": 2313,
+        "verifierSha256": "f937afea6811b4a51625f01ef3c9fcd7b22b20a745d3e497e54c8b4614a6fc65"
+      }
+    },
+    "propose_rotation_with_k256": {
+      "before": {
+        "instructions": 284,
+        "rows": 87973,
+        "k": 17,
+        "zkirBytes": 8929,
+        "verifierBytes": 2745,
+        "verifierSha256": "95fd4ed2d042df0ba90e123ed1c1c209e86ed1ff73ac897af90077dbd16184c8"
+      },
+      "after": {
+        "instructions": 269,
+        "rows": 87916,
+        "k": 17,
+        "zkirBytes": 8559,
+        "verifierBytes": 2745,
+        "verifierSha256": "8e3d4c5dcf4d074606f1a141345bc8083c709a1c623cc149e93183f894d471e4"
+      }
+    },
+    "propose_rotation_with_p256": {
+      "before": {
+        "instructions": 2324,
+        "rows": 209265,
+        "k": 18,
+        "zkirBytes": 66717,
+        "verifierBytes": 2745,
+        "verifierSha256": "65c196adb9da58d2660a9b02f24141f6b326ae3410d1102b818419d98b3e1ef2"
+      },
+      "after": {
+        "instructions": 2309,
+        "rows": 209208,
+        "k": 18,
+        "zkirBytes": 66334,
+        "verifierBytes": 2745,
+        "verifierSha256": "7d28fe67e2eabf6fa139dd5da00e1a0ce06b6b850610ab14cd584e3d61463a16"
+      }
+    },
+    "publish_recovery_session_with_jubjub": {
+      "before": {
+        "instructions": 284,
+        "rows": 61207,
+        "k": 16,
+        "zkirBytes": 9169,
+        "verifierBytes": 2313,
+        "verifierSha256": "6cda7cb9ea58682ac333ebbdf4cdec6e4827fe66172ced569936371629232c1b"
+      },
+      "after": {
+        "instructions": 278,
+        "rows": 61188,
+        "k": 16,
+        "zkirBytes": 9001,
+        "verifierBytes": 2313,
+        "verifierSha256": "e1d7220ea108b146e0500f0f5c464e053b68ee5240d1a4cfb6e743481d8401ab"
+      }
+    },
+    "publish_recovery_session_with_k256": {
+      "before": {
+        "instructions": 394,
+        "rows": 102190,
+        "k": 17,
+        "zkirBytes": 12353,
+        "verifierBytes": 2889,
+        "verifierSha256": "9cbfc8fa64a5c4b9608fee9619d87a0904d0c405210a4736802ffaf3ff8fb2a9"
+      },
+      "after": {
+        "instructions": 388,
+        "rows": 102171,
+        "k": 17,
+        "zkirBytes": 12185,
+        "verifierBytes": 2889,
+        "verifierSha256": "092f8be90fc6a57c22a2b48fc51985cdfafebbc7c903bb9da16e53d98d2a0d2d"
+      }
+    },
+    "publish_recovery_session_with_p256": {
+      "before": {
+        "instructions": 2434,
+        "rows": 223482,
+        "k": 18,
+        "zkirBytes": 70396,
+        "verifierBytes": 2889,
+        "verifierSha256": "bbd1e02629c4280233603202ffeec4141988d715c8ff43b5356744c0a94901a7"
+      },
+      "after": {
+        "instructions": 2428,
+        "rows": 223463,
+        "k": 18,
+        "zkirBytes": 70225,
+        "verifierBytes": 2889,
+        "verifierSha256": "1c4b1680009f084de152f8bcd1ad9eec967c4bd034f0fa48cb31feb6abe43027"
+      }
+    },
+    "recover_cancel_with_jubjub": {
+      "before": {
+        "instructions": 186,
+        "rows": 43917,
+        "k": 16,
+        "zkirBytes": 5847,
+        "verifierBytes": 2313,
+        "verifierSha256": "cf536e1f4b11ae286d0f532faca18d81729a330c77375f7e46da3d0a8c34239c"
+      },
+      "after": {
+        "instructions": 180,
+        "rows": 43898,
+        "k": 16,
+        "zkirBytes": 5682,
+        "verifierBytes": 2313,
+        "verifierSha256": "8d71662f4052440ac9d62e4d2ae150fe92e39ff6ba0491429d345072c383deba"
+      }
+    },
+    "recover_cancel_with_k256": {
+      "before": {
+        "instructions": 294,
+        "rows": 84172,
+        "k": 17,
+        "zkirBytes": 8968,
+        "verifierBytes": 2745,
+        "verifierSha256": "c7868ea4b1ed761fd1ffd6f3976eb1a353528b6b16206da5905772d21f90379b"
+      },
+      "after": {
+        "instructions": 288,
+        "rows": 84153,
+        "k": 17,
+        "zkirBytes": 8800,
+        "verifierBytes": 2745,
+        "verifierSha256": "7325507afbbd6b562396409a7c6e16686eceb2e4a8dde66c02a2e6a70d0bd7dd"
+      }
+    },
+    "recover_cancel_with_p256": {
+      "before": {
+        "instructions": 2334,
+        "rows": 205464,
+        "k": 18,
+        "zkirBytes": 66788,
+        "verifierBytes": 2745,
+        "verifierSha256": "41d4076fc2b5cdb05b3f6666e3ccd6c4ed59fc8da092ef210b3ee136c9bb8ce6"
+      },
+      "after": {
+        "instructions": 2328,
+        "rows": 205445,
+        "k": 18,
+        "zkirBytes": 66617,
+        "verifierBytes": 2745,
+        "verifierSha256": "100f6b22fcc0c166f562c9cf83c4732cc4c078d3974829829ca27e0f147b6c4c"
+      }
+    },
+    "recover_finalise": {
+      "before": {
+        "instructions": 162,
+        "rows": 538,
+        "k": 10,
+        "zkirBytes": 4199,
+        "verifierBytes": 1353,
+        "verifierSha256": "0491d405a08f29cf1a8ef374f614378304310873023a9df3a02d664c97471ec3"
+      },
+      "after": {
+        "instructions": 156,
+        "rows": 519,
+        "k": 10,
+        "zkirBytes": 4034,
+        "verifierBytes": 1353,
+        "verifierSha256": "2adb9f3ca2c3656866c610e160c65cf6a83c326e8917c7725d3ed98c8f2a5bbf"
+      }
+    },
+    "recover_submit": {
+      "before": {
+        "instructions": 207,
+        "rows": 49421,
+        "k": 16,
+        "zkirBytes": 6236,
+        "verifierBytes": 2313,
+        "verifierSha256": "95ebcbdfeb8b2ecc57aafd88039565cec53b00285771b408367edde08a310e3f"
+      },
+      "after": {
+        "instructions": 207,
+        "rows": 49427,
+        "k": 16,
+        "zkirBytes": 6222,
+        "verifierBytes": 2313,
+        "verifierSha256": "159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927"
+      }
+    },
+    "remove_device_with_jubjub": {
+      "before": {
+        "instructions": 199,
+        "rows": 45849,
+        "k": 16,
+        "zkirBytes": 6246,
+        "verifierBytes": 2313,
+        "verifierSha256": "3e4ca188d712832d7b7d45f9180d0fbc281b28b8879340b47c9a5e63c0859841"
+      },
+      "after": {
+        "instructions": 184,
+        "rows": 45790,
+        "k": 16,
+        "zkirBytes": 5881,
+        "verifierBytes": 2313,
+        "verifierSha256": "899fbfff3406435fb61a41479b2da8b7ec0e7c2f3ebe6f463e2ab4852652e785"
+      }
+    },
+    "remove_device_with_k256": {
+      "before": {
+        "instructions": 307,
+        "rows": 86104,
+        "k": 17,
+        "zkirBytes": 9391,
+        "verifierBytes": 2745,
+        "verifierSha256": "f48bb3651a958fb434a025605a0aca149a123861ca374b0178cfde5334d46f0d"
+      },
+      "after": {
+        "instructions": 292,
+        "rows": 86047,
+        "k": 17,
+        "zkirBytes": 9021,
+        "verifierBytes": 2745,
+        "verifierSha256": "5db4e40ab7cc086369970c8d73acff5442e06a2a5c023c55d7921311390347ff"
+      }
+    },
+    "remove_device_with_p256": {
+      "before": {
+        "instructions": 2347,
+        "rows": 207416,
+        "k": 18,
+        "zkirBytes": 67262,
+        "verifierBytes": 2745,
+        "verifierSha256": "831586de0bc96e054b7743341034cadfee46b5f63cff4a9c5dc74620b3d5efd0"
+      },
+      "after": {
+        "instructions": 2332,
+        "rows": 207359,
+        "k": 18,
+        "zkirBytes": 66879,
+        "verifierBytes": 2745,
+        "verifierSha256": "93ec56aa2e0edfd9eef588a96391cc2e7c744cd873934ccc069fe498ab292389"
+      }
+    },
+    "revoke_all_grants_with_jubjub": {
+      "before": {
+        "instructions": 185,
+        "rows": 43907,
+        "k": 16,
+        "zkirBytes": 5713,
+        "verifierBytes": 2313,
+        "verifierSha256": "9cb5afbe4d49a4f8ae77826590381b1fda4de833f8d80b4f3e70785b4e4fcd0d"
+      },
+      "after": {
+        "instructions": 170,
+        "rows": 43848,
+        "k": 16,
+        "zkirBytes": 5356,
+        "verifierBytes": 2313,
+        "verifierSha256": "645c9a459ce437db947bcfe9205e88a4279de4b7857a11e028ea6c5525866ab2"
+      }
+    },
+    "revoke_all_grants_with_k256": {
+      "before": {
+        "instructions": 293,
+        "rows": 84162,
+        "k": 17,
+        "zkirBytes": 8841,
+        "verifierBytes": 2745,
+        "verifierSha256": "b9d79afd88651ac82ce85122b904df0457693c458b1b87c0eed64038a18c282e"
+      },
+      "after": {
+        "instructions": 278,
+        "rows": 84105,
+        "k": 17,
+        "zkirBytes": 8471,
+        "verifierBytes": 2745,
+        "verifierSha256": "23081f6c5f0022228bab5a88d70c363e841a01ab1b2cb1f653bbee4d2aa1fa9b"
+      }
+    },
+    "revoke_all_grants_with_p256": {
+      "before": {
+        "instructions": 2333,
+        "rows": 205454,
+        "k": 18,
+        "zkirBytes": 66668,
+        "verifierBytes": 2745,
+        "verifierSha256": "bb46a868144ad95a0d4e87e40056e6f4a5ee17869bb29e3b7ab2d0e133938a5d"
+      },
+      "after": {
+        "instructions": 2318,
+        "rows": 205397,
+        "k": 18,
+        "zkirBytes": 66285,
+        "verifierBytes": 2745,
+        "verifierSha256": "472ba161f37e9ac882cc51fe6b47ba802fde6711b10b63ca997a832141d9d38c"
+      }
+    },
+    "revoke_grant_with_jubjub": {
+      "before": {
+        "instructions": 345,
+        "rows": 44592,
+        "k": 16,
+        "zkirBytes": 12123,
+        "verifierBytes": 2313,
+        "verifierSha256": "aa4a1c3d07121d44e0739af214e0b91fefe4126cb974bcc88fa21075829df4d0"
+      },
+      "after": {
+        "instructions": 330,
+        "rows": 44533,
+        "k": 16,
+        "zkirBytes": 11753,
+        "verifierBytes": 2313,
+        "verifierSha256": "c26c9f8e7ea2fd9a1e95ec444457bab7afff9efc6bb9e51283ca4bcf9ab1139f"
+      }
+    },
+    "revoke_grant_with_k256": {
+      "before": {
+        "instructions": 453,
+        "rows": 84847,
+        "k": 17,
+        "zkirBytes": 15267,
+        "verifierBytes": 2745,
+        "verifierSha256": "fbd13e0d8149c7c599e61388fd1e212091279d1d041ddc0a1233b43863e9226c"
+      },
+      "after": {
+        "instructions": 438,
+        "rows": 84790,
+        "k": 17,
+        "zkirBytes": 14897,
+        "verifierBytes": 2745,
+        "verifierSha256": "6856f22cc63dd69ea23a4ed7aaf3f489c3a63073856666628327a880ab5a95b0"
+      }
+    },
+    "revoke_grant_with_p256": {
+      "before": {
+        "instructions": 2493,
+        "rows": 206139,
+        "k": 18,
+        "zkirBytes": 73551,
+        "verifierBytes": 2745,
+        "verifierSha256": "bc284563a8258eedc7f1bad4356556f652f19b62f21f6d69c81704ef0597ccbd"
+      },
+      "after": {
+        "instructions": 2478,
+        "rows": 206082,
+        "k": 18,
+        "zkirBytes": 73168,
+        "verifierBytes": 2745,
+        "verifierSha256": "6337de0e25f8a6defc023c8c9161730e03d748ecbf8b43566d3f67b4c0141106"
+      }
+    },
+    "rotate_enc_key_with_jubjub": {
+      "before": {
+        "instructions": 168,
+        "rows": 43960,
+        "k": 16,
+        "zkirBytes": 5413,
+        "verifierBytes": 2313,
+        "verifierSha256": "5a286f1bd4d1446c32d20d15326616e58b99c4123cd3a6584d5a53b3a0413241"
+      },
+      "after": {
+        "instructions": 162,
+        "rows": 43941,
+        "k": 16,
+        "zkirBytes": 5248,
+        "verifierBytes": 2313,
+        "verifierSha256": "748ca6c0024d7d705789025122b02d9a092bcd6a4a8bc242b9cb2f21021845b9"
+      }
+    },
+    "rotate_enc_key_with_k256": {
+      "before": {
+        "instructions": 276,
+        "rows": 84215,
+        "k": 17,
+        "zkirBytes": 8537,
+        "verifierBytes": 2745,
+        "verifierSha256": "9128f377b2fbeb5de4d317595fc3a303e64224b9c372f291805f7a06f002b9f2"
+      },
+      "after": {
+        "instructions": 270,
+        "rows": 84196,
+        "k": 17,
+        "zkirBytes": 8369,
+        "verifierBytes": 2745,
+        "verifierSha256": "c2ce373844ea421345813a4d9b081678f1689c3f554c8cdf41ec2424c9a8637a"
+      }
+    },
+    "rotate_enc_key_with_p256": {
+      "before": {
+        "instructions": 2316,
+        "rows": 205507,
+        "k": 18,
+        "zkirBytes": 66353,
+        "verifierBytes": 2745,
+        "verifierSha256": "6ad848beb104cae1959b308d954b618ad9885a2e3fc2c62c1db75504c5d7c800"
+      },
+      "after": {
+        "instructions": 2310,
+        "rows": 205488,
+        "k": 18,
+        "zkirBytes": 66182,
+        "verifierBytes": 2745,
+        "verifierSha256": "1a488c59cefa0c17f635e71a8175a41731e896f39aa0b5b7ef1d797945760b7b"
+      }
+    },
+    "withdraw_shielded_to_contract_with_grant_jubjub": {
+      "before": {
+        "instructions": 387,
+        "rows": 75901,
+        "k": 17,
+        "zkirBytes": 12619,
+        "verifierBytes": 2313,
+        "verifierSha256": "5881151662dc39f82e894394627a8e79dad4effebd1fc59e52ea89f5e4d8a92c"
+      },
+      "after": {
+        "instructions": 374,
+        "rows": 75852,
+        "k": 17,
+        "zkirBytes": 12295,
+        "verifierBytes": 2313,
+        "verifierSha256": "ac60740cd11c60a948c0e2a1baa14372d2a256b8d9cd0edb0d7b2bb836d7f3f8"
+      }
+    },
+    "withdraw_shielded_to_contract_with_grant_k256": {
+      "before": {
+        "instructions": 492,
+        "rows": 115628,
+        "k": 17,
+        "zkirBytes": 15651,
+        "verifierBytes": 2745,
+        "verifierSha256": "508c92a008b6d7f7bf93d9dd74889e8d8c9975e58a5815d6ec8d8a8885631e14"
+      },
+      "after": {
+        "instructions": 479,
+        "rows": 115579,
+        "k": 17,
+        "zkirBytes": 15327,
+        "verifierBytes": 2745,
+        "verifierSha256": "de6c7f0c7c762e2b7d2406e77b50945394f36d68f9862eddb6fc4c32ddfd1c71"
+      }
+    },
+    "withdraw_shielded_to_contract_with_grant_p256": {
+      "before": {
+        "instructions": 2542,
+        "rows": 238859,
+        "k": 18,
+        "zkirBytes": 74390,
+        "verifierBytes": 2745,
+        "verifierSha256": "f2df9061576b79d991fa7a7645c199e5fba54d694bc0095096701d6d8da009e0"
+      },
+      "after": {
+        "instructions": 2529,
+        "rows": 238810,
+        "k": 18,
+        "zkirBytes": 74055,
+        "verifierBytes": 2745,
+        "verifierSha256": "221b7c94aa210c403a8998a7557d99a63a91947d2d5d0c33f0c48bfada9ef1be"
+      }
+    },
+    "withdraw_shielded_to_contract_with_jubjub": {
+      "before": {
+        "instructions": 256,
+        "rows": 72978,
+        "k": 17,
+        "zkirBytes": 8549,
+        "verifierBytes": 2313,
+        "verifierSha256": "f663114af1e20942c73f8ac1ebcba5e9ed6c13c7c675029f5fcc1404206b83f6"
+      },
+      "after": {
+        "instructions": 241,
+        "rows": 72921,
+        "k": 17,
+        "zkirBytes": 8174,
+        "verifierBytes": 2313,
+        "verifierSha256": "ee2d52dbb8fa7590c9ea86abbf8f3cc44b570d781b8281c0e33d8bee2b90411e"
+      }
+    },
+    "withdraw_shielded_to_contract_with_k256": {
+      "before": {
+        "instructions": 364,
+        "rows": 111394,
+        "k": 17,
+        "zkirBytes": 11690,
+        "verifierBytes": 2745,
+        "verifierSha256": "0a9366aed62954408c1a9e5e3ed7845155f32c03b682f172ca6ec20af0c96907"
+      },
+      "after": {
+        "instructions": 349,
+        "rows": 111337,
+        "k": 17,
+        "zkirBytes": 11320,
+        "verifierBytes": 2745,
+        "verifierSha256": "7613d5c6d7e2c4aa1a3e87227473d3b147a262cfec168ddec90c43e533879d6f"
+      }
+    },
+    "withdraw_shielded_to_contract_with_p256": {
+      "before": {
+        "instructions": 2404,
+        "rows": 232686,
+        "k": 18,
+        "zkirBytes": 69722,
+        "verifierBytes": 2745,
+        "verifierSha256": "0b511369e874a3ca5a2b55bee224a96db5ba80e70f16a34d509fdb2dbe45ff93"
+      },
+      "after": {
+        "instructions": 2389,
+        "rows": 232629,
+        "k": 18,
+        "zkirBytes": 69339,
+        "verifierBytes": 2745,
+        "verifierSha256": "d2c50493c4edd9e0643c79d2f98e20de4986e86ce140bed8e740723b043f0c01"
+      }
+    },
+    "withdraw_shielded_with_grant_jubjub": {
+      "before": {
+        "instructions": 362,
+        "rows": 70172,
+        "k": 17,
+        "zkirBytes": 11725,
+        "verifierBytes": 2313,
+        "verifierSha256": "092d75662f2fec72c89b4926a92778fab7e60a27d774b1ed0ae13d956aeb96df"
+      },
+      "after": {
+        "instructions": 349,
+        "rows": 70123,
+        "k": 17,
+        "zkirBytes": 11401,
+        "verifierBytes": 2313,
+        "verifierSha256": "44bb6046b61661570951b27efa4f82d524fbdfc82ee5955cc5b5f8ea12a02ad0"
+      }
+    },
+    "withdraw_shielded_with_grant_k256": {
+      "before": {
+        "instructions": 467,
+        "rows": 109899,
+        "k": 17,
+        "zkirBytes": 14758,
+        "verifierBytes": 2745,
+        "verifierSha256": "012e1a72b452fd9882e84a6ba3139a5528d4a323995e308abe37615b305d9bbe"
+      },
+      "after": {
+        "instructions": 454,
+        "rows": 109850,
+        "k": 17,
+        "zkirBytes": 14434,
+        "verifierBytes": 2745,
+        "verifierSha256": "297063887eabab60317b9eaf7fdd332528d6ef75321f8bea85e655200976933b"
+      }
+    },
+    "withdraw_shielded_with_grant_p256": {
+      "before": {
+        "instructions": 2517,
+        "rows": 233110,
+        "k": 18,
+        "zkirBytes": 73458,
+        "verifierBytes": 2745,
+        "verifierSha256": "78950ad66f3f8df50e27607d73128e9ba1da499a77a8429be59fd48cf92bb0dc"
+      },
+      "after": {
+        "instructions": 2504,
+        "rows": 233061,
+        "k": 18,
+        "zkirBytes": 73125,
+        "verifierBytes": 2745,
+        "verifierSha256": "89eb682d0f3e7b89e1822f91282c8f83cdc89a3be79af89815bf8d0e0ece8998"
+      }
+    },
+    "withdraw_shielded_with_jubjub": {
+      "before": {
+        "instructions": 241,
+        "rows": 67249,
+        "k": 17,
+        "zkirBytes": 7890,
+        "verifierBytes": 2313,
+        "verifierSha256": "965edd295b95a7204adbec4e9e34af029ea1a9bf018c751a0f4fe704dcdcf237"
+      },
+      "after": {
+        "instructions": 226,
+        "rows": 67192,
+        "k": 17,
+        "zkirBytes": 7517,
+        "verifierBytes": 2313,
+        "verifierSha256": "72a66edcf6ae7d77e538f2b4783f70a808ca5a23fe7e65b0e614a8ff1aa55a62"
+      }
+    },
+    "withdraw_shielded_with_k256": {
+      "before": {
+        "instructions": 349,
+        "rows": 105665,
+        "k": 17,
+        "zkirBytes": 11031,
+        "verifierBytes": 2745,
+        "verifierSha256": "db26eb70d3dd7ebd44df7d91919081b641823eed0f3e470b049751d166605d17"
+      },
+      "after": {
+        "instructions": 334,
+        "rows": 105608,
+        "k": 17,
+        "zkirBytes": 10661,
+        "verifierBytes": 2745,
+        "verifierSha256": "398b6c1a90a09b2e2b97e5fcc525892d42570a459e1363ad5fdf25a0e7aa46c1"
+      }
+    },
+    "withdraw_shielded_with_p256": {
+      "before": {
+        "instructions": 2389,
+        "rows": 226977,
+        "k": 18,
+        "zkirBytes": 69036,
+        "verifierBytes": 2745,
+        "verifierSha256": "42e8ad98d9df1624c4b3160b769785461ed088f07b4a0e3e0f90aa73135ef5ac"
+      },
+      "after": {
+        "instructions": 2374,
+        "rows": 226920,
+        "k": 18,
+        "zkirBytes": 68653,
+        "verifierBytes": 2745,
+        "verifierSha256": "ea563e48c04f0ef55e255fc904673b40d51679052d4ca3f04977318ed8aa8511"
+      }
+    },
+    "withdraw_unshielded_to_contract_with_grant_jubjub": {
+      "before": {
+        "instructions": 319,
+        "rows": 42711,
+        "k": 16,
+        "zkirBytes": 9645,
+        "verifierBytes": 2313,
+        "verifierSha256": "0c6c8ea99fb6af9e82bc0b6b9c32e9873f77b6e4f6435b52e5f93fcdeaaca728"
+      },
+      "after": {
+        "instructions": 306,
+        "rows": 42662,
+        "k": 16,
+        "zkirBytes": 9321,
+        "verifierBytes": 2313,
+        "verifierSha256": "39d4ad852db50ddc446f1e1f38a9a8ea04f2e7881da7fbf696d581c85450f8db"
+      }
+    },
+    "withdraw_unshielded_to_contract_with_grant_k256": {
+      "before": {
+        "instructions": 424,
+        "rows": 82425,
+        "k": 17,
+        "zkirBytes": 12630,
+        "verifierBytes": 2745,
+        "verifierSha256": "e7cb33f62615e8aca9ac63f9a70548c3da93525acb9332cab6873e7d8cdde652"
+      },
+      "after": {
+        "instructions": 411,
+        "rows": 82376,
+        "k": 17,
+        "zkirBytes": 12307,
+        "verifierBytes": 2745,
+        "verifierSha256": "a2c7b7e3919a2fd43900459831da7eec33c318e2bc28ceb1047213c07e6cf290"
+      }
+    },
+    "withdraw_unshielded_to_contract_with_grant_p256": {
+      "before": {
+        "instructions": 2474,
+        "rows": 205656,
+        "k": 18,
+        "zkirBytes": 71210,
+        "verifierBytes": 2745,
+        "verifierSha256": "0071c3ce2fb5488f05e728e0911816693a26c2dafa41ddb2610f0b44258dbe11"
+      },
+      "after": {
+        "instructions": 2461,
+        "rows": 205607,
+        "k": 18,
+        "zkirBytes": 70875,
+        "verifierBytes": 2745,
+        "verifierSha256": "de4cbfb5bc78f0834f03bd96404b806284e140508931fbad0a730cb43b0e7c01"
+      }
+    },
+    "withdraw_unshielded_to_contract_with_jubjub": {
+      "before": {
+        "instructions": 244,
+        "rows": 46135,
+        "k": 16,
+        "zkirBytes": 7488,
+        "verifierBytes": 2313,
+        "verifierSha256": "0f677e7d3740f57d8f693b95fad94dec1e8dacfc3243c3f86cee4b8a2164c0a6"
+      },
+      "after": {
+        "instructions": 229,
+        "rows": 46076,
+        "k": 16,
+        "zkirBytes": 7117,
+        "verifierBytes": 2313,
+        "verifierSha256": "65e78b5e420add3c42b4db34e38e849aa1e017b662066cb4fe57561aa620bdbd"
+      }
+    },
+    "withdraw_unshielded_to_contract_with_k256": {
+      "before": {
+        "instructions": 354,
+        "rows": 86389,
+        "k": 17,
+        "zkirBytes": 10663,
+        "verifierBytes": 2745,
+        "verifierSha256": "10de86a51f8504ca97f9a58058e3de322dad7851b61c3a761cb07d66d70d06c3"
+      },
+      "after": {
+        "instructions": 339,
+        "rows": 86332,
+        "k": 17,
+        "zkirBytes": 10293,
+        "verifierBytes": 2745,
+        "verifierSha256": "5cf3b824a56628863fec22522b2886d6ad45a4f1eda4293aa986b6b72951b2b2"
+      }
+    },
+    "withdraw_unshielded_to_contract_with_p256": {
+      "before": {
+        "instructions": 2392,
+        "rows": 207698,
+        "k": 18,
+        "zkirBytes": 68583,
+        "verifierBytes": 2745,
+        "verifierSha256": "5d6d953859da2f56e7b7128e146f0e32de39b06272f41d9b4e1098013cd0b945"
+      },
+      "after": {
+        "instructions": 2377,
+        "rows": 207641,
+        "k": 18,
+        "zkirBytes": 68200,
+        "verifierBytes": 2745,
+        "verifierSha256": "1feeedb35614f8ed359698502c2cfe4db4bd3bc515dfe743d16326f145e5141b"
+      }
+    },
+    "withdraw_unshielded_with_grant_jubjub": {
+      "before": {
+        "instructions": 282,
+        "rows": 42629,
+        "k": 16,
+        "zkirBytes": 8716,
+        "verifierBytes": 2313,
+        "verifierSha256": "331db014b8c2f21fc81b6f516e2d66ea2340924fb10f7f0012068703f7cb82c9"
+      },
+      "after": {
+        "instructions": 269,
+        "rows": 42580,
+        "k": 16,
+        "zkirBytes": 8392,
+        "verifierBytes": 2313,
+        "verifierSha256": "b002cd23729abcf8d1635a4ccd6aed716c74deb85788165048884abae5a04569"
+      }
+    },
+    "withdraw_unshielded_with_grant_k256": {
+      "before": {
+        "instructions": 387,
+        "rows": 82344,
+        "k": 17,
+        "zkirBytes": 11701,
+        "verifierBytes": 2745,
+        "verifierSha256": "6df73c6d639d7c7347cc1f604a8b5eb959e1ba0140a7820867bcab21405cf4c9"
+      },
+      "after": {
+        "instructions": 374,
+        "rows": 82295,
+        "k": 17,
+        "zkirBytes": 11378,
+        "verifierBytes": 2745,
+        "verifierSha256": "2b128bad82d62fe71a71f1ed8eac5c79a79ddbd70dc6be50861e85bc9349872c"
+      }
+    },
+    "withdraw_unshielded_with_grant_p256": {
+      "before": {
+        "instructions": 2437,
+        "rows": 205575,
+        "k": 18,
+        "zkirBytes": 70238,
+        "verifierBytes": 2745,
+        "verifierSha256": "3e4f52e051ead32f885670feeac2606aeae4067d3e03ba6cec666db5f6527ac8"
+      },
+      "after": {
+        "instructions": 2424,
+        "rows": 205526,
+        "k": 18,
+        "zkirBytes": 69903,
+        "verifierBytes": 2745,
+        "verifierSha256": "a7a5a39b2bc3292a766c94a49804052de2f249918c04d7bc36396a7b8617568e"
+      }
+    },
+    "withdraw_unshielded_with_jubjub": {
+      "before": {
+        "instructions": 208,
+        "rows": 46054,
+        "k": 16,
+        "zkirBytes": 6547,
+        "verifierBytes": 2313,
+        "verifierSha256": "840082b66273ddf1b4db981f383c9ed768d9bc2c0c7064c3254b470272e3b793"
+      },
+      "after": {
+        "instructions": 193,
+        "rows": 45995,
+        "k": 16,
+        "zkirBytes": 6190,
+        "verifierBytes": 2313,
+        "verifierSha256": "c1b62118ac6b59a7be2145702df4fdc38900fd9bc9aa812d23f769a670cca133"
+      }
+    },
+    "withdraw_unshielded_with_k256": {
+      "before": {
+        "instructions": 316,
+        "rows": 86306,
+        "k": 17,
+        "zkirBytes": 9688,
+        "verifierBytes": 2745,
+        "verifierSha256": "b00a4f72fe04871f708a5b70b589ef1655a662263952654cefa14724a21b2fbb"
+      },
+      "after": {
+        "instructions": 301,
+        "rows": 86249,
+        "k": 17,
+        "zkirBytes": 9318,
+        "verifierBytes": 2745,
+        "verifierSha256": "b004566471471612059da1b03e4b86c524fe2c4dabb4629b5afbc8732e2450fd"
+      }
+    },
+    "withdraw_unshielded_with_p256": {
+      "before": {
+        "instructions": 2356,
+        "rows": 207618,
+        "k": 18,
+        "zkirBytes": 67601,
+        "verifierBytes": 2745,
+        "verifierSha256": "477199884876cc20599902efad34df41a2d9834206242ca93fe1d900d76d6fac"
+      },
+      "after": {
+        "instructions": 2341,
+        "rows": 207561,
+        "k": 18,
+        "zkirBytes": 67218,
+        "verifierBytes": 2745,
+        "verifierSha256": "d1368451d1c3af1447f06a369431c1982aa0f55b9bab2123c4bd8d30958eab56"
+      }
+    }
+  }
+}

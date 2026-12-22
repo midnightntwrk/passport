@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import {
   ChargedState,
   CompactTypeUnsignedInteger,
+  type EncodedZswapLocalState,
   StateValue,
   createConstructorContext,
   createCircuitContext,
@@ -22,7 +23,7 @@ import {
   proofDataIntoSerializedPreimage,
 } from '@midnight-ntwrk/compact-runtime';
 
-import { Contract, type Ledger, type JubjubPoint } from '../wallet/contract.js';
+import { Contract, type Ledger, type JubjubPoint, type Witnesses } from '../wallet/contract.js';
 import {
   recoveryKey,
   recoveryKeyHash,
@@ -63,6 +64,7 @@ export class AccountSim {
   now: number;
   lastProofPreimage?: Uint8Array;
   lastPublicTranscript?: unknown;
+  lastZswap?: EncodedZswapLocalState;
   private counters = new Map<JubjubDevice, bigint>();
 
   private constructor(opts: SimOptions) {
@@ -107,6 +109,19 @@ export class AccountSim {
     this.now += seconds;
   }
 
+  /** Simulate a prover ignoring the requested colour. Keep normal coin
+   * selection and consumption for the actual coin, scoped to this call. */
+  async withWitnessColor<T>(color: Uint8Array, call: () => Promise<T>): Promise<T> {
+    const witnesses: Witnesses<CoinStorePrivateState> = this.contract.witnesses;
+    const original = witnesses.held_coin;
+    witnesses.held_coin = ctx => original(ctx, color);
+    try {
+      return await call();
+    } finally {
+      witnesses.held_coin = original;
+    }
+  }
+
   async call(circuit: string, ...args: unknown[]): Promise<unknown> {
     const ctx = createCircuitContext<CoinStorePrivateState>({
       circuitId: circuit,
@@ -117,11 +132,12 @@ export class AccountSim {
       time: this.now,
     });
     const r = await this.impure[circuit](ctx, ...args);
+    this.lastZswap = r.context.callContext.currentZswapLocalState;
     const proof = r.context.callProofDataTrace.at(-1);
     this.lastPublicTranscript = proof?.publicTranscript;
-    if (proof) this.lastProofPreimage = proofDataIntoSerializedPreimage(
+    this.lastProofPreimage = proof ? proofDataIntoSerializedPreimage(
       proof.input, proof.output, proof.publicTranscript, proof.privateTranscriptOutputs, circuit,
-    );
+    ) : undefined;
     this.state = r.context.callContext.currentQueryContext.state;
     if (r.context.callContext.currentPrivateState !== undefined) {
       this.privateState = r.context.callContext.currentPrivateState;
@@ -134,9 +150,10 @@ export class AccountSim {
   }
 
   /** Set an unsigned field directly for boundary tests, preserving the rest of the ledger. */
-  setCounter(field: 'spec_version' | 'device_nonce' | 'round' | 'device_epoch' | 'grant_generation' | 'next_device_id', value: bigint): void {
+  setCounter(field: 'spec_version' | 'device_nonce' | 'round' | 'device_epoch' | 'grant_generation' | 'next_device_id' | 'grant_issuance' | 'view_revision' | 'recovery_revision', value: bigint): void {
     const [index, width] = {
       spec_version: [5, 4], device_nonce: [9, 8], round: [0, 8], device_epoch: [7, 4], grant_generation: [15, 4], next_device_id: [29, 4],
+      view_revision: [31, 8], recovery_revision: [32, 8], grant_issuance: [34, 8],
     }[field];
     const type = new CompactTypeUnsignedInteger((1n << BigInt(width * 8)) - 1n, width);
     const cell = StateValue.newCell({ alignment: type.alignment(), value: type.toValue(value) });

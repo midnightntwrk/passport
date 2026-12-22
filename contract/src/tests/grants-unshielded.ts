@@ -560,7 +560,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
   funding: {
     testId: 'grants-e4-funding',
     description:
-      'GRANTS-E4: the unshielded arm funded on node. A schema 9 account deployed in waves, both device arms live, '
+      'GRANTS-E4: the unshielded arm funded on node. A schema 10 account deployed in waves, both device arms live, '
       + 'a non-native color faucet-minted to the funding wallet and deposited into the account through deposit_unshielded, '
       + 'and the NIGHT arm skipped with its price',
     note:
@@ -580,7 +580,7 @@ const GROUP_META: Record<string, { testId: string; description: string; note: st
     note:
       'Every grant this suite spends under carries op_withdraw_unshielded over the color the mirror holds, and each is issued '
       + 'by a device seam that advances device nonce by exactly one and round by one. The records carry epoch = device_epoch, '
-      + 'gen = grant_generation, issued_at equal to the issuance round, nonce 0, and active. Two grants pin '
+      + 'gen = grant_generation, issued_at equal to the issuance serial, nonce 0, and active. Two grants pin '
       + 'a recipient at kind 1 (UserAddress): one to the funding wallet\'s own address, which the twin then pays, and one to '
       + 'another address, which is the negative control of the pin.',
   },
@@ -889,9 +889,9 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
 
   const l0 = await account.ledgerState();
   fundDetails.specVersion = l0.spec_version.toString();
-  if (l0.spec_version !== 9n) {
+  if (l0.spec_version !== 10n) {
     setVerdict('funding', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 9`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 10`);
   }
   fundDetails.initialLedger = snapshotOf(l0, color);
 
@@ -1012,7 +1012,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
       authNonceAfter: after.device_nonces.lookup(signer.deviceId).toString(),
       roundBefore: before.round.toString(),
       roundAfter: after.round.toString(),
-      issuedAtEqualsRound: rec.issued_at === after.round.toString(),
+      issuedAtMatchesSerial: rec.issued_at === after.grant_issuance.toString() && after.grant_issuance === before.grant_issuance + 1n,
       nonceIsZero: rec.nonce === '0',
       active: rec.active,
       opWithdrawUnshielded: rec.op_withdraw_unshielded,
@@ -1037,7 +1037,7 @@ await runScenario('grants-unshielded (GRANTS-E4: the unshielded grant twins on n
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: object_commit does not open to the scope the device signed over`);
     }
-    if (!row.issuedAtEqualsRound || !row.nonceIsZero || !row.active) {
+    if (!row.issuedAtMatchesSerial || !row.nonceIsZero || !row.active) {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: record fields wrong — ${JSON.stringify(row)}`);
     }

@@ -1,0 +1,44 @@
+{
+  "observedAt": "2026-12-22T08:37:22Z",
+  "repository": "midnightntwrk/passport",
+  "branch": "main",
+  "requiredStatusChecks": {
+    "strict": true,
+    "checks": [
+      {
+        "app_id": null,
+        "context": "scan"
+      },
+      {
+        "app_id": 1861,
+        "context": "DCO"
+      },
+      {
+        "app_id": 15368,
+        "context": "Reference regression"
+      }
+    ]
+  },
+  "enforceAdmins": true,
+  "requiredPullRequestReviews": {
+    "dismiss_stale_reviews": true,
+    "require_code_owner_reviews": true,
+    "require_last_push_approval": false,
+    "required_approving_review_count": 1
+  },
+  "appliedPullRequestCheck": {
+    "pullRequest": 360,
+    "head": "312cab464b68c2cc3976fdb0817899cfb9e45e67",
+    "requiredChecks": [
+      "Reference regression",
+      "scan",
+      "DCO"
+    ]
+  },
+  "verificationCommands": [
+    "gh api repos/midnightntwrk/passport/branches/main/protection",
+    "gh pr checks 360 --repo midnightntwrk/passport --required --json name,state,link",
+    "gh pr view 360 --repo midnightntwrk/passport --json headRefOid"
+  ],
+  "scope": "Reference regression was absent from main's required checks. Restoring the GitHub Actions check preserved scan, DCO, strict checks and the review settings. The proof/localnet workflow remains manual."
+}

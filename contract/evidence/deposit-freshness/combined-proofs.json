@@ -1,0 +1,142 @@
+{
+  "scope": "account proof generation only; synthetic tree indices do not establish native Zswap admission",
+  "sourceCommit": "b501a6867ec3af081e57130a18287223c409a453",
+  "cleanSource": true,
+  "toolchain": {
+    "compiler": "0.37.0",
+    "compilerCommit": "60d8bf03033698ffcad47d905f861fcfae639859",
+    "language": "0.29.0",
+    "runtime": "0.22.0",
+    "bundledZkir": "midnight-zkir 3.2.0",
+    "node": "v22.22.2"
+  },
+  "proofServer": "9.0.2",
+  "completeKeyedManifestSha256": "a4bf6d33fc01e0d54b041cf841a00e39b22a2935ace51f4b5f6dd37c564c7458",
+  "verifierRosterSha256": "1d6dd3233444f405d40613ad12795a633f84271f7bf01715bd207aba0b773b96",
+  "verifierCount": 73,
+  "batches": [
+    {
+      "arm": "jubjub",
+      "role": "grant",
+      "status": "PASS",
+      "proofs": [
+        "withdraw_shielded_to_contract_with_grant_jubjub change",
+        "withdraw_shielded_to_contract_with_grant_jubjub exact",
+        "withdraw_shielded_with_grant_jubjub change",
+        "withdraw_shielded_with_grant_jubjub exact"
+      ],
+      "startedAt": "2026-12-22T13:54:48.621Z",
+      "finishedAt": "2026-12-22T13:55:56.997Z",
+      "wallSecondsApprox": 68,
+      "rawLogSha256": "0dd1211468ce2610b41ed0da4a9c3a749b4e885838ed55cc9e3b99c42757ab1f",
+      "command": "node --import tsx src/tests/grants-offline.ts"
+    },
+    {
+      "arm": "jubjub",
+      "role": "owner",
+      "status": "PASS",
+      "proofs": [
+        "withdraw_shielded_to_contract_with_jubjub change",
+        "withdraw_shielded_to_contract_with_jubjub exact",
+        "withdraw_shielded_with_jubjub change",
+        "withdraw_shielded_with_jubjub exact"
+      ],
+      "startedAt": "2026-12-22T13:55:57.005Z",
+      "finishedAt": "2026-12-22T13:56:57.764Z",
+      "wallSecondsApprox": 61,
+      "rawLogSha256": "0da15b0a3dec3be355a5ec7ff0fd140179d5fbc2e9e7edbac764d6ab6545b266",
+      "command": "node --import tsx --test --test-reporter=tap --test-name-pattern=^withdraw_shielded src/tests/device-ids.ts"
+    },
+    {
+      "arm": "k256",
+      "role": "grant",
+      "status": "PASS",
+      "proofs": [
+        "withdraw_shielded_to_contract_with_grant_k256 change",
+        "withdraw_shielded_to_contract_with_grant_k256 exact",
+        "withdraw_shielded_with_grant_k256 change",
+        "withdraw_shielded_with_grant_k256 exact"
+      ],
+      "startedAt": "2026-12-22T13:56:57.765Z",
+      "finishedAt": "2026-12-22T13:58:20.811Z",
+      "wallSecondsApprox": 83,
+      "rawLogSha256": "4188b10200c463c06d27df32dfbf8ffc10ce44826c861935b4b7024fe7344611",
+      "command": "node --import tsx src/tests/grants-offline.ts"
+    },
+    {
+      "arm": "k256",
+      "role": "owner",
+      "status": "PASS",
+      "proofs": [
+        "withdraw_shielded_to_contract_with_k256 change",
+        "withdraw_shielded_to_contract_with_k256 exact",
+        "withdraw_shielded_with_k256 change",
+        "withdraw_shielded_with_k256 exact"
+      ],
+      "startedAt": "2026-12-22T13:58:20.811Z",
+      "finishedAt": "2026-12-22T13:59:39.627Z",
+      "wallSecondsApprox": 79,
+      "rawLogSha256": "e84031d52fd2948f41f759e499430f147a1aeb0cf3a699c53c9f920c8f28dd60",
+      "command": "node --import tsx --test --test-reporter=tap --test-name-pattern=^withdraw_shielded src/tests/device-ids.ts"
+    },
+    {
+      "arm": "p256",
+      "role": "grant",
+      "status": "PASS",
+      "proofs": [
+        "withdraw_shielded_to_contract_with_grant_p256 change",
+        "withdraw_shielded_to_contract_with_grant_p256 exact",
+        "withdraw_shielded_with_grant_p256 change",
+        "withdraw_shielded_with_grant_p256 exact"
+      ],
+      "startedAt": "2026-12-22T13:59:39.628Z",
+      "finishedAt": "2026-12-22T14:02:30.596Z",
+      "wallSecondsApprox": 171,
+      "rawLogSha256": "6f27a3d36ca4535b2aed710bbd1567d931731d8d03d14ba1643e0c4b536bd551",
+      "command": "node --import tsx src/tests/grants-offline.ts"
+    },
+    {
+      "arm": "p256",
+      "role": "owner",
+      "status": "PASS",
+      "proofs": [
+        "withdraw_shielded_to_contract_with_p256 change",
+        "withdraw_shielded_to_contract_with_p256 exact",
+        "withdraw_shielded_with_p256 change",
+        "withdraw_shielded_with_p256 exact"
+      ],
+      "startedAt": "2026-12-22T14:02:30.597Z",
+      "finishedAt": "2026-12-22T14:05:19.968Z",
+      "wallSecondsApprox": 169,
+      "rawLogSha256": "b061a70825b1e202b2fc56112c2439974fd18d5fcf5fe7d0f6532847c04c348c",
+      "command": "node --import tsx --test --test-reporter=tap --test-name-pattern=^withdraw_shielded src/tests/device-ids.ts"
+    }
+  ],
+  "proofCount": 24,
+  "proofIds": [
+    "withdraw_shielded_to_contract_with_grant_jubjub change",
+    "withdraw_shielded_to_contract_with_grant_jubjub exact",
+    "withdraw_shielded_to_contract_with_grant_k256 change",
+    "withdraw_shielded_to_contract_with_grant_k256 exact",
+    "withdraw_shielded_to_contract_with_grant_p256 change",
+    "withdraw_shielded_to_contract_with_grant_p256 exact",
+    "withdraw_shielded_to_contract_with_jubjub change",
+    "withdraw_shielded_to_contract_with_jubjub exact",
+    "withdraw_shielded_to_contract_with_k256 change",
+    "withdraw_shielded_to_contract_with_k256 exact",
+    "withdraw_shielded_to_contract_with_p256 change",
+    "withdraw_shielded_to_contract_with_p256 exact",
+    "withdraw_shielded_with_grant_jubjub change",
+    "withdraw_shielded_with_grant_jubjub exact",
+    "withdraw_shielded_with_grant_k256 change",
+    "withdraw_shielded_with_grant_k256 exact",
+    "withdraw_shielded_with_grant_p256 change",
+    "withdraw_shielded_with_grant_p256 exact",
+    "withdraw_shielded_with_jubjub change",
+    "withdraw_shielded_with_jubjub exact",
+    "withdraw_shielded_with_k256 change",
+    "withdraw_shielded_with_k256 exact",
+    "withdraw_shielded_with_p256 change",
+    "withdraw_shielded_with_p256 exact"
+  ]
+}

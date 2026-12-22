@@ -9,12 +9,11 @@ part of this CI baseline.
 
 | Lane | Trigger | Evidence and limits |
 |---|---|---|
-| **Reference regression** | Every pull request, pushes to `main`, merge groups, and manual dispatch | Fresh generated runtimes without keys, TypeScript, seven remediation suites, existing offline checks, and locked Rust tests. No proof or node-admission claim. |
+| **Reference regression** | Every pull request, pushes to `main`, merge groups, and manual dispatch | Fresh generated runtimes without keys, TypeScript, offline checks and locked Rust tests. No proof or node-admission claim. |
 | **Reference proof and localnet** | Manual dispatch only | Complete fresh reference keys, the keyed SDK assembly test, deployment-artefact checks, native-prover controls, a proof-verified grant-authenticated resolver on an in-memory ledger, and a three-process JubJub recovery journey on a fresh localnet. This is a bounded integration tier, not the full conformance matrix. |
 
 The fast workflow has no path or target-branch filter. This keeps its check
-available for stacked pull requests and the required-check policy configured
-on `main` on 2026/11/17.
+available for stacked pull requests and the required-check policy on `main`.
 The heavy workflow is deliberately manual and must not be configured as a
 required pull-request check. It has no automatic PR, push, or scheduled trigger.
 GitHub manual dispatch requires the workflow on the default branch; the local
@@ -26,11 +25,22 @@ compiled in 972 seconds in [one hosted run](https://github.com/midnightntwrk/pas
 and reached the previous twenty-minute limit in [another](https://github.com/midnightntwrk/passport/actions/runs/46840846399).
 The initial keyed fast run took about twelve minutes, including 507 seconds of
 compilation. A complete key build took 58 minutes before proving or localnet
-execution. Routine CI therefore omits key generation; the one SDK assembly
-case requiring a real verifier is an explicit separate test, not a skipped case.
-The remaining 491 TAP cases, 45 Rust tests, twelve runner controls, and additional
-script checks stay automatic. Per-module timings are retained in
-`compile-timings.jsonl`; current PR checks provide the revised measured duration.
+execution. Routine CI therefore omits key generation. SDK assembly checks
+that need real keys run separately in the manual workflow.
+
+The [regression runner](scripts/ci-reference.mjs) lists the automatic suites.
+For counts and timings, open the [Reference regression run](https://github.com/midnightntwrk/passport/actions/workflows/reference-regression.yml)
+for the revision under review. Its evidence artifact contains TAP and Rust
+test counts in `commands/*.json`, suite output in `logs/`, runner checks in
+`runner-controls.log` and module timings in `compile-timings.jsonl`.
+
+On pull requests, `test:unshielded-contract-offline` runs both the
+[payment tests](src/tests/unshielded-contract-payments.ts) and
+[ledger assembly and rebuild tests](src/tests/unshielded-contract-ledger.ts).
+The latter use three distinct verifier fixtures from the checked-in
+Schnorr wallet. The manual `test:unshielded-contract-keyed` run requires
+freshly generated account verifiers. Both runs simulate proving and submission.
+
 Local timing showed that the account compiler dominates even without keys.
 The hosted job therefore overlaps fresh compilation with single-worker native
 test builds. It generates and checks deterministic vectors first, then runs
@@ -78,10 +88,16 @@ and completion checks. TAP suites must report positive test counts with no
 failures, skipped tests, cancellations, or TODOs. Cargo must execute tests with
 no failures or ignored cases. Script suites have explicit completion markers.
 The runner rejects a zero-exit command that produces no expected test evidence.
-Both workflows first run twelve isolated subprocess controls for the runner,
+Both workflows first run isolated subprocess controls for the runner,
 including empty output, skipped tests, duplicate summaries, and timeouts.
 The deterministic grant vectors are checked for changes before native checks
 consume them.
+
+The required job includes `npm run test:deposit-freshness`. It prepares
+generated account calls, costs them with Ledger 9 and runs the original
+transcripts in verifying mode after intervening deposits. The TAP log
+distinguishes stale reads from an insufficient execution budget on a
+growing account. This checks execution without proving or paying fees.
 
 Both workflows retain evidence for 14 days, including failed runs. Manifests
 include source, lockfile, compiler, generated runtime, ZKIR, and key hashes.
@@ -90,9 +106,14 @@ Hashes bind evidence to a run; they do not prove independently reproducible
 proving-key bytes or establish consensus conformance.
 
 The localnet helper refuses existing project volumes, containers, or the
-reference private-state database. It starts the indexer only after node block
-production, verifies a matching indexed block, and captures service identities.
-The workflow allows 90 minutes for fresh keyed compilation and 150 minutes for the complete job. Cleanup
+reference private-state database. It runs proof controls and the in-memory
+registry with only the prover running. Registry batches queue provider calls
+to limit peak memory while preserving transaction boundaries and ledger
+verification. The helper then starts the node, waits for block production,
+starts the indexer, verifies a matching indexed block and captures service
+identities.
+The workflow allows 90 minutes for fresh keyed compilation and 210 minutes
+for the complete job, including 60 minutes for withdrawal proofs. Cleanup
 removes only this run's containers, network, volumes, and temporary private
 profiles. A fallback cleanup step also runs after failure or cancellation.
 
@@ -106,7 +127,7 @@ Only public receipts, command status records, and the native-control log are
 published from the localnet run. Guardian shares, vault keys, private profiles,
 LevelDB, and raw fixture/service output are kept outside the upload directory
 and removed. The fixture uses public development funding and local software
-guardian shares. External guardian authentication, P-256 proving, real-browser
+guardian shares. External guardian authentication, real-browser
 compatibility, and the complete localnet suite remain outside this lane.
 
 ## Reproduction
@@ -144,17 +165,41 @@ circuits, compiler pins, proof integration, or recovery. These paths have no
 automatic proof coverage unless someone explicitly runs that tier; a green
 routine PR check cannot substitute for it.
 
+## Manual shielded withdrawal coverage
+
+The manual lane repeats the grant and owner withdrawal tests with the
+loopback proof server. It requires an exact spend and a spend with change
+for each of the twelve account circuits. Each signing scheme runs in
+separate grant and owner batches. Each batch starts a fresh client and
+restarts the prover to release the previous batch's keys and buffers.
+The runner checks all four expected results before continuing. The public
+`localnet/shielded-withdrawals.json` records only the circuit and spend
+type. Refusals are assertions during local execution, before proving.
+The simulator uses synthetic coin indices, so this step does not test
+native spend proofs, ledger verification, node admission or payee claims.
+
+The [first schema 9 run](https://github.com/midnightntwrk/passport/actions/runs/50830303069)
+reached the grant-authentication step's 20-minute limit. The
+[next run](https://github.com/midnightntwrk/passport/actions/runs/51015080879)
+[completed the withdrawal proofs](evidence/shielded-withdrawals/README.md#account-proof-generation)
+and then failed inside grant authentication before its new 40-minute
+limit. For diagnosis, `localnet-commands.json` records the last registry
+transaction number, call count and phase when available. After a
+[subsequent run](https://github.com/midnightntwrk/passport/actions/runs/51043017266)
+stopped during grant withdrawal proofs, the runner also records the last
+withdrawal circuit, spend type, phase and a limited error category when
+available. On failure it checks whether Docker reported an out-of-memory
+kill of the prover. Raw test output stays private.
+
 ## Merge enforcement
 
-**Configured and verified on 2026/11/17; `TODO-CI-01` is complete.**
-The user added **Reference regression** to `main`'s required status checks,
-retaining `scan` and `DCO`. The new check is bound to GitHub Actions (app ID
-15368); branches must be up to date, and protection applies to administrators.
-The branch-protection API and `gh pr checks 210 --required` both confirm the
-requirement. The [configuration receipt](evidence/reference-ci-required-checks-2026-11-17.json)
-records this read-only verification separately from the earlier failing-source
-control. The workflow itself merged in #208 on 2026/11/11. Full proving and
-localnet remain manual and are not required PR checks.
+**Reference regression** was [required on 2026/11/17](evidence/reference-ci-required-checks-2026-11-17.json)
+but was missing when checked again on 2026/12/22. We restored the requirement
+on `main` and [verified it on PR #360](evidence/reference-ci-required-checks-2026-12-22.json)
+with the branch-protection API and `gh pr checks 360 --required`.
+GitHub Actions (app ID 15368) must report the result. The policy retains
+`scan`, `DCO`, up-to-date branches and enforcement for administrators.
+Full proving and localnet remain manual.
 
 Current validation and dependency state are recorded in the
 [remediation queue](../docs/plans/AUDIT-REMEDIATION.md).

@@ -96,6 +96,8 @@ circuit register_grant_issuer(grant_id: Bytes<32>, device_id: Uint<16>): [] {
            "grant already active");
     auth_grants.remove(id);
   }
+  assert(grant_issuance < 0xffffffffffffffff, "grant issuance exhausted");
+  grant_issuance = (grant_issuance + 1) as Uint<64>;
   grant_issuers.insert(id, disclose(device_id));
 }
 
@@ -103,7 +105,7 @@ circuit do_issue_auth_grant(device_id: Uint<16>, grant_id: Bytes<32>, expires_at
   const id = disclose(grant_id);
   register_grant_issuer(id, device_id);
   auth_grants.insert(id, AuthGrant {
-    epoch: device_epoch, gen: grant_generation, issued_at: round, nonce: 0,
+    epoch: device_epoch, gen: grant_generation, issued_at: grant_issuance, nonce: 0,
     active: true, expires_at: disclose(expires_at), policy: disclose(policy)
   });
 }

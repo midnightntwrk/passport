@@ -61,15 +61,8 @@ import { randomBytes } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 
-import {
-  transientHash,
-  degradeToTransient,
-  upgradeFromTransient,
-  convertBytesToUint,
-  CompactTypeVector,
-  CompactTypeField,
-  ChargedState, ContractState as RuntimeContractState,
-} from '@midnight-ntwrk/compact-runtime';
+import { predictChangeCoin, predictSentCoin } from './grant-coins.js';
+import { ChargedState, ContractState as RuntimeContractState } from '@midnight-ntwrk/compact-runtime';
 import { ContractState, Transaction } from '@midnightntwrk/ledger-v9';
 import {
   createUnprovenCallTx,
@@ -313,47 +306,6 @@ async function withConsoleCapture<T>(sink: string[], fn: () => Promise<T>): Prom
     console.log = original;
   }
 }
-
-// ── The standard library's nonce evolution (MIP section 6.5) ────────────────
-//
-// `send` derives both output coins' nonces from the input coin's nonce by
-// the kernel's nonce-evolution rule, so a grantee CAN precompute the change
-// coin's description before it proves. The two tags and the widths below are
-// read off the compiled contract (contracts/managed/account/contract/
-// index.js, the inlined `send`): the sent coin evolves under
-// "midnight:kernel:nonce_evolve" (28 bytes) and the change coin under
-// "midnight:kernel:nonce_evolve/2" (30 bytes), each hashed transiently with
-// the degraded input nonce. Predicting it is what makes the same-transaction
-// change append of Testing 10 realisable: the entry must be sealed BEFORE
-// the grantee signs, since the challenge binds it.
-
-const FIELD_MAX =
-  52435875175126190479447740508185965837690552500527637822603658699938581184512n;
-const NONCE_EVOLVE_SENT = 'midnight:kernel:nonce_evolve';
-const NONCE_EVOLVE_CHANGE = 'midnight:kernel:nonce_evolve/2';
-const VECTOR2_FIELD = new CompactTypeVector(2, CompactTypeField);
-
-function evolveNonce(tag: string, nonce: Uint8Array): Uint8Array {
-  const tagBytes = new TextEncoder().encode(tag);
-  return upgradeFromTransient(
-    transientHash(VECTOR2_FIELD as any, [
-      convertBytesToUint(FIELD_MAX, tagBytes.length, tagBytes, 'Field', '<standard library>'),
-      degradeToTransient(nonce),
-    ] as any),
-  );
-}
-
-const predictChangeCoin = (coin: PlainCoin, amount: bigint): PlainCoin => ({
-  nonce: evolveNonce(NONCE_EVOLVE_CHANGE, coin.nonce),
-  color: coin.color,
-  value: coin.value - amount,
-});
-
-const predictSentCoin = (coin: PlainCoin, amount: bigint): PlainCoin => ({
-  nonce: evolveNonce(NONCE_EVOLVE_SENT, coin.nonce),
-  color: coin.color,
-  value: amount,
-});
 
 // ── Small helpers ───────────────────────────────────────────────────────────
 
@@ -830,15 +782,15 @@ function setVerdict(name: string, verdict: Verdict): void {
 const GROUP_META: Record<string, { testId: string; description: string; note: string }> = {
   deploy: {
     testId: 'grants-e2-deploy',
-    description: 'Scoped grants Testing 6: the schema 9 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
+    description: 'Scoped grants Testing 6: the schema 10 roster deployed in waves, the maintenance authority retired after the last wave, and both device arms live',
     // `{waveCount}` is substituted by flushEvidence from the plan this run
     // actually followed, so the note can never disagree with the chain again.
-    note: 'The schema 9 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
+    note: 'The schema 10 roster deployed in {waveCount} waves within the per-block parameters, with the wave plan computed from the compiled artefacts and the authority counter read from chain before each maintenance wave; after the last wave the on-chain maintenance authority carries an empty committee at threshold 1, which no signature set can satisfy. The spec_version = 1 control of Testing item 6 was NOT run: it needs a compiled v1 build of the contract, which this tree does not carry. Hence PARTIAL.',
   },
   issue: {
     testId: 'grants-e2-issue',
     description: 'Scoped grants Testing 1 (first half): issuance across both device arms and both grantee arms; record fields, device nonce and round advance',
-    note: 'Seven grants issued across both device arms (k256 and jubjub) and both grantee arms. Every record carries epoch = device_epoch, gen = grant_generation, issued_at equal to the issuance round, nonce 0, and active; each issue advanced the signing device nonce by exactly one and advanced round.',
+    note: 'Seven grants issued across both device arms (k256 and jubjub) and both grantee arms. Every record carries epoch = device_epoch, gen = grant_generation, issued_at equal to the issuance serial, nonce 0, and active; each issue advanced the signing device nonce by exactly one and advanced round.',
   },
   spend: {
     testId: 'grants-e2-spend',
@@ -1075,14 +1027,14 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
   const l0 = await account.ledgerState();
   deployDetails.specVersion = l0.spec_version.toString();
   deployDetails.initialLedger = await snapshot(account);
-  if (l0.spec_version !== 9n) {
+  if (l0.spec_version !== 10n) {
     setVerdict('deploy', 'FAIL');
-    throw new Error(`spec_version ${l0.spec_version}, expected 9`);
+    throw new Error(`spec_version ${l0.spec_version}, expected 10`);
   }
   deployDetails.specVersion1Control =
     'NOT RUN. Testing item 6 also asks that a spec_version = 1 account be shown unable to gain grants. ' +
     'That control needs a compiled v1 (pre-grants) build of the contract, which this tree does not carry: ' +
-    'contracts/account.compact targets schema 9. ' +
+    'contracts/account.compact targets schema 10. ' +
     'The control is therefore outstanding, and the deploy leg of item 6 is reported without it.';
   setVerdict('deploy', 'PARTIAL');
 
@@ -1159,14 +1111,14 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       authNonceAfter: after.device_nonces.lookup(signer.deviceId).toString(),
       roundBefore: before.round.toString(),
       roundAfter: after.round.toString(),
-      issuedAtEqualsRound: rec.issued_at === after.round.toString(),
+      issuedAtMatchesSerial: rec.issued_at === after.grant_issuance.toString() && after.grant_issuance === before.grant_issuance + 1n,
       nonceIsZero: rec.nonce === '0',
       active: rec.active,
       epochMatchesDeviceEpoch: rec.epoch === after.device_epoch.toString(),
       genMatchesGeneration: rec.gen === after.grant_generation.toString(),
     };
     issued.push(row);
-    if (!row.issuedAtEqualsRound || !row.nonceIsZero || !row.active) {
+    if (!row.issuedAtMatchesSerial || !row.nonceIsZero || !row.active) {
       setVerdict('issue', 'FAIL');
       throw new Error(`grant ${name}: record fields wrong — ${JSON.stringify(row)}`);
     }
@@ -1179,7 +1131,7 @@ await runScenario('grants-conformance (scoped grants E2)', async () => {
       throw new Error(`grant ${name}: round did not advance`);
     }
     console.log(`  ✓ grant ${name} issued (${issuer} device → ${grantee.arm} grantee): ${tx.txId}`);
-    console.log(`    issued_at ${rec.issued_at} (issuance round), nonce 0, active`);
+    console.log(`    issued_at ${rec.issued_at} (issuance serial), nonce 0, active`);
     return { name, grantee, slot, id, salt, opening: openingOf(scope, salt, oh, slot), scope };
   }
 
