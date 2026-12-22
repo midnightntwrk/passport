@@ -95,6 +95,7 @@ import {
   scopeArgs,
   scopeDigest,
   assertIssueRules,
+  RECIPIENT_CONTRACT_ADDRESS,
   type AnyDevice,
   type Authorisation,
   deviceCallContext, type CallContext,
@@ -143,6 +144,14 @@ function grantTiming(options?: ShieldedGrantOptions): GrantPreflightOptions | un
   // The union permits a reader only with the complete timing branch. The
   // runtime preflight also validates every field for untyped callers.
   return options as GrantPreflightOptions;
+}
+
+function checkShieldedGrantAmount(amount: bigint): void {
+  if (amount <= 0n) throw new GrantPreflightError('invalid_amount', 'shielded grant amount must be positive');
+}
+
+function checkShieldedGrantContractRecipient(recipient: Uint8Array, account: Uint8Array): void {
+  if (equalBytes(recipient, account)) throw new GrantPreflightError('self_recipient', 'shielded grant recipient is self');
 }
 
 // The SDK persists the whole private snapshot after every successful call.
@@ -2102,6 +2111,9 @@ export class CustodyAccount {
     assertIssueRules(scope);
     // Retain the exact terms and salt through capability checks, consent, and asynchronous signing.
     scope = structuredClone(scope);
+    if (scope.opWithdrawShieldedToContract && scope.recipientKind === RECIPIENT_CONTRACT_ADDRESS) {
+      checkShieldedGrantContractRecipient(scope.recipient, this.addressBytes);
+    }
     scopeSalt = new Uint8Array(scopeSalt);
     const digest = scopeDigest(scopeSalt, scope);
     const issue = scope.opWithdrawUnshieldedToContract ? 'issueGrantV3' : 'issueGrant';
@@ -2337,6 +2349,7 @@ export class CustodyAccount {
     encPk?: Uint8Array,
     options?: ShieldedGrantOptions,
   ): Promise<SpendOutcome> {
+    checkShieldedGrantAmount(amount);
     return this.withSelectedSpend(color, options?.coinId, async (coin, submit) => {
       if (amount > coin.value) throw new Error('selected coin has insufficient value for this spend');
       const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), grantTiming(options));
@@ -2365,6 +2378,9 @@ export class CustodyAccount {
     encPk?: Uint8Array,
     options?: ShieldedGrantOptions,
   ): Promise<DirectSpendOutcome> {
+    checkShieldedGrantAmount(amount);
+    recipient = new Uint8Array(recipient);
+    checkShieldedGrantContractRecipient(recipient, this.addressBytes);
     return this.withSelectedSpend(color, options?.coinId, async (coin, submit) => {
       if (amount > coin.value) throw new Error('selected coin has insufficient value for this spend');
       const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), grantTiming(options));

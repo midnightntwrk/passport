@@ -2,8 +2,10 @@
 // manifest-checked deployment construction, ledger class conversion, and
 // wave-maintenance key decoding/signing. No proofs or network submission.
 import { recoveryKeyHash } from '../wallet/recovery-gate.js';
-import { versionString } from '@midnight-ntwrk/compact-runtime';
+import { ContractState as RuntimeState, versionString } from '@midnight-ntwrk/compact-runtime';
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { accountVerifierHashes } from '../wallet/account-bundle.js';
 import { createUnprovenDeployTxFromVerifierKeys } from '@midnightntwrk/midnight-js-contracts';
 import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import {
@@ -34,6 +36,9 @@ void runScenario('toolchain-offline', async () => {
     args: [zero32, zero32, recoveryKeyHash(JubjubDevice.generate().pk), new Uint8Array(64), 60n, 0n, zero32, new Uint8Array(32).fill(1)],
   }, encryptionPublicKey, config);
   const state = ContractState.deserialize(account.public.initialContractState.serialize());
+  const roster = new URL('../../evidence/shielded-withdrawals/verifier-hashes.json', import.meta.url);
+  assert.deepEqual(accountVerifierHashes(RuntimeState.deserialize(state.serialize())), JSON.parse(readFileSync(roster, 'utf8')),
+    'the keyed SDK deployment must match the published account verifier roster');
   assert.equal(account.era, 'v9');
   assert.ok(account.private.unprovenTx.serialize().length > 0);
   const control = await createUnprovenDeployTxFromVerifierKeys(

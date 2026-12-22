@@ -838,6 +838,11 @@ async function spendGrant(
 }
 ```
 
+The high-level wallet refuses zero shielded grant amounts and self-addressed
+shielded contract payments before requesting a signature. Issuance also
+refuses a contract pin to the account itself when the scope allows shielded
+contract payments.
+
 For a shielded twin, pass timing after the optional `encPk` argument, using
 `undefined` to select the encryption key from the checked ledger snapshot.
 For issuance, pass timing after `scopeSalt`. Missing node data or timing
@@ -892,15 +897,22 @@ Shielded grants also require the following before settlement.
   and a matching pin. The inbox records only change, so a payment to the
   account itself would leave the sent coin undiscoverable via the inbox.
 
+[MIP-0033 §6.2 step 5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L755-L768)
+specifies the coin bound and current encryption key. The positive amount
+and non-self contract destination are additional Passport profile rules
+for shielded grants. Clients following the accepted MIP alone can therefore
+submit requests that Passport refuses.
+
 A successful grant spend advances the grant nonce once and commits to
 `spent_prev + amount`. An exact spend leaves the inbox unchanged. A partial
 spend appends the signed `change_entry` once. The circuit cannot tell whether
-that ciphertext describes the actual change. Rejection leaves account state
-unchanged. The new amount and recipient rules apply only to shielded grants.
+that ciphertext describes the actual change.
 
 Run `npm run test:grants-offline` after compilation. [Reference CI](scripts/ci-reference.mjs)
-executes all six shielded grant circuits locally. The tests cover the sending
-account. They do not establish proof admission or a receiving contract's claim.
+executes all six shielded grant circuits locally. The simulator commits
+returned state only on success. Snapshots around each refusal detect in-place
+mutations of sender state. They cannot establish node rollback, proof
+admission or a receiving contract's claim.
 
 The [twelve withdrawal verifiers](evidence/shielded-withdrawals/README.md#reconnecting-to-a-pre-change-account)
 changed even though the signing bytes, ledger layout and `spec_version = 9`

@@ -24,8 +24,9 @@ historical copies; it does not maintain a second lifecycle register.
 | [Grant key authentication amendment](mips/mip-0033-grant-key-authentication-amendment.md) | Schema 6 implements caller-scoped grant authentication. The proposed extension covers on-chain use of grants held by the removed device's key. [Schema-6 implementation](https://github.com/midnightntwrk/passport/pull/233) · [Upstream review #230](https://github.com/midnightntwrk/passport/issues/230) |
 
 The [Passport shielded withdrawal rules](../../contract/README.md#shielded-withdrawal-rules)
-specify the local colour check for owners and grantees and the amount and
-contract-recipient restrictions on shielded grants.
+specify the local colour check for owners and grantees. Positive amounts
+and restrictions on self-addressed contract transfers extend MIP-0033
+§6.2 step 5 for the Passport profile only.
 
 The broader [circuit-artefact reproducibility draft (PR #172)](https://github.com/midnightntwrk/passport/pull/172)
 is reviewed separately and is not included here. It extends beyond published

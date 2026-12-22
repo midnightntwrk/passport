@@ -2295,10 +2295,10 @@ circuit check_spend_scope(
   return new_spent;
 }
 
-// Additional shielded grant checks after scope validation and before
-// settlement. A zero spend could churn coins even at the cumulative cap.
-// Only change is appended to the inbox, so the sent output must not be
-// addressed to this account, even when a wildcard or pin admits it.
+// MIP-0033 step 5, before any custody chip (GR-7). R7 bounds the whole coin
+// the grantee can consume. The current key prevents rotation orphaning change.
+// Passport also rejects zero spends (coin churn at the cap) and self payments
+// (only change reaches the inbox), even if a wildcard or pin admits them.
 circuit check_shielded_grant_bounds(
   coin:               QualifiedShieldedCoinInfo,
   max_coin_value:     Uint<128>,

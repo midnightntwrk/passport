@@ -14,7 +14,7 @@ import { AccountBundleError, accountBundleId, accountVerifierHashes, readAccount
 import { allCircuits } from '../wallet/wave-deploy.js';
 import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
-  type AnyGrantee } from '../wallet/signer.js';
+  RECIPIENT_CONTRACT_ADDRESS, RECIPIENT_ZSWAP_COIN_PUBLIC_KEY, type AnyGrantee } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
@@ -103,6 +103,41 @@ for (const arm of arms) for (const twin of twins) {
     assert.equal(f.state.ledgerReads, 2); assert.equal(f.state.headReads, 2);
   });
 }
+
+for (const arm of arms) {
+  test(`${arm}: zero and self shielded grant spends fail before coin selection or signing`, async () => {
+    const { account, grantee, opening, state, options } = fixture(arm);
+    const change = new Uint8Array(192);
+    state.onCoin = () => assert.fail('unexpected coin selection');
+    await assert.rejects(account.withdrawShieldedWithGrant(grantee, opening, b(6), b(5), 0n, change, undefined, options),
+      expectCode('invalid_amount'));
+    await assert.rejects(account.withdrawShieldedToContractWithGrant(grantee, opening, b(6), b(5), 0n, change, undefined, options),
+      expectCode('invalid_amount'));
+    await assert.rejects(account.withdrawShieldedToContractWithGrant(grantee, opening, account.addressBytes.slice(), b(5), 1n, change, undefined, options),
+      expectCode('self_recipient'));
+    assert.equal(state.signs, 0);
+    assert.equal(state.submissions, 0);
+  });
+}
+
+test('shielded grant issuance refuses only the self contract pin before signing', async t => {
+  const { account, state, options } = fixture();
+  (account as any).requireUseCounter = async () => ({ counter: 0n, epoch: 2n });
+  const device = deviceAtId(new JubjubDevice(31n), 0n);
+  const sign = t.mock.method(device, 'sign');
+  const terms = { withdrawShieldedToContract: true, color: b(5), cap: 10n, expiresAt: 0n,
+    recipient: account.addressBytes.slice(), readPkHash: b(9) };
+  const pinned = spendScope({ ...terms, recipientKind: RECIPIENT_CONTRACT_ADDRESS });
+  await assert.rejects(account.issueGrant(device, b(2), pinned, b(3), options), expectCode('self_recipient'));
+  assert.equal(sign.mock.callCount(), 0);
+  assert.equal(state.submissions, 0);
+  await account.issueGrant(device, b(2), { ...pinned, recipient: b(6) }, b(3), options);
+  // The same bytes in a coin public key do not address the account.
+  const user = spendScope({ ...terms, withdrawShielded: true, recipientKind: RECIPIENT_ZSWAP_COIN_PUBLIC_KEY });
+  await account.issueGrant(device, b(4), user, b(5), options);
+  assert.equal(sign.mock.callCount(), 2);
+  assert.equal(state.submissions, 2);
+});
 
 test('explicit never-expiring grants still check liveness, but never read clocks', async () => {
   for (const twin of twins) {
@@ -383,11 +418,21 @@ test('bundle ID is stable for the recorded schema 8 deployment regardless of key
   assert.equal(accountBundleId(Object.fromEntries(Object.entries(verifierHashes).reverse())), expected);
 });
 
-test('bundle ID identifies the schema 9 deployment before the shielded withdrawal changes', () => {
+test('schema 9 bundle IDs differ only in the twelve shielded withdrawal verifiers', () => {
   const receipt = new URL('../../evidence/schema-9/receipt.json', import.meta.url);
   const { verifiers } = JSON.parse(readFileSync(receipt, 'utf8')).deployment;
-  const hashes = Object.fromEntries(verifiers.map(({ circuit, sha256 }) => [circuit, sha256]));
-  assert.equal(accountBundleId(hashes), 'sha256:c4c61882a74baf85c154c1f3d893296051d8e5fa75a107d9a6ff3d43e7116d22');
+  const before = Object.fromEntries(verifiers.map(({ circuit, sha256 }) => [circuit, sha256]));
+  const hashes = new URL('../../evidence/shielded-withdrawals/verifier-hashes.json', import.meta.url);
+  const after: Record<string, string> = JSON.parse(readFileSync(hashes, 'utf8'));
+  assert.equal(accountBundleId(before), 'sha256:c4c61882a74baf85c154c1f3d893296051d8e5fa75a107d9a6ff3d43e7116d22');
+  assert.equal(accountBundleId(after), 'sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e');
+  const ids = Object.keys(after).sort();
+  assert.equal(ids.length, 73);
+  assert.deepEqual(ids, Object.keys(before).sort());
+  assert.deepEqual(ids.filter(id => before[id] !== after[id]), arms.flatMap(arm => [
+    `withdraw_shielded_with_${arm}`, `withdraw_shielded_to_contract_with_${arm}`,
+    `withdraw_shielded_with_grant_${arm}`, `withdraw_shielded_to_contract_with_grant_${arm}`,
+  ]).sort());
 });
 
 test('bundle IDs cover arbitrary operation names and require lowercase SHA-256 digests', () => {
@@ -437,7 +482,8 @@ test('connect identifies the deployed verifier bundle before accessing private s
     Object.entries(keys).map(([id, key]) => [id, createHash('sha256').update(key).digest('hex')])));
   const localId = bundleId(local);
   const touch = t.mock.fn(() => { throw new Error('reached private state'); });
-  const connect = (installed: Record<string, Uint8Array | undefined>, getVerifierKey = async (id: string) => local[id]) => {
+  const connect = (installed: Record<string, Uint8Array | undefined>, getVerifierKey = async (id: string) => local[id],
+    privateStateId?: string) => {
     const live = new ContractState();
     live.data = sim.state;
     for (const [id, verifier] of Object.entries(installed)) live.setOperation(id, operation(verifier));
@@ -449,7 +495,7 @@ test('connect identifies the deployed verifier bundle before accessing private s
       },
       zkConfigProvider: { getVerifierKey, getArtifactRuntimeVersion: async () => '0.22.0' },
       privateStateProvider: { forContract: touch, set: touch },
-    }, compiled, sim.addressHex);
+    }, compiled, sim.addressHex, undefined, { privateStateId });
   };
 
   async function checkDifference(installed: typeof local, missing: string[], extra: string[], mismatched: string[]) {
@@ -457,7 +503,11 @@ test('connect identifies the deployed verifier bundle before accessing private s
     const fetched: string[] = [];
     await assert.rejects(connect(installed, async id => { fetched.push(id); return local[id]; }), error => {
       assert.ok(error instanceof AccountBundleError);
-      assert.ok(error.message.includes(`requires account bundle ${required}`));
+      assert.equal(error.name, 'AccountBundleError');
+      assert.equal(error.message, `This deployment requires account bundle ${required}. Local bundle ${localId}.`
+        + (mismatched.length ? ` Different verifiers for ${mismatched.join(', ')}.` : '')
+        + (missing.length ? ` Missing on chain (${missing.join(', ')}).` : '')
+        + (extra.length ? ` Extra on chain (${extra.join(', ')}).` : ''));
       assert.equal(error.requiredBundleId, required);
       assert.equal(error.localBundleId, localId);
       assert.notEqual(localId, required);
@@ -481,6 +531,8 @@ test('connect identifies the deployed verifier bundle before accessing private s
   await checkDifference(partial, missingIds, [], []);
   await checkDifference({ ...local, ...extra }, [], extraIds, []);
   await checkDifference({ ...partial, ...extra, ...swapped }, missingIds, extraIds, [deposit, grant]);
+  await assert.rejects(connect({ ...local, ...swapped }, undefined, 'saved-account'), AccountBundleError);
+  assert.equal(touch.mock.callCount(), 0);
 
   const cause = new Error('missing local verifier file');
   await assert.rejects(connect(local, async id => {
@@ -488,6 +540,8 @@ test('connect identifies the deployed verifier bundle before accessing private s
     return local[id];
   }), error => {
     assert.ok(error instanceof AccountBundleError);
+    assert.equal(error.name, 'AccountBundleError');
+    assert.equal(error.message, `This deployment requires account bundle ${localId}. Could not load local verifiers for ${deposit}.`);
     assert.equal(error.requiredBundleId, localId);
     assert.equal(error.localBundleId, undefined);
     assert.deepEqual(error.mismatchedCircuitIds, []);
@@ -502,6 +556,10 @@ test('connect identifies the deployed verifier bundle before accessing private s
     return local[id];
   }), error => {
     assert.ok(error instanceof AccountBundleError);
+    assert.equal(error.name, 'AccountBundleError');
+    assert.equal(error.message, `This deployment requires account bundle ${bundleId(mixed)}.`
+      + ` Could not load local verifiers for deposit_shielded, ${deposit}. Different verifiers for ${grant}.`
+      + ' Missing on chain (deposit_shielded, rotate_enc_key_with_k256). Extra on chain (__proto__, future_op).');
     assert.equal(error.requiredBundleId, bundleId(mixed));
     assert.equal(error.localBundleId, undefined);
     assert.deepEqual(error.missingCircuitIds, missingIds);

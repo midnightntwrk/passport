@@ -59,7 +59,13 @@ time and node admission were outside this measurement.
 
 The [schema 9 localnet receipt](../schema-9/receipt.json) records all 73
 baseline verifier hashes. The twelve rebuilt baseline withdrawal keys match
-the receipt. Replacing those twelve entries gives the revised bundle ID.
+the receipt. The [revised roster](verifier-hashes.json) maps each of the 73
+circuit names to the SHA-256 digest of its raw `.verifier` file. Run
+`npm run test:grant-preflight` in `contract/` after compilation to reproduce
+both IDs from the receipts and verify that only the twelve withdrawal
+digests changed. This comparison needs no proving keys. With a full keyed
+build, `npm run test:toolchain-offline` also checks every verifier installed
+in the SDK's initial deployment state against the revised roster.
 
 The [bundle ID](../../src/wallet/account-bundle.ts) hashes the UTF-8 JSON
 array of `[circuitName, lowercaseVerifierSha256]` pairs sorted by circuit
