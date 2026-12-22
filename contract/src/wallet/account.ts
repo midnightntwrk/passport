@@ -27,10 +27,10 @@ import { checkAccountBundle } from './account-bundle.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, isSubmissionFailure, submitWithDustRetry } from './dust-retry.js';
 export { CallApprovalConsumed, CallGuardFailed, CallRebuildExhausted, type ApprovalChange, type RebuildOptions } from './rebuild.js';
-import { rebuildSettings, submitWithRebuild, type ApprovalChange, type RebuildOptions } from './rebuild.js';
+import { rebuildSettings, submitWithRebuild, type ApprovalChange, type FailedBlock, type RebuildOptions } from './rebuild.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnightntwrk/midnight-js-contracts';
-import type { ContractStateRead, PositionedRecord } from '@midnightntwrk/midnight-js-types';
+import type { BlockHashConfig, ContractStateRead, PositionedRecord } from '@midnightntwrk/midnight-js-types';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { catchError, defer, filter, firstValueFrom, map, timeout, type Observable } from 'rxjs';
 
@@ -930,9 +930,10 @@ export class CustodyAccount {
 
   // ── Ledger reads ──────────────────────────────────────────────────────────
 
-  async ledgerState(): Promise<Ledger> {
-    const state = await queryContractState(this.providers.publicDataProvider, this.address);
-    if (!state) throw new Error(`no contract state found at ${this.address}`);
+  /** The ledger at the indexer's latest block, or at `at`. */
+  async ledgerState(at?: BlockHashConfig): Promise<Ledger> {
+    const state = await queryContractState(this.providers.publicDataProvider, this.address, ...(at ? [at] : []));
+    if (!state) throw new Error(`no contract state found at ${this.address}${at ? ` in block ${at.blockHash}` : ''}`);
     return readAccountLedger(state.data);
   }
 
@@ -2022,7 +2023,8 @@ export class CustodyAccount {
    * - CallApprovalConsumed: `change` names what moved. After 'epoch' or
    *   'removed' this device is no longer enrolled. After any other change,
    *   call again if `pending_recovery` is true.
-   * - CallGuardFailed: the ledger read failed; nothing was resubmitted.
+   * - CallGuardFailed: the ledger at the failed attempt's block could not be
+   *   read; nothing was resubmitted.
    */
   async recoverCancel(device: EnrolledDevice, options: RebuildOptions = {}): Promise<RecoverCancelResult> {
     const deviceId = checkedDeviceId(device.deviceId);
@@ -2033,8 +2035,9 @@ export class CustodyAccount {
       ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).recoverCancel(ctx, device.pk), counter);
     const name = `recover_cancel_with_${auth.arm}`;
-    const approvalChange = async (): Promise<ApprovalChange | undefined> => {
-      const current = await this.ledgerState();
+    const approvalChange = async ({ blockHash }: FailedBlock): Promise<ApprovalChange | undefined> => {
+      // At the failed receipt's block: the indexer's latest read can lag behind it.
+      const current = await this.ledgerState({ type: 'blockHash', blockHash });
       // The challenge also binds the signing-time recovery revision. Checked
       // after the device's own fields, so this device's landed cancel stays 'nonce'.
       return deviceApprovalChange(current, deviceId, epoch, ctx.authNonce, entry)

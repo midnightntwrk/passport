@@ -51,8 +51,9 @@ export class CallApprovalConsumed extends Error {
 }
 
 /**
- * The ledger read after a failed attempt threw (`guardError`), so nothing was
- * resubmitted. `cause` is the failed attempt's error.
+ * The ledger at the failed attempt's block could not be read (`guardError`):
+ * the read threw, or the receipt names no block. Nothing was resubmitted.
+ * `cause` is the failed attempt's error.
  */
 export class CallGuardFailed extends Error {
   constructor(
@@ -61,7 +62,7 @@ export class CallGuardFailed extends Error {
     readonly guardError: unknown,
     cause: unknown,
   ) {
-    super(`${circuitId}: ledger read failed after a failed attempt; not resubmitted`, { cause });
+    super(`${circuitId}: ledger read at the failed attempt's block failed; not resubmitted`, { cause });
     this.name = 'CallGuardFailed';
   }
 }
@@ -72,6 +73,9 @@ export interface RebuildOptions {
   /** Called before each rebuild; `attempt` counts rebuilds from 1. Its errors and rejections are ignored. */
   onRebuild?(event: { circuitId: string; attempt: number; transactionId?: string }): void;
 }
+
+/** The block of a failed attempt's receipt. */
+export interface FailedBlock { blockHash: string; blockHeight: number }
 
 /** Validated options; `fallbackBound` applies when `maxRebuilds` is unset. Throws RangeError. */
 export function rebuildSettings(options: RebuildOptions, fallbackBound = 3): { maxRebuilds: number } {
@@ -89,24 +93,29 @@ export function rebuildSettings(options: RebuildOptions, fallbackBound = 3): { m
  * returns undefined and is never rebuilt: a refusal, and a record with any
  * other status, whose outcome is unknown.
  */
-export function recordedFailure(error: unknown): { transactionId?: string } | undefined {
+export function recordedFailure(error: unknown): { transactionId?: string } & Partial<FailedBlock> | undefined {
   if (!hasErrorCode(error, CONTRACTS_ERROR_CODES.TX_FAILED)) return undefined;
   const record = 'record' in error ? error.record : undefined;
   if (typeof record !== 'object' || record === null || !('status' in record)) return undefined;
   if (record.status !== FailEntirely && record.status !== FailFallible) return undefined;
-  return 'txId' in record && typeof record.txId === 'string' ? { transactionId: record.txId } : {};
+  return {
+    ...('txId' in record && typeof record.txId === 'string' ? { transactionId: record.txId } : {}),
+    ...('blockHash' in record && typeof record.blockHash === 'string' ? { blockHash: record.blockHash } : {}),
+    ...('blockHeight' in record && typeof record.blockHeight === 'number' ? { blockHeight: record.blockHeight } : {}),
+  };
 }
 
 /**
  * Re-run `invoke` after each attempt the node recorded as failed, while
  * `approvalChange` reports nothing moved, up to `maxRebuilds` times
- * (default 3). `invoke` runs inside the DUST retry. Any other error is
- * rethrown unchanged.
+ * (default 3). `approvalChange` gets the failed receipt's block and must
+ * read state there: a latest read can lag behind the receipt. `invoke` runs
+ * inside the DUST retry. Any other error is rethrown unchanged.
  */
 export async function submitWithRebuild<T>(
   circuitId: string,
   invoke: () => Promise<T>,
-  approvalChange: () => Promise<ApprovalChange | undefined>,
+  approvalChange: (failedAt: FailedBlock) => Promise<ApprovalChange | undefined>,
   options: RebuildOptions = {},
 ): Promise<{ result: T; rebuilds: number }> {
   const { maxRebuilds } = rebuildSettings(options);
@@ -118,11 +127,11 @@ export async function submitWithRebuild<T>(
       const failed = recordedFailure(error);
       if (!failed) throw error;
       if (failed.transactionId) transactionIds.push(failed.transactionId);
-      // The SDK waited for the indexer to hold the record. Assumed, not shown on
-      // a node: this read then sees that block.
       let change: ApprovalChange | undefined;
       try {
-        change = await approvalChange();
+        const { blockHash, blockHeight } = failed;
+        if (blockHash === undefined || blockHeight === undefined) throw new Error('the failed receipt names no block');
+        change = await approvalChange({ blockHash, blockHeight });
       } catch (guardError) {
         throw new CallGuardFailed(circuitId, [...transactionIds], guardError, error);
       }

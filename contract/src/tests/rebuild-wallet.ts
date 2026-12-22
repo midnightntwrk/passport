@@ -37,7 +37,7 @@ const digest = (tag: string, i: number) => new Uint8Array(createHash('sha256').u
  */
 const record = (status: string, txId?: string) => ({
   era: 'v9', tx: undefined, status, ...(txId === undefined ? {} : { txId, identifiers: [txId] }), txHash: 'hash',
-  blockHash: 'block', blockHeight: 1, blockTimestamp: 0, blockAuthor: null, indexerId: 1, protocolVersion: 1,
+  blockHash: txId === undefined ? 'block' : `block-${txId}`, blockHeight: 1, blockTimestamp: 0, blockAuthor: null, indexerId: 1, protocolVersion: 1,
   fees: { paidFees: '1', estimatedFees: '1' }, unshielded: [],
   segmentStatusMap: new Map([[0, SegmentSuccess], [1, SegmentFail]]),
 });
@@ -99,10 +99,13 @@ const TX_FAILED = 'MIDNIGHT_JS_C_TX_FAILED';
 const coded = (fields: object) => Object.assign(new Error('foreign copy'), { code: TX_FAILED, ...fields });
 
 const accepted: [string, unknown, unknown][] = [
-  ['a TxFailedError recorded as FailFallible', recorded()('tx-a', 'c'), { transactionId: 'tx-a' }],
-  ['a TxFailedError recorded as FailEntirely', recorded(FailEntirely)('tx-b', 'c'), { transactionId: 'tx-b' }],
-  ['a TxFailedError whose record has no transaction id', new TxFailedError('call', record(FailFallible) as never, { circuitId: 'c' }), {}],
-  ['an Error from another SDK copy carrying the code and a failed record', coded({ record: record(FailFallible, 'tx-c') }), { transactionId: 'tx-c' }],
+  ['a TxFailedError recorded as FailFallible', recorded()('tx-a', 'c'), { transactionId: 'tx-a', blockHash: 'block-tx-a', blockHeight: 1 }],
+  ['a TxFailedError recorded as FailEntirely', recorded(FailEntirely)('tx-b', 'c'), { transactionId: 'tx-b', blockHash: 'block-tx-b', blockHeight: 1 }],
+  ['a TxFailedError whose record has no transaction id', new TxFailedError('call', record(FailFallible) as never, { circuitId: 'c' }),
+    { blockHash: 'block', blockHeight: 1 }],
+  ['an Error from another SDK copy carrying the code and a failed record', coded({ record: record(FailFallible, 'tx-c') }),
+    { transactionId: 'tx-c', blockHash: 'block-tx-c', blockHeight: 1 }],
+  ['an Error with the code and a failed record that names no block', coded({ record: { status: FailFallible, txId: 'tx-l' } }), { transactionId: 'tx-l' }],
 ];
 
 const rejected: [string, unknown][] = [
@@ -142,6 +145,45 @@ test('submitWithRebuild with no options stops after three rebuilds', async () =>
   assert.ok(error instanceof CallRebuildExhausted);
   assert.deepStrictEqual({ invocations, attempts: error.attempts, transactionIds: error.transactionIds },
     { invocations: 4, attempts: 4, transactionIds: ['tx-1', 'tx-2', 'tx-3', 'tx-4'] });
+});
+
+test('submitWithRebuild hands the guard the block of each failed receipt', async () => {
+  const blocks: unknown[] = [];
+  let invocations = 0;
+  const { rebuilds } = await submitWithRebuild('c', async () => {
+    if (++invocations <= 2) throw recorded()(`tx-${invocations}`, 'c');
+    return 'landed';
+  }, async failedAt => { blocks.push(failedAt); return undefined; });
+  assert.equal(rebuilds, 2);
+  assert.deepStrictEqual(blocks, [{ blockHash: 'block-tx-1', blockHeight: 1 }, { blockHash: 'block-tx-2', blockHeight: 1 }]);
+});
+
+for (const [label, fields] of [
+  ['no block hash', { blockHeight: 1 }],
+  ['no block height', { blockHash: 'block' }],
+] as const) {
+  test(`submitWithRebuild stops with CallGuardFailed, without a guard read, when the failed receipt has ${label}`, async () => {
+    const thrown = coded({ record: { status: FailFallible, txId: 'tx-1', ...fields } });
+    let invocations = 0, guardReads = 0;
+    const error = await submitWithRebuild('c', async () => {
+      invocations++;
+      throw thrown;
+    }, async () => { guardReads++; return undefined; }).then(() => assert.fail('resolved'), (e: unknown) => e);
+    assert.ok(error instanceof CallGuardFailed);
+    assert.deepStrictEqual(
+      { invocations, guardReads, transactionIds: error.transactionIds, guardError: (error.guardError as Error).message },
+      { invocations: 1, guardReads: 0, transactionIds: ['tx-1'], guardError: 'the failed receipt names no block' });
+    assert.equal(error.cause, thrown);
+  });
+}
+
+test('ledgerState at a block queries the provider at that block and rejects a missing state', async () => {
+  const calls: unknown[][] = [];
+  const providers = { publicDataProvider: { queryContractState: async (...args: unknown[]) => { calls.push(args); return null; } } };
+  const account = Reflect.construct(CustodyAccount, ['aa', new Uint8Array(32), providers, 'test', {}]) as CustodyAccount;
+  await assert.rejects(account.ledgerState({ type: 'blockHash', blockHash: 'b7' }), /^Error: no contract state found at aa in block b7$/);
+  await assert.rejects(account.ledgerState(), /^Error: no contract state found at aa$/);
+  assert.deepStrictEqual(calls, [['aa', { type: 'blockHash', blockHash: 'b7' }], ['aa']]);
 });
 
 // ── recoverCancel fixture ────────────────────────────────────────────────────
@@ -222,10 +264,11 @@ async function fixture(t: TestContext, key?: AnyDevice) {
     ...sim.recoverSubmitArgs(recoveryKey, JubjubDevice.generate(), JubjubDevice.generate().pk, BigInt(sim.now)));
   await submitRecovery();
   const sign = t.mock.method(device, 'sign');
-  const log = { builds: 0, submissions: 0, guardReads: 0, args: [] as unknown[][], circuits: [] as string[] };
+  const log = { builds: 0, submissions: 0, guardReads: 0, guardBlocks: [] as unknown[], args: [] as unknown[][], circuits: [] as string[] };
   let respond: Respond = lands;
   let beforeBuild = async (_build: number) => {};
   let guardError: unknown;
+  let laggingLatest: Ledger | undefined;
   const callTx = new Proxy({}, { get: (_, circuit: string) => async (...args: unknown[]) => {
     log.builds++;
     log.args.push(args);
@@ -238,12 +281,15 @@ async function fixture(t: TestContext, key?: AnyDevice) {
   const providers = { privateStateProvider: { forContract() { return this; }, get: async () => sim.privateState,
     set: async (_id: string, state: CoinStorePrivateState) => { sim.privateState = state; } } };
   const account = Reflect.construct(CustodyAccount, [bytesToHex(sim.address), sim.address, providers, 'test', { callTx }]) as CustodyAccount;
-  account.ledgerState = async () => {
+  // A read at a block sees the simulator's state. A read with no block is the
+  // indexer's latest, which `lagLatest` holds back.
+  account.ledgerState = async at => {
     if (log.builds > 0) {
       log.guardReads++;
+      log.guardBlocks.push(at);
       if (guardError) throw guardError;
     }
-    return sim.ledger();
+    return at || !laggingLatest ? sim.ledger() : laggingLatest;
   };
   await account.resolveUseCounter(device);
   const hint = account.deviceCounterHint(device);
@@ -256,6 +302,7 @@ async function fixture(t: TestContext, key?: AnyDevice) {
     respondWith(next: Respond) { respond = next; },
     beforeBuild(hook: (build: number) => Promise<void>) { beforeBuild = hook; },
     failGuard(error: unknown) { guardError = error; },
+    lagLatest(ledger: Ledger) { laggingLatest = ledger; },
     cancel: (options?: RebuildOptions) => account.recoverCancel(device, options),
   };
 }
@@ -579,6 +626,20 @@ for (const [label, newRecovery, revisions] of [
     counterHint(f, '0');
   });
 }
+
+test("another device's veto behind a lagging latest read is seen at the failed block, at a bound of zero", async t => {
+  const f = await fixture(t, JubjubDevice.generate());
+  f.lagLatest(f.before);
+  f.respondWith(movesThenFails(async sim => {
+    await sim.authorised('recover_cancel', (ctx, d) => jubjubChallenges.recoverCancel(ctx, d.pk), []);
+  }));
+  const error = await rejection(f.cancel({ maxRebuilds: 0 }));
+  assert.ok(error instanceof CallApprovalConsumed);
+  assert.equal(error.change, 'revision');
+  assert.deepStrictEqual({ builds: f.log.builds, guardBlocks: f.log.guardBlocks },
+    { builds: 1, guardBlocks: [{ type: 'blockHash', blockHash: 'block-tx-1' }] });
+  assert.equal(f.sim.ledger().pending_recovery, false);
+});
 
 test('a consumed approval at a bound of zero reports the change, not exhaustion', async t => {
   const f = await fixture(t);

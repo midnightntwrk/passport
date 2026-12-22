@@ -661,7 +661,8 @@ This proposal does not bound these rebuilds. The Passport reference
 wallet rebuilds a recovery cancel with the same approval after an
 attempt the node recorded with a failed status, by default up to
 sixteen times, while the device's epoch, nonce and entry and the
-recovery revision are unchanged. If one of them moved, it stops
+recovery revision are unchanged at the failed receipt's block. If one
+of them moved, or that block cannot be read, it stops
 without resubmitting and reports which. After that, `pending_recovery`
 true means a recovery is pending now and needs a new cancel from an
 enrolled device. It rethrows a refused or dropped submission, a

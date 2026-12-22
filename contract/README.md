@@ -110,10 +110,12 @@ schema change and remaining limitations.
 
 ### Rebuilding a recovery veto
 
-`recoverCancel` signs once. After an attempt the node recorded with a
-failed status, it reads the ledger. If nothing the approval was signed
-over has moved, it builds, proves and submits the cancel again with the
-same approval.
+`recoverCancel` signs once. After an attempt the node recorded as
+`FailEntirely` or `FailFallible`, it reads the ledger at that receipt's
+block, because the indexer's latest read can lag behind it. If nothing
+the approval was signed over has moved, it builds, proves and submits
+the cancel again with the same approval. A record with any other status
+is an unknown outcome and is rethrown.
 
 - It rebuilds up to 16 times by default (`maxRebuilds`). A recorded
   failure is charged ([node evidence](DEPOSIT-FRESHNESS.md#transcript-and-node-evidence)),
@@ -143,9 +145,9 @@ same approval.
 
 | Error | Thrown when | What the caller does |
 |---|---|---|
-| `CallRebuildExhausted` | Every attempt up to the cap was recorded as failed. At the last ledger read the device's epoch, nonce and entry and the recovery revision were unchanged, so the approval is unconsumed. | Call `recoverCancel` again, which reads the ledger and asks the device to sign again, or pass a higher `maxRebuilds`. |
+| `CallRebuildExhausted` | Every attempt up to the cap was recorded as failed. At the last failed attempt's block the device's epoch, nonce and entry and the recovery revision were unchanged, so the approval is unconsumed. | Call `recoverCancel` again, which reads the ledger and asks the device to sign again, or pass a higher `maxRebuilds`. |
 | `CallApprovalConsumed` | After a recorded failure, something the approval was signed over moved. `change` names it. Nothing is resubmitted. | Act on `change` as listed below. |
-| `CallGuardFailed` | The ledger read after a recorded failure threw. The error carries the failed attempt, the read error and the transaction IDs so far. | Call `recoverCancel` again once the indexer answers. |
+| `CallGuardFailed` | The ledger at the failed attempt's block could not be read: the read threw, or the receipt named no block. The error carries the failed attempt, the read error and the transaction IDs so far. | Call `recoverCancel` again once the indexer answers. |
 
 `change` is checked in this order:
 
