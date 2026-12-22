@@ -570,6 +570,9 @@ export class CustodyAccount {
     activate: (device: AnyDevice, salt: Uint8Array) => Promise<unknown>;
     finish: () => CustodyAccount;
   }> {
+    // The device derives its own boot commitment, and a device from another
+    // build may not check its envelope.
+    if (initialDevice.arm === 'k256') requireK256DeviceEnvelope(initialDevice);
     const birth = recoveryAtBirth(opts?.recovery);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();

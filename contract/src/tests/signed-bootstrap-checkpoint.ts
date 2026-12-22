@@ -307,18 +307,28 @@ for (const mode of ['fixed', 'passkey'] as const) for (const supplied of [true, 
 const compiledAccount = CompiledContract.make('account', Contract).pipe(CompiledContract.withWitnesses(makeWitnesses()),
   CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))));
 const reportingEnvelope1 = k256DeviceReportingEnvelope(new K256Device(17n), 1n);
+// A device from a build that admitted envelope 1: its own bootCommitment
+// derives under that id without a check.
+const selfDerivingEnvelope1: K256Device = Object.create(reportingEnvelope1, { bootCommitment: {
+  value: (salt: Uint8Array) => pureCircuits.derive_boot_commitment_with_k256(salt, reportingEnvelope1.pk, 1n),
+} });
 
-test('a k256 device that reports envelope 1 is refused before a deployment is submitted', async () => {
-  const recovery = { recoveryPk: new JubjubDevice(23n).pk, wrap: new Uint8Array(64), vetoWindowSeconds: 77n };
-  const f = transport();
-  f.setSubmit(async () => { throw new Error('captured deployment'); });
-  const deploy = (device: K256Device) =>
-    CustodyAccount.deployDormant(f.providers, compiledAccount, device, generateEncKeyPair(), { recovery });
-  await assert.rejects(deploy(reportingEnvelope1), deviceEnvelopeError);
-  assert.equal(f.submitted.length, 0);
-  await assert.rejects(deploy(new K256Device(17n)), error => String((error as Error).cause).includes('captured deployment'));
-  assert.equal(f.submitted.length, 1);
-});
+for (const [behaviour, envelope1] of [
+  ['reports envelope 1', reportingEnvelope1],
+  ['derives its own envelope-1 boot commitment', selfDerivingEnvelope1],
+] as const) {
+  test(`a k256 device that ${behaviour} is refused before a deployment is submitted`, async () => {
+    const recovery = { recoveryPk: new JubjubDevice(23n).pk, wrap: new Uint8Array(64), vetoWindowSeconds: 77n };
+    const f = transport();
+    f.setSubmit(async () => { throw new Error('captured deployment'); });
+    const deploy = (device: K256Device) =>
+      CustodyAccount.deployDormant(f.providers, compiledAccount, device, generateEncKeyPair(), { recovery });
+    await assert.rejects(deploy(envelope1), deviceEnvelopeError);
+    assert.equal(f.submitted.length, 0);
+    await assert.rejects(deploy(new K256Device(17n)), error => String((error as Error).cause).includes('captured deployment'));
+    assert.equal(f.submitted.length, 1);
+  });
+}
 
 test('a k256 device that reports envelope 1 is refused before an activation is dispatched', async () => {
   const device = new K256Device(17n), salt = new Uint8Array(32).fill(1), dispatched: unknown[][] = [];
