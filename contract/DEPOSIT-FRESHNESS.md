@@ -66,7 +66,7 @@ the account and included modules. The separate control contract is unchanged.
 | Order within a block | Finalised block, transaction and action positions. Count only committed segments. Indexed snapshots can skip intermediate rounds. |
 | Authorising a device | Current device entry and nonce, signing domain and operation-specific versions. Confirming rotation keeps the ID and nonce sequence. |
 | Encryption key, owner inbox backfill, read grants | `view_revision` advances even if a key is repeated. Only grants with read access bind it on issue. |
-| Guardian session and successor | `recovery_revision` and, on publication and submission, `view_revision`. Veto and finalisation contend on the pending attempt. Neither trusts an observed round. |
+| Guardian session and successor | `recovery_revision`; publication and submission also bind the current `view_revision`. Veto and finalisation contend on the pending attempt. Neither trusts an observed round. |
 | Issuing in either map | The next `grant_issuance`. Store the serial in the existing `issued_at` slot. Use the prior record, generation, epoch and issuer rules when checking owner approval. |
 | Using or revoking | Read `issued_at` from the record for the selected ID. Use signs the grant nonce. Revocation targets the issuance and remains usable across a spend, although its transaction reads the record and may need rebuilding. |
 | Client caches and discovery | Validate layout, `spec_version`, deployment keys and network. Keep inbox cursors on `inbox_count`, never on the observer round. |

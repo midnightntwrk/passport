@@ -1,6 +1,6 @@
 {
-  "candidateSource": "d7857e9a41789506e17249b13110eab19c14a4cc",
-  "baselineSource": "cde399595e062a215e205067fe98bc8f00e44ba3",
+  "candidateSource": "7c52bdb52551bac0d225c212d6abc5996e580437",
+  "baselineSource": "7c5c2fad3559ebaa897ad4f4367efb628ff8a485",
   "compiler": "0.37.0",
   "compilerCommit": "60d8bf03033698ffcad47d905f861fcfae639859",
   "runtime": "0.22.0",
@@ -12,11 +12,11 @@
   },
   "transcript": {
     "command": "npm run test:deposit-freshness",
-    "startedAt": "2026-12-21T19:12:48.687Z",
-    "completedAt": "2026-12-21T19:13:03.025Z",
+    "startedAt": "2026-12-22T13:15:57.716Z",
+    "completedAt": "2026-12-22T13:16:08.196Z",
     "passed": 17,
     "failed": 0,
-    "tapSha256": "a969114e3106c5420a8ece62735dbff9f6c0b2176d92307034aea55e1f6bb89f"
+    "tapSha256": "0f1421d95a98ab0888456772569f797c0d121fd3d482ec07c3b72fd2885070be"
   },
   "baselineControl": {
     "test": "funded veto after five one-unit deposits",
