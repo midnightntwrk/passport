@@ -31,6 +31,7 @@ import { unboundedGas } from './replay.js';
 import { runScenario, sleep, step, waitForLedger } from './runner.js';
 
 const MAX_DEPOSITS = 12;
+const FINALITY_TIMEOUT_MS = 120_000;
 // The SDK stamps the call intent's TTL when it builds the call, so the held cancel needs a TTL that outlasts the hold.
 const HOLD_TTL_SECONDS = Number(process.env.GAS_RETRY_HOLD_TTL_SECONDS ?? '600');
 const windowSeconds = 3600n;
@@ -38,6 +39,23 @@ const now = () => BigInt(Math.floor(Date.now() / 1000));
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 const view = (l: Ledger) => ({ deviceNonce: l.device_nonces.lookup(0n), recoveryRevision: l.recovery_revision,
   pendingRecovery: l.pending_recovery, round: l.round, colours: l.unshielded_balances.size(), inboxCount: l.inbox_count });
+
+async function nodeRpc(method: string, params: unknown[]): Promise<any> {
+  const response = await fetch(CONFIG.node, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }) });
+  return (await response.json()).result;
+}
+
+/** The node's finalised height once it covers `height`, or the last height seen when the wait runs out. */
+async function finalisedHeightCovering(height: number): Promise<number> {
+  const deadline = Date.now() + FINALITY_TIMEOUT_MS;
+  for (;;) {
+    const header = await nodeRpc('chain_getHeader', [await nodeRpc('chain_getFinalizedHead', [])]);
+    const finalised = Number.parseInt(header.number, 16);
+    if (finalised >= height || Date.now() > deadline) return finalised;
+    await sleep(2_000);
+  }
+}
 
 type Providers = Pick<MidnightProviders, 'walletProvider' | 'midnightProvider' | 'publicDataProvider'>;
 type AnyTransaction = Transaction<any, any, any>;
@@ -319,13 +337,27 @@ async function scenario(): Promise<void> {
       const state = await queryContractState(pdp, account.address, { type: 'blockHash', blockHash: recorded.blockHash });
       atBlock = afterFailedAttempt.atBlock = state ? view(readAccountLedger(state.data)) : null;
     }
+    // The receipt of the transaction the wallet returned, the account at its block, and finality of both receipts.
+    const landed = result && attempts.find(a => a.finalized?.txId === result.txId)?.finalized;
+    let atLandedBlock: ReturnType<typeof view> | null | undefined, finalisedHeight: number | null = null;
+    if (landed) {
+      const state = await queryContractState(pdp, account.address, { type: 'blockHash', blockHash: landed.blockHash });
+      atLandedBlock = state ? view(readAccountLedger(state.data)) : null;
+      finalisedHeight = await finalisedHeightCovering(Math.max(landed.blockHeight, recorded?.blockHeight ?? 0))
+        .catch(error => { details.finalityError = String(error); return null; });
+    }
+    details.landed = { resultTxId: result?.txId ?? null, receipt: landed ?? null, atBlock: atLandedBlock ?? null, finalisedHeight };
 
     const typed = (details.walletError as { name: string } | undefined)?.name;
     const outcome = classify({ predicted: prediction.segment, attempts, rebuildEvents, rebuilds: result?.rebuilds,
       failure: failure === undefined ? undefined
         : { name: (failure as Error)?.name ?? 'an error', typed, recorded: recordedFailure(failure) !== undefined },
-      nonceBefore, nonceAtFailedBlock: atBlock?.deviceNonce });
+      nonceBefore, nonceAtFailedBlock: atBlock?.deviceNonce, resultTxId: result?.txId,
+      atLandedBlock: atLandedBlock && atLandedBlock.deviceNonce !== undefined
+        ? { deviceNonce: atLandedBlock.deviceNonce, pendingRecovery: atLandedBlock.pendingRecovery } : null,
+      finalisedHeight });
     if (outcome.firstFailure) details.firstFailure = outcome.firstFailure;
+    if (outcome.landing) details.landing = outcome.landing;
     if (outcome.verdict === 'FAIL') {
       errorCode = outcome.errorCode;
       summary = outcome.summary;

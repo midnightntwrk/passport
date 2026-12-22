@@ -819,11 +819,18 @@ const scenarioAttempt = (over: Partial<ScenarioAttempt> = {}): ScenarioAttempt =
 });
 const finalised = (status: string, segments: [number, string][], txId = 'tx1') =>
   ({ finalized: { txId, status, segments, blockHeight: 7, blockHash: 'b', fees: {} } } as unknown as Partial<ScenarioAttempt>);
-// The first attempt failed and the wallet rebuilt once; the second landed.
-const rebuiltOnce = (first: Partial<ScenarioAttempt>, over: Partial<Outcome> = {}): Outcome => ({
-  predicted: 'fallible', attempts: [scenarioAttempt(first), scenarioAttempt({ held: false, submitted: 'tx2' })],
+const landedReceipt = (status: string = SucceedEntirely, txId = 'tx2', blockHeight = 8) =>
+  ({ finalized: { txId, status, segments: [[0, SegmentSuccess], [1, SegmentSuccess]], blockHeight, blockHash: 'b2', fees: {} } } as unknown as Partial<ScenarioAttempt>);
+// The first attempt failed at block 7 and the wallet rebuilt once. The second landed at block 8, both final.
+const rebuiltOnce = (first: Partial<ScenarioAttempt>, over: Partial<Outcome> = {}, second = landedReceipt()): Outcome => ({
+  predicted: 'fallible', attempts: [scenarioAttempt(first), scenarioAttempt({ held: false, submitted: 'tx2', ...second })],
   rebuildEvents: [{ circuitId: 'recover_cancel_with_jubjub', attempt: 1, transactionId: 'tx1', failedAttempt: 0 }],
-  rebuilds: 1, nonceBefore: 3n, nonceAtFailedBlock: 3n, ...over,
+  rebuilds: 1, nonceBefore: 3n, nonceAtFailedBlock: 3n,
+  resultTxId: 'tx2', atLandedBlock: { deviceNonce: 4n, pendingRecovery: false }, finalisedHeight: 8, ...over,
+});
+const landing = (over: Record<string, unknown> = {}) => ({
+  resultTxId: 'tx2', status: SucceedEntirely, blockHeight: 8, deviceNonce: 4n, pendingRecovery: false,
+  failedBlockHeight: 7, finalisedHeight: 8, ...over,
 });
 const refusedHeld = (ttlMarginMs: number, over: Partial<Outcome> = {}): Outcome => ({
   predicted: 'fallible',
@@ -840,9 +847,49 @@ const seenRefused = (ttlMarginMs: number) =>
   ({ predicted: 'fallible', seen: 'refused', heldAttempt: true, customError: '104', ttlMarginMs });
 
 const verdicts: [string, Outcome, Omit<Classification, 'summary'>][] = [
-  ['a FailFallible record of the held cancel with its segment SegmentFail is PASS',
+  ['a failed held cancel and a final SucceedEntirely receipt of the returned transaction is PASS',
     rebuiltOnce(failFallibleSegmentFail),
-    { verdict: 'PASS', firstFailure: seenRecorded(FailFallible, SegmentFail) }],
+    { verdict: 'PASS', firstFailure: seenRecorded(FailFallible, SegmentFail), landing: landing() }],
+  ['a rebuilt transaction with no receipt is PARTIAL landing-unconfirmed',
+    rebuiltOnce(failFallibleSegmentFail, {}, {}),
+    { verdict: 'PARTIAL', errorCode: 'landing-unconfirmed', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ status: null, blockHeight: null }) }],
+  ['a receipt of another transaction than the one the wallet returned is PARTIAL landing-unconfirmed',
+    rebuiltOnce(failFallibleSegmentFail, {}, landedReceipt(SucceedEntirely, 'tx9')),
+    { verdict: 'PARTIAL', errorCode: 'landing-unconfirmed', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ status: null, blockHeight: null }) }],
+  ['a wallet result with no transaction ID is PARTIAL landing-unconfirmed',
+    rebuiltOnce(failFallibleSegmentFail, { resultTxId: undefined }),
+    { verdict: 'PARTIAL', errorCode: 'landing-unconfirmed', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ resultTxId: null, status: null, blockHeight: null }) }],
+  ['a FailFallible receipt of the returned transaction is PARTIAL landing-unconfirmed',
+    rebuiltOnce(failFallibleSegmentFail, {}, landedReceipt(FailFallible)),
+    { verdict: 'PARTIAL', errorCode: 'landing-unconfirmed', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ status: FailFallible }) }],
+  ['a device nonce that did not move once at the landed block is PARTIAL landing-state',
+    rebuiltOnce(failFallibleSegmentFail, { atLandedBlock: { deviceNonce: 3n, pendingRecovery: false } }),
+    { verdict: 'PARTIAL', errorCode: 'landing-state', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ deviceNonce: 3n }) }],
+  ['a recovery still pending at the landed block is PARTIAL landing-state',
+    rebuiltOnce(failFallibleSegmentFail, { atLandedBlock: { deviceNonce: 4n, pendingRecovery: true } }),
+    { verdict: 'PARTIAL', errorCode: 'landing-state', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ pendingRecovery: true }) }],
+  ['a missing account read at the landed block is PARTIAL landing-state',
+    rebuiltOnce(failFallibleSegmentFail, { atLandedBlock: null }),
+    { verdict: 'PARTIAL', errorCode: 'landing-state', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ deviceNonce: null, pendingRecovery: null }) }],
+  ['a landed block above the finalised height is PARTIAL not-final',
+    rebuiltOnce(failFallibleSegmentFail, { finalisedHeight: 7 }),
+    { verdict: 'PARTIAL', errorCode: 'not-final', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ finalisedHeight: 7 }) }],
+  ['a failed block above the finalised height is PARTIAL not-final',
+    rebuiltOnce(failFallibleSegmentFail, { finalisedHeight: 6 }),
+    { verdict: 'PARTIAL', errorCode: 'not-final', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ finalisedHeight: 6 }) }],
+  ['an unknown finalised height is PARTIAL not-final',
+    rebuiltOnce(failFallibleSegmentFail, { finalisedHeight: null }),
+    { verdict: 'PARTIAL', errorCode: 'not-final', firstFailure: seenRecorded(FailFallible, SegmentFail),
+      landing: landing({ finalisedHeight: null }) }],
   ['a FailEntirely record of the held cancel is PARTIAL failed-not-fallible',
     rebuiltOnce(finalised(FailEntirely, [[1, SegmentFail]])),
     { verdict: 'PARTIAL', errorCode: 'failed-not-fallible', firstFailure: seenRecorded(FailEntirely, SegmentFail) }],

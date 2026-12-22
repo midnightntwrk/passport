@@ -28,14 +28,27 @@ export interface Outcome {
   failure?: { name: string; typed?: string; recorded: boolean };
   nonceBefore: bigint;
   nonceAtFailedBlock: bigint | null | undefined;
+  /** The transaction the wallet returned from `recoverCancel`. */
+  resultTxId?: string;
+  /** The account at the block of that transaction's receipt. */
+  atLandedBlock?: { deviceNonce: bigint; pendingRecovery: boolean } | null;
+  /** The node's finalised height once the run ended. */
+  finalisedHeight?: number | null;
 }
-export interface Classification { verdict: Verdict; errorCode?: string; summary: string; firstFailure?: Record<string, unknown> }
+export interface Classification {
+  verdict: Verdict; errorCode?: string; summary: string;
+  firstFailure?: Record<string, unknown>; landing?: Record<string, unknown>;
+}
 
 export const inconclusiveSummary = (message: string) => `Inconclusive: ${message}. No gas failure was shown.`;
 const inconclusiveResult = (message: string): Classification =>
   ({ verdict: 'FAIL', errorCode: 'inconclusive', summary: inconclusiveSummary(message) });
 
-/** The verdict for a settled cancel. PASS only for a FailFallible record of the held attempt with its segment SegmentFail. */
+/**
+ * The verdict for a settled cancel. PASS needs all of: a FailFallible record of the held attempt with its segment
+ * SegmentFail; a SucceedEntirely receipt for the transaction the wallet returned; the device nonce moved once and no
+ * pending recovery at that receipt's block; both receipts at or below the finalised height.
+ */
 export function classify(o: Outcome): Classification {
   if (o.failure) {
     const last = o.attempts.at(-1);
@@ -91,6 +104,30 @@ export function classify(o: Outcome): Classification {
   if (cancelSegment !== SegmentFail) {
     return partial('segment-not-failed', `the record reports the cancel's intent segment as ${cancelSegment}`);
   }
-  return { verdict: 'PASS', firstFailure,
-    summary: `Predicted fallible. The held cancel was recorded ${FailFallible} with its segment ${SegmentFail} at block ${recorded.blockHeight}, the device nonce unchanged there; ${o.rebuilds} rebuild(s) later the cancel landed. Consistent with a gas failure of the held cancel; the node reports no reason.` };
+
+  const receipt = o.resultTxId === undefined ? undefined
+    : o.attempts.find(a => a.finalized?.txId === o.resultTxId)?.finalized;
+  const landing = {
+    resultTxId: o.resultTxId ?? null,
+    status: receipt?.status ?? null,
+    blockHeight: receipt?.blockHeight ?? null,
+    deviceNonce: o.atLandedBlock?.deviceNonce ?? null,
+    pendingRecovery: o.atLandedBlock?.pendingRecovery ?? null,
+    failedBlockHeight: recorded.blockHeight,
+    finalisedHeight: o.finalisedHeight ?? null,
+  };
+  const unconfirmed = (errorCode: string, reason: string): Classification => ({ verdict: 'PARTIAL', errorCode, firstFailure, landing,
+    summary: `The held cancel was recorded ${FailFallible} with its segment ${SegmentFail}, but ${reason}. The rebuild is not shown end to end. See details.landing.` });
+
+  if (receipt?.status !== SucceedEntirely) {
+    return unconfirmed('landing-unconfirmed', `no ${SucceedEntirely} receipt matches the transaction the wallet returned`);
+  }
+  if (o.atLandedBlock?.deviceNonce !== o.nonceBefore + 1n || o.atLandedBlock.pendingRecovery !== false) {
+    return unconfirmed('landing-state', `at block ${receipt.blockHeight} the device nonce had not moved once or the recovery was still pending`);
+  }
+  if (typeof o.finalisedHeight !== 'number' || recorded.blockHeight > o.finalisedHeight || receipt.blockHeight > o.finalisedHeight) {
+    return unconfirmed('not-final', `blocks ${recorded.blockHeight} and ${receipt.blockHeight} are not both at or below the finalised height ${o.finalisedHeight ?? 'unknown'}`);
+  }
+  return { verdict: 'PASS', firstFailure, landing,
+    summary: `Predicted fallible. The held cancel was recorded ${FailFallible} with its segment ${SegmentFail} at block ${recorded.blockHeight}, the device nonce unchanged there. ${o.rebuilds} rebuild(s) later the cancel was recorded ${SucceedEntirely} at block ${receipt.blockHeight}, with the device nonce moved once and no recovery pending there. Both blocks are at or below finalised height ${o.finalisedHeight}. Consistent with a gas failure of the held cancel; the node reports no reason.` };
 }
