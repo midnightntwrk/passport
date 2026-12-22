@@ -364,11 +364,28 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
   assert.equal(f.state.submissions, 0);
 });
 
+test('malformed unshielded recipients are refused before device or grant approval', async t => {
+  const { account, grantee, opening, state, options } = fixture();
+  const device = deviceAtId(JubjubDevice.generate(), 0n);
+  const sign = t.mock.method(device, 'sign');
+  // Untyped callers must not silently select either withdrawal route.
+  for (const invalid of [{ kind: 'unknown', address: b(9) }, { bytes: b(9) }, { kind: 'contract', address: 'ff'.repeat(32) }]) {
+    await assert.rejects(account.withdrawUnshielded(device, b(5), 1n, invalid as any), /tagged contract address/);
+    await assert.rejects(account.withdrawUnshieldedWithGrant(grantee, opening, b(5), 1n, invalid as any, options),
+      /tagged contract address/);
+  }
+  assert.equal(sign.mock.callCount(), 0);
+  assert.equal(state.signs, 0);
+  assert.equal(state.submissions, 0);
+});
+
 test('K256 contract payment refuses envelope 1 before signing', async t => {
   const f = fixture();
   const device = deviceAtId(new K256Device(17n, 1n), 0n);
   const sign = t.mock.method(device, 'sign');
   await assert.rejects(() => f.account.withdrawUnshieldedToContract(device, b(5), 1n, b(9)), /K256 contract payment requires envelope 0/);
+  await assert.rejects(f.account.withdrawUnshielded(device, b(5), 1n, { kind: 'contract', address: b(9) }),
+    /K256 contract payment requires envelope 0/);
   assert.equal(sign.mock.callCount(), 0);
   assert.equal(f.state.submissions, 0);
 });
