@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 
 import { runScenario, step } from './runner.js';
 import { AccountSim } from './sim.js';
+import { withCoin } from '../wallet/witnesses.js';
 import { pureCircuits, type JubjubPoint } from '../wallet/contract.js';
 import {
   deviceAtId, type EnrolledDevice, JubjubDevice, jubjubChallenges, JUBJUB_R,
@@ -636,7 +637,7 @@ await runScenario('recovery-sim', async () => {
       assert(snapshot() === beforeWrap, `${grantee.arm}: cumulative wrap refusal changes no state`);
     }
 
-    step('shielded grant scope checks the witness coin color, not just its lookup selector');
+    step('shielded grant scope rejects a correctly signed coin of an ungranted color');
     for (const grantee of delegates) {
       const admittedColor = new Uint8Array(randomBytes(32));
       const foreignCoin = {
@@ -654,32 +655,24 @@ await runScenario('recovery-sim', async () => {
       await gs.authorised('issue_grant',
         (ctx, d) => jubjubChallenges.issueGrant(ctx, d.pk, foreignId, scopeDigest(foreignSalt, foreignScope), foreignScope.read),
         [foreignId, ...scopeArgs(foreignScope), foreignSalt]);
-      // Deliberately supply an adversarial wallet-local witness. This tests
-      // the circuit's object guard, before any shielded custody operation.
-      const previousWitness = gs.contract.witnesses.held_coin;
-      // Bypass the honest wallet's colour guard deliberately: this is a
-      // circuit-negative fixture, not a valid version-2 private store.
-      gs.contract.witnesses.held_coin = (ctx: any) => [ctx.privateState, foreignCoin];
-      try {
-        for (const toContract of [false, true]) {
-          const record = gs.ledger().grants.lookup(foreignId);
-          const ctx = { contractAddress: gs.address, grantId: foreignId, issuedAt: record.issued_at, grantNonce: record.nonce };
-          const changeEntry = new Uint8Array(randomBytes(192));
-          const encPk = gs.ledger().enc_key;
-          const auth = grantee.arm === 'jubjub'
-            ? grantee.sign((toContract ? jubjubGrantChallenges.withdrawShieldedToContract : jubjubGrantChallenges.withdrawShielded)(
-              ctx, grantee.pk, recipient, admittedColor, 5n, changeEntry, encPk, foreignCoin))
-            : grantee.sign((toContract ? k256GrantChallenges.withdrawShieldedToContract : k256GrantChallenges.withdrawShielded)(
-              ctx, grantee.pk, recipient, admittedColor, 5n, changeEntry, encPk, foreignCoin));
-          const circuit = `withdraw_shielded${toContract ? '_to_contract' : ''}_with_grant_${auth.arm}`;
-          const beforeForeign = snapshot();
-          await rejects(() => gs.call(circuit, { bytes: recipient }, admittedColor, 5n, changeEntry, encPk,
-            ...grantAuthArgs(openingOf(foreignScope, foreignSalt, origin, foreignSlot), auth)),
-          'scope object mismatch', `${circuit}: foreign witness color refuses`);
-          assert(snapshot() === beforeForeign, `${circuit}: foreign witness refusal changes no state`);
-        }
-      } finally {
-        gs.contract.witnesses.held_coin = previousWitness;
+      // Match the signed colour to the coin so only the grant scope is wrong.
+      gs.privateState = withCoin(gs.privateState, { ...foreignCoin, mtIndex: foreignCoin.mt_index });
+      for (const toContract of [false, true]) {
+        const record = gs.ledger().grants.lookup(foreignId);
+        const ctx = { contractAddress: gs.address, grantId: foreignId, issuedAt: record.issued_at, grantNonce: record.nonce };
+        const changeEntry = new Uint8Array(randomBytes(192));
+        const encPk = gs.ledger().enc_key;
+        const auth = grantee.arm === 'jubjub'
+          ? grantee.sign((toContract ? jubjubGrantChallenges.withdrawShieldedToContract : jubjubGrantChallenges.withdrawShielded)(
+            ctx, grantee.pk, recipient, foreignCoin.color, 5n, changeEntry, encPk, foreignCoin))
+          : grantee.sign((toContract ? k256GrantChallenges.withdrawShieldedToContract : k256GrantChallenges.withdrawShielded)(
+            ctx, grantee.pk, recipient, foreignCoin.color, 5n, changeEntry, encPk, foreignCoin));
+        const circuit = `withdraw_shielded${toContract ? '_to_contract' : ''}_with_grant_${auth.arm}`;
+        const beforeForeign = snapshot();
+        await rejects(() => gs.call(circuit, { bytes: recipient }, foreignCoin.color, 5n, changeEntry, encPk,
+          ...grantAuthArgs(openingOf(foreignScope, foreignSalt, origin, foreignSlot), auth)),
+        'scope object mismatch', `${circuit}: foreign witness color refuses`);
+        assert(snapshot() === beforeForeign, `${circuit}: foreign witness refusal changes no state`);
       }
     }
 

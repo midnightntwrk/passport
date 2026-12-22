@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createCallContext, createCircuitContext } from '@midnight-ntwrk/compact-runtime';
-import { Contract, pureCircuits as c } from '../wallet/contract.js';
+import { Contract, pureCircuits as c, type QualifiedCoin } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import {
-  authArgs, deviceAtId, grantAuthArgs, JubjubDevice, JubjubGrantee, K256Device, K256Grantee,
+  authArgs, deviceAtId, grantAuthArgs, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR,
   jubjubChallenges, k256Challenges, k256GrantChallenges, jubjubGrantChallenges, p256GrantChallenges,
   openingOf, originHash, type AnyGrantee, JUBJUB_R, bytesToBigIntLE,
   p256Challenges, scopeArgs, scopeDigest, spendScope, type AnyDevice, type EnrolledDevice,
@@ -19,6 +19,8 @@ import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { approvalDomain } from '../wallet/approval.js';
 import { signAuthenticationIssue } from '../wallet/authentication-grant.js';
 import { AccountSim } from './sim.js';
+import { proveWithdrawal } from './withdrawal-proofs.js';
+import { predictChangeCoin, predictSentCoin } from './grant-coins.js';
 
 const bytes = (value: number) => new Uint8Array(32).fill(value);
 const color = bytes(2);
@@ -548,20 +550,79 @@ function nextViewingDomain(sim: AccountSim) {
 // ID 0 has already authorised the enrolment. Its nonce differs from ID 1's,
 // so looking up the initial device's nonce by mistake fails the signature.
 function testSecondDevice<D extends AnyDevice>(operation: string, key: D,
-  run: (sim: AccountSim, device: EnrolledDevice<D>, circuit: string) => Promise<void>) {
+  run: (sim: AccountSim, device: EnrolledDevice<D>, circuit: string) => Promise<void>, uses = 1n) {
   const name = `${operation}_with_${key.arm}`;
-  test(`${name} consumes only ID 1's entry and nonce`, async () => {
+  const envelope = key.arm === 'k256' && key.envelope === K256_ENVELOPE_CONNECTOR ? ' (connector)' : '';
+  test(`${name}${envelope} consumes only ID 1's entry and nonce`, async () => {
     const sim = await create(), device = await enrol(sim, key, 1n);
     const before = sim.ledger();
     assert.equal(before.device_nonces.lookup(0n), 1n);
     assert.equal(before.device_nonces.lookup(1n), 0n);
     await run(sim, device, name);
     const after = sim.ledger();
-    assert.equal(after.device_nonces.lookup(1n), 1n);
-    assert.deepEqual(after.devices.lookup(1n), device.entryAt(sim.address, after.device_epoch, 1n));
+    assert.equal(after.device_nonces.lookup(1n), uses);
+    assert.deepEqual(after.devices.lookup(1n), device.entryAt(sim.address, after.device_epoch, uses));
     assert.equal(after.device_nonces.lookup(0n), before.device_nonces.lookup(0n));
     assert.deepEqual(after.devices.lookup(0n), before.devices.lookup(0n));
   });
+}
+
+// Connector signatures are admitted for K256 devices, unlike spend grants.
+for (const key of [JubjubDevice.generate(), K256Device.generate(), K256Device.generateConnector(), softwarePasskey().device]) {
+  for (const toContract of [false, true]) {
+    const operation = toContract ? 'withdraw_shielded_to_contract' : 'withdraw_shielded';
+    const method = toContract ? 'withdrawShieldedToContract' : 'withdrawShielded';
+    testSecondDevice(operation, key, async (sim, device, name) => {
+      const recipient = bytes(9), coin = { nonce: bytes(4), color, value: 9n, mt_index: 1n };
+      await sim.call('deposit_shielded', coin, new Uint8Array(192));
+      const select = (input: QualifiedCoin) => {
+        sim.privateState = withSelectedCoin(withCoin(sim.privateState, { ...input, mtIndex: input.mt_index }), input);
+      };
+      const withdraw = async (input: QualifiedCoin, amount: bigint, counter: bigint, signedColor = color) => {
+        const ctx = sim.callContext(device);
+        assert.equal(ctx.authNonce, counter);
+        const auth = device.arm === 'jubjub'
+          ? device.sign(jubjubChallenges[method](ctx, device.pk, recipient, signedColor, amount, input), counter)
+          : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
+            [method](ctx, device.pk, recipient, signedColor, amount, input), counter);
+        await sim.call(name, { bytes: recipient }, signedColor, amount, ...authArgs(auth));
+        if (key.arm !== 'k256' || key.envelope !== K256_ENVELOPE_CONNECTOR) {
+          await proveWithdrawal(sim, name, input.value > amount);
+        }
+        assert.ok(sim.privateState.spentCoins?.[coinId(input)]);
+        const zswap = sim.lastZswap;
+        assert.ok(zswap);
+        assert.deepEqual(zswap.inputs, [input]);
+        assert.equal(zswap.outputs.length, input.value > amount ? 2 : 1);
+        const [sent, change] = zswap.outputs;
+        assert.deepEqual(sent.coinInfo, predictSentCoin(input, amount));
+        assert.equal(sent.recipient.is_left, !toContract);
+        assert.deepEqual((toContract ? sent.recipient.right : sent.recipient.left).bytes, recipient);
+        if (change) {
+          assert.equal(change.recipient.is_left, false);
+          assert.deepEqual(change.recipient.right.bytes, sim.address);
+          assert.deepEqual(change.coinInfo, predictChangeCoin(input, amount));
+          return change.coinInfo;
+        }
+      };
+
+      select(coin);
+      const store = structuredClone(sim.privateState);
+      await rejectsUnchanged(sim, () => sim.withWitnessColor(coin.color, () => withdraw(coin, 5n, 0n, bytes(7))),
+        /^CompactError: failed assert: shielded coin color mismatch$/);
+      assert.deepEqual(sim.privateState, store);
+      await rejectsUnchanged(sim, () => withdraw(coin, 10n, 0n),
+        /^CompactError: failed assert: result of subtraction would be negative$/);
+      assert.deepEqual(sim.privateState, store);
+
+      const change = await withdraw(coin, 5n, 0n);
+      assert.ok(change);
+      // Give the returned change a simulated tree index for the next spend.
+      const next = { ...change, mt_index: 2n };
+      select(next);
+      await withdraw(next, 4n, 1n);
+    }, 2n);
+  }
 }
 
 for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePasskey().device]) {
@@ -598,35 +659,17 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePassk
     assert.deepEqual(openInboxEntry(next.secretKey, sim.ledger().inbox.lookup(1n)), coin);
   });
 
-  for (const operation of ['withdraw_shielded', 'withdraw_shielded_to_contract', 'withdraw_unshielded_to_contract']) {
-    testSecondDevice(operation, key, async (sim, device, name) => {
-      const recipient = bytes(9), amount = 5n;
-      const coin = { nonce: bytes(4), color, value: amount, mt_index: 1n };
-      if (operation === 'withdraw_unshielded_to_contract') {
-        await sim.call('deposit_unshielded', color, 9n);
-      } else {
-        await sim.call('deposit_shielded', coin, new Uint8Array(192));
-        sim.privateState = withSelectedCoin(withCoin(sim.privateState, { ...coin, mtIndex: coin.mt_index }), coin);
-      }
-      const ctx = sim.callContext(device);
-      if (operation === 'withdraw_unshielded_to_contract') {
-        const auth = device.arm === 'jubjub'
-          ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, color, amount, recipient), 0n)
-          : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
-            .withdrawUnshieldedToContract(ctx, device.pk, color, amount, recipient), 0n);
-        await sim.call(name, color, amount, { bytes: recipient }, ...authArgs(auth));
-        assert.equal(sim.ledger().unshielded_balances.lookup(color), 4n);
-      } else {
-        const method = operation === 'withdraw_shielded' ? 'withdrawShielded' : 'withdrawShieldedToContract';
-        const auth = device.arm === 'jubjub'
-          ? device.sign(jubjubChallenges[method](ctx, device.pk, recipient, color, amount, coin), 0n)
-          : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
-            [method](ctx, device.pk, recipient, color, amount, coin), 0n);
-        await sim.call(name, { bytes: recipient }, color, amount, ...authArgs(auth));
-        assert.ok(sim.privateState.spentCoins?.[coinId(coin)]);
-      }
-    });
-  }
+  testSecondDevice('withdraw_unshielded_to_contract', key, async (sim, device, name) => {
+    const recipient = bytes(9), amount = 5n;
+    await sim.call('deposit_unshielded', color, 9n);
+    const ctx = sim.callContext(device);
+    const auth = device.arm === 'jubjub'
+      ? device.sign(jubjubChallenges.withdrawUnshieldedToContract(ctx, device.pk, color, amount, recipient), 0n)
+      : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
+        .withdrawUnshieldedToContract(ctx, device.pk, color, amount, recipient), 0n);
+    await sim.call(name, color, amount, { bytes: recipient }, ...authArgs(auth));
+    assert.equal(sim.ledger().unshielded_balances.lookup(color), 4n);
+  });
 
   if (key.arm === 'k256' || key.arm === 'p256') {
     testSecondDevice('issue_auth_grant', key, async (sim, device, name) => {

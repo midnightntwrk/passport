@@ -23,6 +23,7 @@ import {
   type ContractPaymentGrantTarget,
 } from './contract-payment-grant.js';
 import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
+import { checkAccountBundle } from './account-bundle.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, isSubmissionFailure, submitWithDustRetry } from './dust-retry.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
@@ -94,6 +95,7 @@ import {
   scopeArgs,
   scopeDigest,
   assertIssueRules,
+  RECIPIENT_CONTRACT_ADDRESS,
   type AnyDevice,
   type Authorisation,
   deviceCallContext, type CallContext,
@@ -142,6 +144,14 @@ function grantTiming(options?: ShieldedGrantOptions): GrantPreflightOptions | un
   // The union permits a reader only with the complete timing branch. The
   // runtime preflight also validates every field for untyped callers.
   return options as GrantPreflightOptions;
+}
+
+function checkShieldedGrantAmount(amount: bigint): void {
+  if (amount <= 0n) throw new GrantPreflightError('invalid_amount', 'shielded grant amount must be positive');
+}
+
+function checkShieldedGrantContractRecipient(recipient: Uint8Array, account: Uint8Array): void {
+  if (equalBytes(recipient, account)) throw new GrantPreflightError('self_recipient', 'shielded grant recipient is self');
 }
 
 // The SDK persists the whole private snapshot after every successful call.
@@ -883,6 +893,9 @@ export class CustodyAccount {
     if (!live) throw new Error(`no contract state found at ${address}`);
     readAccountLedger(live.data);
     accountExecutable(compiledContract);
+    // Identify the required bundle before opening the private store. The SDK
+    // still verifies the keys against its own snapshot during attachment.
+    await checkAccountBundle(live, id => providers.zkConfigProvider.getVerifierKey(id));
     return withProviderLock(providers.privateStateProvider, async () => {
       const stored = options.privateStateId ? await providers.privateStateProvider.forContract(address).get(privateStateId) : null;
       const initialPrivateState = migrateCoinStore(stored ?? initialState);
@@ -2098,6 +2111,9 @@ export class CustodyAccount {
     assertIssueRules(scope);
     // Retain the exact terms and salt through capability checks, consent, and asynchronous signing.
     scope = structuredClone(scope);
+    if (scope.opWithdrawShieldedToContract && scope.recipientKind === RECIPIENT_CONTRACT_ADDRESS) {
+      checkShieldedGrantContractRecipient(scope.recipient, this.addressBytes);
+    }
     scopeSalt = new Uint8Array(scopeSalt);
     const digest = scopeDigest(scopeSalt, scope);
     const issue = scope.opWithdrawUnshieldedToContract ? 'issueGrantV3' : 'issueGrant';
@@ -2333,6 +2349,7 @@ export class CustodyAccount {
     encPk?: Uint8Array,
     options?: ShieldedGrantOptions,
   ): Promise<SpendOutcome> {
+    checkShieldedGrantAmount(amount);
     return this.withSelectedSpend(color, options?.coinId, async (coin, submit) => {
       if (amount > coin.value) throw new Error('selected coin has insufficient value for this spend');
       const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), grantTiming(options));
@@ -2361,6 +2378,9 @@ export class CustodyAccount {
     encPk?: Uint8Array,
     options?: ShieldedGrantOptions,
   ): Promise<DirectSpendOutcome> {
+    checkShieldedGrantAmount(amount);
+    recipient = new Uint8Array(recipient);
+    checkShieldedGrantContractRecipient(recipient, this.addressBytes);
     return this.withSelectedSpend(color, options?.coinId, async (coin, submit) => {
       if (amount > coin.value) throw new Error('selected coin has insufficient value for this spend');
       const checked = await this.checkedGrant(this.grantIdOf(grantee, opening.originHash, opening.slot), grantTiming(options));

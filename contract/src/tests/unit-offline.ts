@@ -25,6 +25,7 @@ import { throws } from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { p256 } from '@noble/curves/nist.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import {
   ecAdd,
@@ -1086,6 +1087,47 @@ await runScenario('unit-offline', async () => {
         gCoin.nonce, gCoin.color, u128(gCoin.value), u64(gCoin.mt_index), u64(1n), u64(0n),
       ],
     );
+
+    step('[shielded] owner and P-256 grant challenge preimages');
+    {
+      // These checks reuse the grant fixtures without extending the Rust
+      // signer vectors. Give the two colour fields distinct bytes so the
+      // pure challenges must bind both, even though a spend requires equality.
+      const coin = { ...gCoin, color: new Uint8Array(32).fill(0xaa) };
+      const nonce = 3n;
+      const grind = 5n;
+      const tail = [coin.nonce, coin.color, u128(coin.value), u64(coin.mt_index), u64(nonce)];
+      const pk = { ...p256.Point.BASE.toAffine(), identity: false };
+      const check = (tag: string, got: Uint8Array, ...parts: Uint8Array[]) => {
+        const want = sha256(dstOf(tag), gSelfBytes, ...parts);
+        assert(Buffer.from(got).equals(want), `[shielded] ${tag} matches the SHA-256 preimage`);
+      };
+      for (const [op, bytes] of [
+        ['withdraw_shielded', gZswapPk],
+        ['withdraw_shielded_to_contract', gContract],
+      ] as const) {
+        const args = [{ bytes }, gColor, gAmount] as const;
+        const payment = [bytes, gColor, u128(gAmount)];
+        check(`midnight:account:auth:v1:${op}`,
+          pureCircuits[`challenge_${op}_with_jubjub`](gSelf, gSigR, gPkJubjub, ...args, coin, nonce, grind),
+          rx, ry, jx, jy, ...payment, ...tail, u64(grind),
+        );
+        check(`midnight:account:auth:k1:v1:${op}`,
+          pureCircuits[`challenge_${op}_with_k256`](gSelf, gPkK256, ...args, coin, nonce),
+          kx, ky, ...payment, ...tail,
+        );
+        check(`midnight:account:auth:r1:v1:${op}`,
+          pureCircuits[`challenge_${op}_with_p256`](gSelf, pk, ...args, coin, nonce),
+          fe(pk.x), fe(pk.y), ...payment, ...tail,
+        );
+        check(`midnight:account:grant:auth:r1:v1:${op}`,
+          pureCircuits[`challenge_${op}_with_grant_p256`](
+            gSelf, pk, gid, issuedAt, ...args, gChangeEntry, gEncPk, coin, nonce,
+          ),
+          fe(pk.x), fe(pk.y), gid, u64(issuedAt), ...payment, gChangeEntry, gEncPk, ...tail,
+        );
+      }
+    }
 
     step('[grant] the v1 lifecycle challenges (§6.1), in the device tag family');
     // Device-gated, so these sit in `midnight:account:auth:v1:*` beside the
