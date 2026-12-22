@@ -2,8 +2,9 @@
 // observations. Node acceptance and filesystem durability are separate layers.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CustodyAccount } from '../wallet/account.js';
+import { CustodyAccount, RecoveryDeadlineError, type GrantPreflightOptions } from '../wallet/account.js';
 import { pureCircuits, type JubjubPoint } from '../wallet/contract.js';
+import { checkRecoveryDeadline } from '../wallet/grant-preflight.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { deriveShare, fieldToBytes, FQ, sealWrap, split } from '../wallet/recovery.js';
 import { recoveryKey, recoveryKeyHash } from '../wallet/recovery-gate.js';
@@ -328,7 +329,48 @@ test('recoverSubmit rejects a wrong secret or invalid or reused successor key be
   assert.deepEqual(f.sim.ledger().pending_recovery_key_hash, recoveryKeyHash(fresh));
 });
 
-test('recoverSubmit surfaces the refusal of a deadline more than an hour ahead and leaves nothing pending', async () => {
+test('recoverSubmit with timing options refuses an out-of-range deadline before signing or dispatch', async () => {
+  const f = await generatedFixture();
+  await f.account.publishViewingRecoverySession(f.sim.device, f.options);
+  const { JubjubDevice } = await import('../wallet/signer.js');
+  const fresh = recoveryKey(83n).pk, successor = new JubjubDevice(79n), sk = successor.sk;
+  let keyReads = 0;
+  Object.defineProperty(successor, 'sk', { get: () => { keyReads++; return sk; } });
+  const now = BigInt(f.sim.now), lead = pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS(), before = f.counts.submits;
+  const clocks = { wall: now, head: now };
+  const timing: GrantPreflightOptions = {
+    nowSeconds: () => clocks.wall, readNodeHeadTimeSeconds: async () => clocks.head,
+    admissionMarginSeconds: 10n, proveAndBalanceSeconds: 15n,
+  };
+  const submit = (nowUpper: bigint) => f.account.recoverSubmit(f.options.recoverySecret, successor, fresh, nowUpper, timing);
+  const refused = (expected: string) => (error: unknown) => {
+    assert.ok(error instanceof RecoveryDeadlineError); assert.equal(error.code, expected); return true;
+  };
+  await assert.rejects(submit(now + lead + 1n), refused('too_far_ahead'));
+  await assert.rejects(submit(now * 1000n), refused('too_far_ahead'));
+  await assert.rejects(submit(now + 24n), refused('insufficient_horizon'));
+  await assert.rejects(submit(now - 1n), refused('insufficient_horizon'));
+  await assert.rejects(submit(Number(now) as unknown as bigint), refused('invalid_time'));
+  await checkRecoveryDeadline(now + 25n, lead, timing);
+  // The earlier clock limits the lead and the later one sets the horizon.
+  clocks.head = now - 100n;
+  await assert.rejects(submit(now + lead - 99n), refused('too_far_ahead'));
+  await checkRecoveryDeadline(now + lead - 100n, lead, timing);
+  clocks.head = now + 100n;
+  await assert.rejects(submit(now + 124n), refused('insufficient_horizon'));
+  await checkRecoveryDeadline(now + 125n, lead, timing);
+  clocks.head = now;
+  assert.equal(keyReads, 0, 'a refused deadline is never signed');
+  assert.equal(f.counts.submits, before);
+  assert.equal(f.sim.ledger().pending_recovery, false);
+
+  await submit(now + lead);
+  assert.equal(keyReads > 0, true);
+  assert.equal(f.counts.submits, before + 1);
+  assert.equal(f.sim.ledger().pending_not_before, now + lead + f.sim.ledger().veto_window);
+});
+
+test('recoverSubmit without timing options surfaces the circuit refusal of a deadline more than an hour ahead', async () => {
   const f = await generatedFixture();
   await f.account.publishViewingRecoverySession(f.sim.device, f.options);
   const { JubjubDevice } = await import('../wallet/signer.js');

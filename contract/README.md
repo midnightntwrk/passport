@@ -499,6 +499,13 @@ selected by the required bundle ID. `CustodyAccount.connect` reports
 `AccountBundleError` naming `recover_submit` when the local build carries the
 other verifier. Fund a fresh deployment to have the limit enforced on chain.
 
+`recoverSubmit` accepts the same optional final `GrantPreflightOptions`
+argument as the [grant methods](#grant-preflight-and-explicit-expiry). With it, the
+wallet refuses a deadline that runs further ahead than the contract accepts,
+or one too close to cover proving and admission, with a
+`RecoveryDeadlineError` before the recovery secret signs. Without it, the
+circuit's asserts are the only check.
+
 - **Before submission**, publishing a new recovery session or rotating
   the account encryption key invalidates the old approval. Check that the
   backup can restore the current viewing key. Submission, cancellation
