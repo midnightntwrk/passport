@@ -55,6 +55,23 @@ time and node admission were outside this measurement.
 | 1 | K256 | 14,598 | 14,742 | 258 |
 | 1 | P-256 | 14,598 | 14,934 | 66 |
 
+## Account proof generation
+
+On 22 December 2026, [run 51015080879, attempt 1](https://github.com/midnightntwrk/passport/actions/runs/51015080879/job/157500749719)
+at [`3319d8bc`](https://github.com/midnightntwrk/passport/commit/3319d8bc9dc3cd301102e7066ba220d07e2f73b9)
+generated **24 account proofs** with proof server 9.0.2. All twelve withdrawal
+circuits ran once with an exact spend and once with change. The grant batch
+took 814,348 ms and the owner batch took 817,937 ms. All 73 verifier hashes
+in the run's `final.json` matched the [published roster](verifier-hashes.json).
+
+The [receipt](withdrawal-proofs.json) is the original
+`localnet/shielded-withdrawals.json` from the [workflow artifact](https://github.com/midnightntwrk/passport/actions/runs/51015080879/artifacts/17538203806).
+The job subsequently failed in the separate grant-authentication registry
+test. The withdrawal checks require a nonempty proof response for every
+case. They use synthetic coin indices and do not verify these proofs on the
+ledger, prove native spends or demonstrate node admission. Refusals occur
+in the generated runtime before a proof request.
+
 ## Reconnecting to a pre-change account
 
 The [schema 9 localnet receipt](../schema-9/receipt.json) records all 73

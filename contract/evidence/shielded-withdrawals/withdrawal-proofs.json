@@ -1,0 +1,30 @@
+{
+  "layer": "account proof generation only",
+  "proofs": [
+    "withdraw_shielded_to_contract_with_grant_jubjub change",
+    "withdraw_shielded_to_contract_with_grant_jubjub exact",
+    "withdraw_shielded_to_contract_with_grant_k256 change",
+    "withdraw_shielded_to_contract_with_grant_k256 exact",
+    "withdraw_shielded_to_contract_with_grant_p256 change",
+    "withdraw_shielded_to_contract_with_grant_p256 exact",
+    "withdraw_shielded_to_contract_with_jubjub change",
+    "withdraw_shielded_to_contract_with_jubjub exact",
+    "withdraw_shielded_to_contract_with_k256 change",
+    "withdraw_shielded_to_contract_with_k256 exact",
+    "withdraw_shielded_to_contract_with_p256 change",
+    "withdraw_shielded_to_contract_with_p256 exact",
+    "withdraw_shielded_with_grant_jubjub change",
+    "withdraw_shielded_with_grant_jubjub exact",
+    "withdraw_shielded_with_grant_k256 change",
+    "withdraw_shielded_with_grant_k256 exact",
+    "withdraw_shielded_with_grant_p256 change",
+    "withdraw_shielded_with_grant_p256 exact",
+    "withdraw_shielded_with_jubjub change",
+    "withdraw_shielded_with_jubjub exact",
+    "withdraw_shielded_with_k256 change",
+    "withdraw_shielded_with_k256 exact",
+    "withdraw_shielded_with_p256 change",
+    "withdraw_shielded_with_p256 exact"
+  ],
+  "refusals": "generated runtime only"
+}
