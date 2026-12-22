@@ -99,6 +99,22 @@ transcripts in verifying mode after intervening deposits. The TAP log
 distinguishes stale reads from an insufficient execution budget on a
 growing account. This checks execution without proving or paying fees.
 
+The required job also runs `npm run test:deposit-gas`,
+`npm run test:rebuild-wallet` and `npm run test:deposit-concurrency`.
+`test:deposit-gas` replays a pending call under the gas the ledger
+builder declares, with its initial parameters, while deposits land.
+`test:rebuild-wallet` runs the reference wallet's `recoverCancel`
+against stubbed recorded failures on the JubJub, k256 and P-256 arms,
+with error shapes hand-built from the installed SDK source. None was
+captured from a node. `test:deposit-concurrency` builds calls before
+deposits land and asserts that each settles after them. It extends
+`test:deposit-freshness` with a recovery cancel on each arm before five
+chained deposits, one of them a new color, and adds recovery session
+publication, viewing-key rotation and deposits of different colors in
+either order.
+`test:deposit-gas-long` and `test:gas-retry-localnet` are manual and
+run in no lane.
+
 Both workflows retain evidence for 14 days, including failed runs. Manifests
 include source, lockfile, compiler, generated runtime, ZKIR, and key hashes.
 Pull-request head, base, and checked-out merge identities are distinct fields.
