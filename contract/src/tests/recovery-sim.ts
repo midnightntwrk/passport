@@ -403,23 +403,24 @@ await runScenario('recovery-sim', async () => {
     await lead.call('recover_finalise');
     assert(lead.ledger().pending_recovery === false, 'finalisation succeeds at the deadline plus the window');
 
-    // The bound subtracts the lead from now_upper, so it presumes a clock of
-    // at least one lead. Block time is Unix seconds; only a simulator sits lower.
-    const atClock = async (time: number) => {
+    // The bound subtracts the lead from now_upper, so it presumes a deadline
+    // of at least one lead. The clock is not involved. Block time is Unix
+    // seconds and the deadline is not below it, so only a simulator gets here.
+    const atClock = async (time: number, deadline = BigInt(time)) => {
       const low = await AccountSim.create({
         time,
         vetoWindowSeconds: WINDOW,
         initialRecoveryPk: recoveryKey(birth.field).pk,
         initialWrap: sealWrap(birth.bytes, new Uint8Array(32), encSecret),
       });
-      return { low, submit: () => low.recoverSubmit(birth.field, deviceAtId(JubjubDevice.generate(), 0n), recoveryKey(newRecoverySecret().field).pk, BigInt(time)) };
+      return { low, submit: () => low.recoverSubmit(birth.field, deviceAtId(JubjubDevice.generate(), 0n), recoveryKey(newRecoverySecret().field).pk, deadline) };
     };
     const below = await atClock(Number(SUBMIT_LEAD) - 1);
-    await rejects(below.submit, 'result of subtraction would be negative', 'a clock below the lead refuses every submission');
+    await rejects(below.submit, 'result of subtraction would be negative', 'a deadline below the lead fails the subtraction');
     assert(below.low.ledger().pending_recovery === false, 'the refused submission wrote no pending record');
-    const floor = await atClock(Number(SUBMIT_LEAD));
+    const floor = await atClock(Number(SUBMIT_LEAD) - 1, SUBMIT_LEAD);
     await floor.submit();
-    assert(floor.low.ledger().pending_recovery === true, 'a clock exactly at the lead accepts a submission');
+    assert(floor.low.ledger().pending_recovery === true, 'the same clock accepts a deadline exactly at the lead');
   }
 
   step('the gate: wrong secret refused, right secret records the pending recovery (§6)');
