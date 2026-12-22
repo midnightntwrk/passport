@@ -2314,21 +2314,22 @@ circuit check_shielded_grant_bounds(
   assert(enc_pk == enc_key, "stale encryption key");
 }
 
-// Steps 6 and 7. The signature covers envelope_digest(envelope, h), both S
-// forms accepted, as on the device arm. The write-back is a full struct
-// literal with the record's own fields carried through; device_nonces,
-// devices, device_count, and enc_key are never written here.
+// Steps 6 and 7. The signature covers SHA-256 of the challenge (envelope 0),
+// both S forms accepted, as on the device arm. authenticate_grant_with_k256
+// refuses every other id, and the connector digest is not computed here, so
+// no id can select it. The write-back is a full struct literal with the
+// record's own fields carried through; device_nonces, devices, device_count,
+// and enc_key are never written here.
 circuit settle_grant_with_k256(
   id:         Bytes<32>,
   g:          GrantRecord,
   pk:         Secp256k1Point,
-  envelope:   Uint<8>,
   challenge:  Bytes<32>,
   sig:        Secp256k1EcdsaSignature,
   scope_salt: Bytes<32>,
   new_spent:  Uint<128>,
 ): [] {
-  const digest = envelope_digest(envelope, challenge);
+  const digest = persistentHash<Bytes<32>>(challenge);
   assert(secp256k1EcdsaVerify(digest, sig, pk), "invalid grant signature");
   grants.insert(id, GrantRecord {
     epoch:        g.epoch,
@@ -2443,7 +2444,7 @@ export circuit withdraw_unshielded_with_grant_k256(
   const challenge = challenge_withdraw_unshielded_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, color, amount, recipient, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   do_withdraw_unshielded(color, amount, recipient);
 }
 
@@ -2472,7 +2473,7 @@ export circuit withdraw_unshielded_to_contract_with_grant_k256(
   const challenge = challenge_withdraw_unshielded_to_contract_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, color, amount, recipient, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   do_withdraw_unshielded_to_contract(color, amount, recipient);
 }
 
@@ -2509,7 +2510,7 @@ export circuit withdraw_shielded_with_grant_k256(
   const challenge = challenge_withdraw_shielded_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   const result = do_withdraw_shielded(recipient, amount, coin);
   if (disclose(result.is_some)) {
     do_append_inbox(change_entry);
@@ -2551,7 +2552,7 @@ export circuit withdraw_shielded_to_contract_with_grant_k256(
   const challenge = challenge_withdraw_shielded_to_contract_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   const [sent, change] = do_withdraw_shielded_to_contract(recipient, amount, coin);
   if (disclose(change.is_some)) {
     do_append_inbox(change_entry);

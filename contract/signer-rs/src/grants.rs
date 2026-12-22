@@ -994,8 +994,8 @@ fn sign_grant_k256(req: &GrantSignRequest) -> Result<serde_json::Value> {
         )?,
     };
 
-    // The signature covers the envelope digest, exactly as on the device
-    // arm: the grant challenge is the inner 32-byte payload.
+    // The signature covers the envelope digest of the grant challenge. The
+    // k256 spend circuits admit envelope 0 only.
     let digest = envelope_digest(req.envelope, &challenge)?;
     let sig: Signature = sk
         .sign_prehash(&digest)
