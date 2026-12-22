@@ -1,8 +1,8 @@
-import { queryContractState, requireNetworkId } from './sdk-state.js';
+import { decodeContractState, requireNetworkId } from './sdk-state.js';
 import { fileURLToPath } from 'node:url';
 import type { ContractState as RuntimeState } from '@midnight-ntwrk/compact-runtime';
 import { CompiledContract, type Contract as CompactContract } from '@midnightntwrk/compact-js';
-import { getPublicStates, submitTx } from '@midnightntwrk/midnight-js-contracts';
+import { submitTx } from '@midnightntwrk/midnight-js-contracts';
 import { asContractAddress, encodeContractKeyLocation, exitResultOrError, hashVerifierKey, makeLedger9ContractExecutableRuntime, LedgerTransaction, SucceedEntirely, type TxStatus } from '@midnightntwrk/midnight-js-types';
 import {
   ContractState, LedgerParameters, ContractCallPrototype, Intent, Transaction, communicationCommitmentRandomness,
@@ -44,13 +44,26 @@ export class ContractPaymentStaleState extends Error {
   }
 }
 
-async function readPaymentStates(providers: Providers, payer: string, payee: string) {
+async function readPaymentStates(providers: Providers, payer: string, payee: string, withdrawal: Withdrawal,
+  phase: 'prepare' | 'submit') {
   const block = await providers.publicDataProvider.queryBlock();
   if (!block) throw new Error('no indexed block available');
   const at = { type: 'blockHash' as const, blockHash: block.hash };
-  const [sender, receiver] = await Promise.all([payer, payee].map(address =>
-    queryContractState(providers.publicDataProvider, address, at)));
-  return { blockHash: block.hash, sender, receiver };
+  const [from, to] = await Promise.all([payer, payee].map(address =>
+    providers.publicDataProvider.queryContractState(address, at)));
+  if (phase === 'submit' && (!from || !to)) throw new ContractPaymentStaleState('account unavailable');
+  const sender = from && decodeContractState(from);
+  const receiver = to && decodeContractState(to);
+  const [{ operation: sendOp, snapshot: payerLedger }, { operation: receiveOp }] = await Promise.all([
+    requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
+    requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
+  ]);
+  // Each contract read includes the parameters for the requested block.
+  if (from.ledgerParameters.era !== 'v9' || to.ledgerParameters.era !== 'v9') {
+    throw new Error('contract payment requires Ledger 9 parameters');
+  }
+  const ledgerParameters = LedgerParameters.deserialize(from.ledgerParameters.serialize());
+  return { blockHash: block.hash, sender, receiver, sendOp, receiveOp, payerLedger, ledgerParameters };
 }
 
 export async function requirePaymentOperation(providers: Providers, address: string, circuit: string,
@@ -61,7 +74,7 @@ export async function requirePaymentOperation(providers: Providers, address: str
   try {
     snapshot = readAccountLedger(state.data);
   } catch (cause) {
-    throw new Error(`${reason}: schema 9 required at ${address}`, { cause });
+    throw new Error(`${reason}: schema 10 required at ${address}`, { cause });
   }
   const operation = ContractState.deserialize(state.serialize()).operation(circuit);
   if (!operation?.verifierKey) {
@@ -98,22 +111,16 @@ export async function prepareContractPayment(providers: Providers, payer: string
   const payee = bytesToHex(destination);
   if (equalBytes(hexToBytes(payer), destination)) throw new Error('self payment');
   const networkId = requireNetworkId(providers);
-  const { blockHash, sender, receiver } = await readPaymentStates(providers, payer, payee);
-  const [{ operation: sendOp, snapshot: payerLedger }, { operation: receiveOp, snapshot: recipientLedger }] = await Promise.all([
-    requirePaymentOperation(providers, payer, withdrawal, 'payer', sender),
-    requirePaymentOperation(providers, payee, 'deposit_unshielded', 'recipient', receiver),
-  ]);
+  const prepared = await readPaymentStates(providers, payer, payee, withdrawal, 'prepare');
+  const { payerLedger } = prepared;
   const balances = payerLedger.unshielded_balances;
   if (!balances.member(paymentColor)) throw new Error('no balance for color');
   const payerBalance = balances.lookup(paymentColor);
-  const payerRound = payerLedger.round, payeeRound = recipientLedger.round;
   if (payerBalance < amount) throw new Error('insufficient balance');
-  const states = await getPublicStates(providers.publicDataProvider, payer, blockHash);
-  if (states.ledgerParameters.era !== 'v9') throw new Error('contract payment requires Ledger 9 parameters');
-  const ledgerParameters = LedgerParameters.deserialize(states.ledgerParameters.serialize());
   const executable = accountExecutable(compiledContract ?? referenceAccount());
-  async function root(address: string, circuitId: Withdrawal | 'deposit_unshielded', state: RuntimeState,
-    operation: typeof sendOp, args: unknown[]) {
+  async function root({ blockHash, ledgerParameters }: typeof prepared,
+    address: string, circuitId: Withdrawal | 'deposit_unshielded', state: RuntimeState,
+    operation: typeof prepared.sendOp, args: unknown[]) {
     const runtime = makeLedger9ContractExecutableRuntime(providers.zkConfigProvider, { coinPublicKey: '00'.repeat(32) });
     const exit = await runtime.runPromiseExit(executable.circuit(executable.circuitId(circuitId), {
       address: asContractAddress(address), contractState: state, privateState: emptyCoinStore(), ledgerParameters, parentBlockHash: blockHash,
@@ -133,21 +140,27 @@ export async function prepareContractPayment(providers: Providers, payer: string
   async function submit(auth: unknown[], beforeAttempt?: (payerLedger: Ledger) => Promise<void>) {
     if (consumed) throw new Error('payment preparation already used');
     consumed = true;
-    const send = await root(payer, withdrawal, sender!, sendOp, [paymentColor, amount, { bytes: destination }, ...auth]);
-    const receive = await root(payee, 'deposit_unshielded', receiver!, receiveOp, [paymentColor, amount]);
-    const intent = Intent.new(new Date(Date.now() + 3_600_000)).addCall(send).addCall(receive);
-    const tx = Transaction.fromPartsRandomized(networkId, undefined, undefined, intent);
+    const approved = structuredClone(auth);
     const receipt = await submitWithDustRetry(withdrawal, async () => {
-      const current = await readPaymentStates(providers, payer, payee);
-      if (!current.sender || !current.receiver) throw new ContractPaymentStaleState('account unavailable');
-      const payerNow = readAccountLedger(current.sender.data);
-      await beforeAttempt?.(payerNow);
-      if (payerNow.round !== payerRound) throw new ContractPaymentStaleState('payer round changed');
-      if (readAccountLedger(current.receiver.data).round !== payeeRound) throw new ContractPaymentStaleState('payee round changed');
-      const balancesNow = payerNow.unshielded_balances;
+      // Revalidate at one fresh block after signing and after every definite
+      // DUST refusal. Either account's observer round can move independently.
+      const current = await readPaymentStates(providers, payer, payee, withdrawal, 'submit');
+      if (!equalBytes(current.sendOp.verifierKey!, prepared.sendOp.verifierKey!) ||
+          !equalBytes(current.receiveOp.verifierKey!, prepared.receiveOp.verifierKey!)) {
+        throw new ContractPaymentStaleState('payment verifier changed');
+      }
+      await beforeAttempt?.(current.payerLedger);
+      const balancesNow = current.payerLedger.unshielded_balances;
       if (!balancesNow.member(paymentColor) || balancesNow.lookup(paymentColor) !== payerBalance) {
         throw new ContractPaymentStaleState('payer balance changed');
       }
+      // Re-run the signature gate and cost both roots against this snapshot.
+      // In particular the payee may now have a balance for this colour.
+      const send = await root(current, payer, withdrawal, current.sender, current.sendOp,
+        [paymentColor, amount, { bytes: destination }, ...approved]);
+      const receive = await root(current, payee, 'deposit_unshielded', current.receiver, current.receiveOp, [paymentColor, amount]);
+      const intent = Intent.new(new Date(Date.now() + 3_600_000)).addCall(send).addCall(receive);
+      const tx = Transaction.fromPartsRandomized(networkId, undefined, undefined, intent);
       let submittedIds: string[] = [];
       try {
         return await submitTx({ ...providers, midnightProvider: {

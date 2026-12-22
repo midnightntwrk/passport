@@ -54,7 +54,7 @@ function fixture(arm: typeof arms[number] = 'jubjub') {
   account.ledgerState = async () => {
     state.ledgerReads++;
     const record = { ...state.record, scope: { ...state.record.scope } };
-    return { spec_version: 9n, network_context: b(8), view_revision: 0n, device_nonces: { member: () => true, lookup: () => 0n },
+    return { spec_version: 10n, network_context: b(8), view_revision: 0n, device_nonces: { member: () => true, lookup: () => 0n },
       auth_grants: { member: () => false }, device_epoch: state.epoch,
       grant_generation: state.generation, enc_key: new Uint8Array(state.encKey),
       grant_issuers: { member: () => true, lookup: () => 0n }, devices: { member: () => true },
@@ -392,22 +392,22 @@ test('connect checks the live account before touching private state, even withou
   }, bundle, sim.addressHex);
   for (const name of ['account-schema1.bin', 'account-schema5.bin']) {
     const { data } = ContractState.deserialize(readFileSync(new URL(`./vectors/${name}`, import.meta.url)));
-    await assert.rejects(connect(data), /schema 9 account layout/);
+    await assert.rejects(connect(data), /schema 10 account layout/);
   }
-  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 10n]) {
+  for (const version of [0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n, 11n]) {
     // Even a matching layout must declare the supported version.
     sim.setCounter('spec_version', version);
-    await assert.rejects(connect(sim.state), new RegExp(`schema 9 required, found ${version}`));
+    await assert.rejects(connect(sim.state), new RegExp(`schema 10 required, found ${version}`));
   }
-  sim.setCounter('spec_version', 9n);
-  assert.equal(readAccountLedger(sim.state).spec_version, 9n);
+  sim.setCounter('spec_version', 10n);
+  assert.equal(readAccountLedger(sim.state).spec_version, 10n);
   class IncompleteBundle<PS, W extends Witnesses<PS>> extends Contract<PS, W> {
     constructor(witnesses: W) {
       super(witnesses);
       Reflect.deleteProperty(this.provableCircuits, 'confirm_rotation_with_p256');
     }
   }
-  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 9 account bundle required/);
+  await assert.rejects(connect(sim.state, compile(IncompleteBundle)), /schema 10 account bundle required/);
 });
 
 test('bundle ID is stable for the recorded schema 8 deployment regardless of key order', () => {

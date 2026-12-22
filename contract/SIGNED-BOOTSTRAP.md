@@ -23,7 +23,7 @@ context. Mode 0 requires a zero network domain and retains the
 legacy per-arm commitment recipes. Mode 1 requires a nonzero commitment and
 network domain, and uses `activate_initial_passkey`. Unknown modes and
 cross-mode activation fail. The reference wallet supports both modes on
-schema 9. It provides no in-place migration or mode reset.
+schema 10. It provides no in-place migration or mode reset.
 
 [`account-bootstrap.compact`](contracts/account-bootstrap.compact) fixes format
 1, P-256 scheme 2, and WebAuthn profile 1. Its exact-length MIP-0021 tags and typed
@@ -40,7 +40,8 @@ and verifies both signatures. WebAuthn enforces the existing bounded
 one epoch-0/counter-0 entry, clears `boot`, sets `booted`, and increments `round`
 once. It sets `device_nonces[0]` to zero and leaves viewing state, balances, inbox, grants, and recovery
 state unchanged. `round` is deliberately absent from the intent, so deposits
-do not invalidate retained approvals.
+do not invalidate retained approvals. Account growth can still require a fresh
+transaction and proof. Follow the [rebuild rules](README.md#transaction-freshness).
 
 Recovery finalisation consumes bootstrap authority in either mode. Activation
 during pending recovery preserves the recovery record and deadline, allowing
@@ -78,7 +79,7 @@ maintenance signing key and private viewing state stay in the protected
 `CustodyAccount.resumePasskeyDeployment` compares installed verifiers with the
 trusted artefacts, completes missing waves, and checks the retirement policy.
 Resume verifies the saved deployment intent and derives the bootstrap mode
-from its initial state. It accepts only schema 9 and its 73-circuit roster.
+from its initial state. It accepts only schema 10 and its 73-circuit roster.
 Start a new deployment for any earlier pre-release checkpoint.
 The account seals a separate network context for grants. [Authentication deployment](GRANT-AUTHENTICATION.md#deploy-and-discover-support)
 

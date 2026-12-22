@@ -1,0 +1,1466 @@
+{
+  "source": "08c5d86cab9420877469344f541767cf65e411a6",
+  "status": "",
+  "started": "2026-12-22T13:18:41.643Z",
+  "genesis": "0xf3a7309e820d5aacbdbca8d8ce06df3e69868d42b10139eb4cd95e707360f18d",
+  "ledgerParametersSha256": "d7d5f27e5dba936f21c14a8a8a1d5128c65f17fd09b2958c5b3c3593a94cd708",
+  "proofServer": "9.0.2",
+  "account": "3fd0c3203db9894b8c7e179ba42cb5855d74d40a06742ee0f4cf2dd202d86a78",
+  "verifiers": {
+    "activate_initial_device_with_jubjub": "e71637742ab62912c095b53550feb261feede9af533a42f49cc4947aba5731f9",
+    "activate_initial_device_with_k256": "f1c530491cdea58e8dd995d2b045d068479d0423948da2f37bf520085576ff88",
+    "activate_initial_device_with_p256": "8583ad1ca1fe203fb7d239c85fea2b9c2fac7b2f3b6375897041c461eb8e9f6b",
+    "activate_initial_passkey": "e07c90985b30521de5418cdc700f9b02347abc10dbcdedfbe47f3c3058b25db2",
+    "add_device_with_jubjub": "55f2280bd5d11fa24662b2aae32b12a6d0adf18a01a842393395ec368cfdbd3c",
+    "add_device_with_k256": "b76c7278a52cc50774283fecee887968e65a2555272eb89b1669f1a4ef670b21",
+    "add_device_with_p256": "55a021a8c88dc744c07d8425618a91ae6e0b6488feafc9c51d0a92f9edd2c9d5",
+    "append_inbox_with_jubjub": "8ff67d49c111ddc7793770254a5dd966bff4933f7808d7c849e97a7b3d01e9a8",
+    "append_inbox_with_k256": "3a1fd85c8867e9f64219cf1a6cb808847014c8a402c6721863bbec3002f4e451",
+    "append_inbox_with_p256": "829ba2bada89affa9f4f56abfbc9d6a5193a85d66446e85f006781abffd6349d",
+    "authenticate_with_grant_jubjub": "a398ef3e431db5c57d1f76750fa964f35cb202f46ad0c76641d360375b4aff21",
+    "authenticate_with_grant_k256": "1c79208a150bac937a48b56fc236ef4df40d1dbc9f6f944abc787c020d21884a",
+    "confirm_rotation_with_jubjub": "b2def8437ef61c2f723835ab680b913959499531e2e46136e387fdd94eb5c961",
+    "confirm_rotation_with_k256": "7da8e216baaebd15f868ecaee7722c90ef3928d7207e950ac90a50e647d7a1e6",
+    "confirm_rotation_with_p256": "023256719d436fbfcc884a41e1e6aab237fd698520676bc9ce9cab101bcfbb2c",
+    "deposit_shielded": "a1545b5eae248029be8a6569d83e519dc5e57ff0a33e776ef84725f402408dc6",
+    "deposit_unshielded": "46012e06972353499e9e0b04cbf2146e56d322f8dd3a1f9f248782e313aa6003",
+    "issue_auth_grant_with_jubjub": "b3e82aa75dc2db798c45ddb09a3f4ec7cda4c5146265590e4305f490baf00425",
+    "issue_auth_grant_with_k256": "be3d29f95b991ef4b1035f92e3c5bc499ffd4e95a70d40f4f5e828604484fa3d",
+    "issue_auth_grant_with_p256": "89d47612b80d2c01dc275ddd9cf302fc761dabdce4930dc3153c052116652158",
+    "issue_grant_v3_with_jubjub": "8b88960e9f54ea46b96274182cb20110a8cf7be6186035a7ff19ed708a5a9f5e",
+    "issue_grant_v3_with_k256": "a03e4d45eb3a486c375e4f45a1988040e2f8a22342acbb0479e7564de2154557",
+    "issue_grant_v3_with_p256": "975065205b4176410cd692c0420f85112ed6e27ba6c1f98ca706d4be303130b9",
+    "issue_grant_with_jubjub": "5483b63b310843beb9bfadb34d0361e0963bfa047ed3127825c41e5decbfdf7f",
+    "issue_grant_with_k256": "0cd9e3fae4521fc343cd5bed1ffe82d7bd9481f161e95a5442c46811b68c72b0",
+    "issue_grant_with_p256": "712316e91128cd2e818f05680bfb2e29052dd4ea21b75968dd6c611ae32b7d9e",
+    "propose_rotation_with_jubjub": "f937afea6811b4a51625f01ef3c9fcd7b22b20a745d3e497e54c8b4614a6fc65",
+    "propose_rotation_with_k256": "8e3d4c5dcf4d074606f1a141345bc8083c709a1c623cc149e93183f894d471e4",
+    "propose_rotation_with_p256": "7d28fe67e2eabf6fa139dd5da00e1a0ce06b6b850610ab14cd584e3d61463a16",
+    "publish_recovery_session_with_jubjub": "e1d7220ea108b146e0500f0f5c464e053b68ee5240d1a4cfb6e743481d8401ab",
+    "publish_recovery_session_with_k256": "092f8be90fc6a57c22a2b48fc51985cdfafebbc7c903bb9da16e53d98d2a0d2d",
+    "publish_recovery_session_with_p256": "1c4b1680009f084de152f8bcd1ad9eec967c4bd034f0fa48cb31feb6abe43027",
+    "recover_cancel_with_jubjub": "8d71662f4052440ac9d62e4d2ae150fe92e39ff6ba0491429d345072c383deba",
+    "recover_cancel_with_k256": "7325507afbbd6b562396409a7c6e16686eceb2e4a8dde66c02a2e6a70d0bd7dd",
+    "recover_cancel_with_p256": "100f6b22fcc0c166f562c9cf83c4732cc4c078d3974829829ca27e0f147b6c4c",
+    "recover_finalise": "2adb9f3ca2c3656866c610e160c65cf6a83c326e8917c7725d3ed98c8f2a5bbf",
+    "recover_submit": "159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927",
+    "remove_device_with_jubjub": "899fbfff3406435fb61a41479b2da8b7ec0e7c2f3ebe6f463e2ab4852652e785",
+    "remove_device_with_k256": "5db4e40ab7cc086369970c8d73acff5442e06a2a5c023c55d7921311390347ff",
+    "remove_device_with_p256": "93ec56aa2e0edfd9eef588a96391cc2e7c744cd873934ccc069fe498ab292389",
+    "revoke_all_grants_with_jubjub": "645c9a459ce437db947bcfe9205e88a4279de4b7857a11e028ea6c5525866ab2",
+    "revoke_all_grants_with_k256": "23081f6c5f0022228bab5a88d70c363e841a01ab1b2cb1f653bbee4d2aa1fa9b",
+    "revoke_all_grants_with_p256": "472ba161f37e9ac882cc51fe6b47ba802fde6711b10b63ca997a832141d9d38c",
+    "revoke_grant_with_jubjub": "c26c9f8e7ea2fd9a1e95ec444457bab7afff9efc6bb9e51283ca4bcf9ab1139f",
+    "revoke_grant_with_k256": "6856f22cc63dd69ea23a4ed7aaf3f489c3a63073856666628327a880ab5a95b0",
+    "revoke_grant_with_p256": "6337de0e25f8a6defc023c8c9161730e03d748ecbf8b43566d3f67b4c0141106",
+    "rotate_enc_key_with_jubjub": "748ca6c0024d7d705789025122b02d9a092bcd6a4a8bc242b9cb2f21021845b9",
+    "rotate_enc_key_with_k256": "c2ce373844ea421345813a4d9b081678f1689c3f554c8cdf41ec2424c9a8637a",
+    "rotate_enc_key_with_p256": "1a488c59cefa0c17f635e71a8175a41731e896f39aa0b5b7ef1d797945760b7b",
+    "withdraw_shielded_to_contract_with_grant_jubjub": "ac60740cd11c60a948c0e2a1baa14372d2a256b8d9cd0edb0d7b2bb836d7f3f8",
+    "withdraw_shielded_to_contract_with_grant_k256": "de6c7f0c7c762e2b7d2406e77b50945394f36d68f9862eddb6fc4c32ddfd1c71",
+    "withdraw_shielded_to_contract_with_grant_p256": "221b7c94aa210c403a8998a7557d99a63a91947d2d5d0c33f0c48bfada9ef1be",
+    "withdraw_shielded_to_contract_with_jubjub": "ee2d52dbb8fa7590c9ea86abbf8f3cc44b570d781b8281c0e33d8bee2b90411e",
+    "withdraw_shielded_to_contract_with_k256": "7613d5c6d7e2c4aa1a3e87227473d3b147a262cfec168ddec90c43e533879d6f",
+    "withdraw_shielded_to_contract_with_p256": "d2c50493c4edd9e0643c79d2f98e20de4986e86ce140bed8e740723b043f0c01",
+    "withdraw_shielded_with_grant_jubjub": "44bb6046b61661570951b27efa4f82d524fbdfc82ee5955cc5b5f8ea12a02ad0",
+    "withdraw_shielded_with_grant_k256": "297063887eabab60317b9eaf7fdd332528d6ef75321f8bea85e655200976933b",
+    "withdraw_shielded_with_grant_p256": "89eb682d0f3e7b89e1822f91282c8f83cdc89a3be79af89815bf8d0e0ece8998",
+    "withdraw_shielded_with_jubjub": "72a66edcf6ae7d77e538f2b4783f70a808ca5a23fe7e65b0e614a8ff1aa55a62",
+    "withdraw_shielded_with_k256": "398b6c1a90a09b2e2b97e5fcc525892d42570a459e1363ad5fdf25a0e7aa46c1",
+    "withdraw_shielded_with_p256": "ea563e48c04f0ef55e255fc904673b40d51679052d4ca3f04977318ed8aa8511",
+    "withdraw_unshielded_to_contract_with_grant_jubjub": "39d4ad852db50ddc446f1e1f38a9a8ea04f2e7881da7fbf696d581c85450f8db",
+    "withdraw_unshielded_to_contract_with_grant_k256": "a2c7b7e3919a2fd43900459831da7eec33c318e2bc28ceb1047213c07e6cf290",
+    "withdraw_unshielded_to_contract_with_grant_p256": "de4cbfb5bc78f0834f03bd96404b806284e140508931fbad0a730cb43b0e7c01",
+    "withdraw_unshielded_to_contract_with_jubjub": "65e78b5e420add3c42b4db34e38e849aa1e017b662066cb4fe57561aa620bdbd",
+    "withdraw_unshielded_to_contract_with_k256": "5cf3b824a56628863fec22522b2886d6ad45a4f1eda4293aa986b6b72951b2b2",
+    "withdraw_unshielded_to_contract_with_p256": "1feeedb35614f8ed359698502c2cfe4db4bd3bc515dfe743d16326f145e5141b",
+    "withdraw_unshielded_with_grant_jubjub": "b002cd23729abcf8d1635a4ccd6aed716c74deb85788165048884abae5a04569",
+    "withdraw_unshielded_with_grant_k256": "2b128bad82d62fe71a71f1ed8eac5c79a79ddbd70dc6be50861e85bc9349872c",
+    "withdraw_unshielded_with_grant_p256": "a7a5a39b2bc3292a766c94a49804052de2f249918c04d7bc36396a7b8617568e",
+    "withdraw_unshielded_with_jubjub": "c1b62118ac6b59a7be2145702df4fdc38900fd9bc9aa812d23f769a670cca133",
+    "withdraw_unshielded_with_k256": "b004566471471612059da1b03e4b86c524fe2c4dabb4629b5afbc8732e2450fd",
+    "withdraw_unshielded_with_p256": "d1368451d1c3af1447f06a369431c1982aa0f55b9bab2123c4bd8d30958eab56"
+  },
+  "scenarios": [
+    {
+      "label": "first balance",
+      "circuitId": "recover_cancel_with_jubjub",
+      "before": {
+        "round": "2",
+        "ownerNonce": "0",
+        "grantNonce": null,
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946240",
+        "revision": "1",
+        "inbox": "0",
+        "balances": [
+          "0",
+          "0",
+          "0"
+        ],
+        "stateSha256": "aab04eb4068abfa69a4f2e476fc98974654186c95299e84a9a236e72e022a6e8"
+      },
+      "proofSha256": "26c98e3405e1280e18d111dccaf5c353f290daa0db5ebb04d18b7c25da5aa70d",
+      "proofMs": 8596,
+      "preparedSha256": "db80b62d4f2792924cdd28d38c71753769b159370ca71695ae8e6a3564c36f5e",
+      "gas": {
+        "readTime": "8364000000",
+        "computeTime": "11419024621",
+        "bytesWritten": "1818",
+        "bytesDeleted": "1860"
+      },
+      "segment": "fallible",
+      "deposit": {
+        "txId": "00372226d8e27c2e74028de8c27a26796dcc4018a729a2092d258a69e9973cb50c",
+        "status": "SucceedEntirely",
+        "txHash": "86220f636ac67c9c432a44bb5d0a2f18cb65f1677e1a7b5d4286ababfdd5e459",
+        "blockHeight": 103,
+        "blockHash": "a167a58b38103674abb231e70324b0f52cec19b18348e5c0c3c4bf663d3f99b6",
+        "fees": {
+          "estimatedFees": "80311078716538",
+          "paidFees": "80311078716538"
+        }
+      },
+      "between": {
+        "round": "3",
+        "ownerNonce": "0",
+        "grantNonce": null,
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946240",
+        "revision": "1",
+        "inbox": "0",
+        "balances": [
+          "0",
+          "1",
+          "0"
+        ],
+        "stateSha256": "df7552e10adc25a7aacf4aa1700ba8b47f05298d124ef204fe5cec85398d3c99"
+      },
+      "preview": "Error: ran out of gas budget",
+      "receipt": {
+        "txId": "009df1a95068588051f452132fff009032d0cc81aba60cb0c43a9485325416af51",
+        "status": "FailFallible",
+        "txHash": "194129bc282fb316bcbcd0357732759e85f42e13c5e882134f5a0d368dbab3b6",
+        "blockHeight": 107,
+        "blockHash": "f840c34ec3db0a8d8db986a5981c13538beb56e6da756a3c816b445f021ccf23",
+        "fees": {
+          "estimatedFees": "191426194431752",
+          "paidFees": "191426194431752"
+        }
+      },
+      "after": {
+        "round": "3",
+        "ownerNonce": "0",
+        "grantNonce": null,
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946240",
+        "revision": "1",
+        "inbox": "0",
+        "balances": [
+          "0",
+          "1",
+          "0"
+        ],
+        "stateSha256": "df7552e10adc25a7aacf4aa1700ba8b47f05298d124ef204fe5cec85398d3c99"
+      }
+    },
+    {
+      "label": "rebuild veto",
+      "receipt": {
+        "txId": "00d77469027d5551e33a9a1e1503680360a2f2cf054a0ff24d6a5348c33c056786",
+        "status": "SucceedEntirely",
+        "txHash": "299e304031d019158aa16a3814574c509cbe28a618b5dc6d2de5a5609096253c",
+        "blockHeight": 113,
+        "blockHash": "f1014d9cb6abc62af1859cf6d6d6a5d2075fbce06e50c75d92469a3619c5e902",
+        "fees": {
+          "estimatedFees": "834959013240960",
+          "paidFees": "834959013240960"
+        }
+      },
+      "after": {
+        "round": "4",
+        "ownerNonce": "1",
+        "grantNonce": null,
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "0",
+        "balances": [
+          "0",
+          "1",
+          "0"
+        ],
+        "stateSha256": "8da0c6ed6b2154cadce90705322e08741f938374e13b2407bcc8e34470c462ef"
+      }
+    },
+    {
+      "label": "owner independent",
+      "circuitId": "withdraw_unshielded_with_jubjub",
+      "before": {
+        "round": "14",
+        "ownerNonce": "2",
+        "grantNonce": "0",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "6",
+        "balances": [
+          "10",
+          "11",
+          "10"
+        ],
+        "stateSha256": "2a2a300a32efae2cbfaa39ff05abc2c0ed272222c6e4d5bbfd3d0ba02cb5643e"
+      },
+      "proofSha256": "acdd2f0c214bc8ea69bb4338596a989cef389daec7ba07eac3cb3a6d2ea5780c",
+      "proofMs": 8206,
+      "preparedSha256": "e929a27b35a414b4c458c11bb011b9798bd41f80c67e5c431e3a91a8288c2a38",
+      "gas": {
+        "readTime": "6834000000",
+        "computeTime": "10319359807",
+        "bytesWritten": "1690",
+        "bytesDeleted": "1605"
+      },
+      "segment": "fallible",
+      "deposit": {
+        "txId": "002b80338176429912b99494ee81854af320d93d84a3fce8bd9fe3ea67e067946b",
+        "status": "SucceedEntirely",
+        "txHash": "e14fd0fd9a7c957723111f55dff219a1559a53b1e9e5bfabdfb9ba14d15b725e",
+        "blockHeight": 186,
+        "blockHash": "4f6cf1b910cb2537e8edd1699c98af82d2da258baa2f039d545f6a2b0b2c1d1f",
+        "fees": {
+          "estimatedFees": "206030351092721",
+          "paidFees": "206030351092721"
+        }
+      },
+      "between": {
+        "round": "15",
+        "ownerNonce": "2",
+        "grantNonce": "0",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "6",
+        "balances": [
+          "10",
+          "12",
+          "10"
+        ],
+        "stateSha256": "34e6bfb7850e95720ae59047388ff24b12534dc45b13d2ac9b5fbc013dade9c3"
+      },
+      "preview": "success",
+      "receipt": {
+        "txId": "004db2176852506f4d65e0453c0819a2bc27837e361f49eb4fa474eabc4915da00",
+        "status": "SucceedEntirely",
+        "txHash": "c2ad3481f38a758d248b12c813b3e68903721185a003710696064980e8a09b2a",
+        "blockHeight": 190,
+        "blockHash": "c5b781d995a525bfa486906412e20f99680d8683d508ecfc3c76767c878c4717",
+        "fees": {
+          "estimatedFees": "271715598180801",
+          "paidFees": "271715598180801"
+        }
+      },
+      "after": {
+        "round": "16",
+        "ownerNonce": "3",
+        "grantNonce": "0",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "6",
+        "balances": [
+          "9",
+          "12",
+          "10"
+        ],
+        "stateSha256": "82975e543bc505fda8aff6cf8dd9085838c5317ee300e226d15cd1562f591da6"
+      }
+    },
+    {
+      "label": "grant independent",
+      "circuitId": "withdraw_unshielded_with_grant_jubjub",
+      "before": {
+        "round": "16",
+        "ownerNonce": "3",
+        "grantNonce": "0",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "6",
+        "balances": [
+          "9",
+          "12",
+          "10"
+        ],
+        "stateSha256": "82975e543bc505fda8aff6cf8dd9085838c5317ee300e226d15cd1562f591da6"
+      },
+      "proofSha256": "447350baf06ce4445b9eff726e44fb2100ffe4746c60246348dd093a94724fcc",
+      "proofMs": 8247,
+      "preparedSha256": "a9d5b7d2c77e43722440de6c51f74371c8358348717848ab77730dcba62a3e15",
+      "gas": {
+        "readTime": "5508000000",
+        "computeTime": "8765995208",
+        "bytesWritten": "1690",
+        "bytesDeleted": "1605"
+      },
+      "segment": "fallible",
+      "deposit": {
+        "txId": "00a2ca39b79a28b2218aae80dd72d9b6bc8d3740e97bc1fd2ef69fd99c3a9257c4",
+        "status": "SucceedEntirely",
+        "txHash": "b1cbb967efa4e31b427920a156fb1b72bcb8cb7b408049f4c11e061dc245e73f",
+        "blockHeight": 194,
+        "blockHash": "19f3035614cccbeeb5d54e60f9ef1fb368d8f222f379b1bfc83ab6d1b568d796",
+        "fees": {
+          "estimatedFees": "206089246232502",
+          "paidFees": "206089246232502"
+        }
+      },
+      "between": {
+        "round": "17",
+        "ownerNonce": "3",
+        "grantNonce": "0",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "6",
+        "balances": [
+          "9",
+          "13",
+          "10"
+        ],
+        "stateSha256": "798cf2ea23bf81bf3b28c76d6b9d4a24fe4dbc743e962a311ea61df1035bbbd8"
+      },
+      "preview": "success",
+      "receipt": {
+        "txId": "0058304a965a5c85b0e4bc9de606347a682498e1fcfbfae8635f22363d173c2642",
+        "status": "SucceedEntirely",
+        "txHash": "43e9452df1b4d37918e9a6b3624a064c99e13508e2526e369b28afec99bbb1e6",
+        "blockHeight": 198,
+        "blockHash": "a7fc85996d6eae3c9984623dbc38a242a55279c71413fe373e660dc29a7a2292",
+        "fees": {
+          "estimatedFees": "274421217594215",
+          "paidFees": "274421217594215"
+        }
+      },
+      "after": {
+        "round": "18",
+        "ownerNonce": "3",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "2",
+        "inbox": "6",
+        "balances": [
+          "8",
+          "13",
+          "10"
+        ],
+        "stateSha256": "96fb422aef6af55c15fdd56952295172ad5d3c3aed4b6a9a76e629d3861bfe1e"
+      }
+    },
+    {
+      "label": "veto unshielded",
+      "circuitId": "recover_cancel_with_jubjub",
+      "before": {
+        "round": "19",
+        "ownerNonce": "3",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946862",
+        "revision": "3",
+        "inbox": "6",
+        "balances": [
+          "8",
+          "13",
+          "10"
+        ],
+        "stateSha256": "0ed96592f9a26aa17015da0671975d2388a527614ed5dd242b2e216deafd3803"
+      },
+      "proofSha256": "25ed1041d7ac8e56f7a792d7eff6e0deea2b436346cceccc5464babccbba7326",
+      "proofMs": 8451,
+      "preparedSha256": "c6e420f1b576619bf8fbb8590a98091e0fad0ac59d113f58f40ed8f678938e11",
+      "gas": {
+        "readTime": "8364000000",
+        "computeTime": "11884438669",
+        "bytesWritten": "1690",
+        "bytesDeleted": "1605"
+      },
+      "segment": "fallible",
+      "deposit": {
+        "txId": "003f358b83a21027e2cddbb683e5f78f68eee789b9e173972159f3410e7f40434c",
+        "status": "SucceedEntirely",
+        "txHash": "a3e145691b2c05e3acf6bf587f9226cc44e727981ed331f8577451af7163d8db",
+        "blockHeight": 207,
+        "blockHash": "54d2afa0d81a1220df5a93d9b1b4df8dd3728201061ff5e5d7e71773532841d2",
+        "fees": {
+          "estimatedFees": "206160897807471",
+          "paidFees": "206160897807471"
+        }
+      },
+      "between": {
+        "round": "20",
+        "ownerNonce": "3",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946862",
+        "revision": "3",
+        "inbox": "6",
+        "balances": [
+          "8",
+          "14",
+          "10"
+        ],
+        "stateSha256": "668e1f6717668ddc815e72fea25c99c7b8b3106fc1bc55b74dec488461e3846e"
+      },
+      "preview": "success",
+      "receipt": {
+        "txId": "00d9a63ac1f90ecca547334ca09b2cd81d15bb2e27e3caa09a61b2bcd386f1bb28",
+        "status": "SucceedEntirely",
+        "txHash": "0cc743b462f84347c49d048ebe01dcb153d73e585747d93f01877012b0d3a41e",
+        "blockHeight": 211,
+        "blockHash": "9c6985670cf9da1244822d10e8fda7002bb5e8586846171dfe004428b7804284",
+        "fees": {
+          "estimatedFees": "221455233116871",
+          "paidFees": "221455233116871"
+        }
+      },
+      "after": {
+        "round": "21",
+        "ownerNonce": "4",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "4",
+        "inbox": "6",
+        "balances": [
+          "8",
+          "14",
+          "10"
+        ],
+        "stateSha256": "a4a4b1bb55507a8cc439a25e1bdaa558b82e8c3475db41220cae968c36352433"
+      }
+    },
+    {
+      "label": "veto shielded",
+      "circuitId": "recover_cancel_with_jubjub",
+      "before": {
+        "round": "22",
+        "ownerNonce": "4",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946973",
+        "revision": "5",
+        "inbox": "6",
+        "balances": [
+          "8",
+          "14",
+          "10"
+        ],
+        "stateSha256": "27e07af3890f74578e660725dd85f8c3c93002a611a8c4752a2482004651e857"
+      },
+      "proofSha256": "900f9a56d48c12eff1567df5c97df8ab43dab16991c2becfafe1cc579d8c5af8",
+      "proofMs": 6899,
+      "preparedSha256": "4573d5d12813eeb1b6b283fae1f00d434a829a94d7e7d8e3d91b82f3db68f533",
+      "gas": {
+        "readTime": "8364000000",
+        "computeTime": "11884438669",
+        "bytesWritten": "1690",
+        "bytesDeleted": "1605"
+      },
+      "segment": "fallible",
+      "deposit": {
+        "txId": "00135ac575d3cec98f731a42ef11ae3a84b906483654caea5f7412f56db611aad5",
+        "status": "SucceedEntirely",
+        "txHash": "57c1b7f8c70899ae66f35f64b80e43b93d0214260fba57e5d481d82e65b10896",
+        "blockHeight": 226,
+        "blockHash": "1caedbd43b485cf9e72bf779e4c5d465f1caa4b87aabfdd2e38d9e653c83da89",
+        "fees": {
+          "estimatedFees": "349008386526538",
+          "paidFees": "349008386526538"
+        }
+      },
+      "between": {
+        "round": "23",
+        "ownerNonce": "4",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": true,
+        "notBefore": "1797946973",
+        "revision": "5",
+        "inbox": "7",
+        "balances": [
+          "8",
+          "14",
+          "10"
+        ],
+        "stateSha256": "ff37f8ddb5e57d43b25179904665ccfec4487331dee61686a06599e8cf2c46ea"
+      },
+      "preview": "success",
+      "receipt": {
+        "txId": "00f484a4a07e888e1823d39a0fa5cf29411e812c0db039163846caf52d36995f92",
+        "status": "SucceedEntirely",
+        "txHash": "064a4809daf9771e3f2d092ac97e76e7903524ce96dc8678e37a216f3b086808",
+        "blockHeight": 230,
+        "blockHash": "1e1a75c9ab7b55b64f63a57d97a4c0553d5878e2121fd383571968804c2ded3c",
+        "fees": {
+          "estimatedFees": "222013940698072",
+          "paidFees": "222013940698072"
+        }
+      },
+      "after": {
+        "round": "24",
+        "ownerNonce": "5",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "6",
+        "inbox": "7",
+        "balances": [
+          "8",
+          "14",
+          "10"
+        ],
+        "stateSha256": "fc1ba3979cd279224e88697cdf4343a6f5e5b5f817171787f0414e870629a926"
+      }
+    },
+    {
+      "label": "owner same colour",
+      "circuitId": "withdraw_unshielded_with_jubjub",
+      "before": {
+        "round": "24",
+        "ownerNonce": "5",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "6",
+        "inbox": "7",
+        "balances": [
+          "8",
+          "14",
+          "10"
+        ],
+        "stateSha256": "fc1ba3979cd279224e88697cdf4343a6f5e5b5f817171787f0414e870629a926"
+      },
+      "proofSha256": "05db365e23659352743f1f560301fdfa7440fa69d072f7abdee8b2c2d2784ef4",
+      "proofMs": 8982,
+      "preparedSha256": "2a3e811581f628fbc827890fd3f273a2cc80604d1cee1131e7f28f6860b23487",
+      "gas": {
+        "readTime": "6834000000",
+        "computeTime": "10319359807",
+        "bytesWritten": "1690",
+        "bytesDeleted": "1605"
+      },
+      "segment": "fallible",
+      "deposit": {
+        "txId": "00bfe7f877b7793648044247266805103750d1acf0d7b1184e6c1f567fe365e04a",
+        "status": "SucceedEntirely",
+        "txHash": "ef01d45bb057b7860cd204076bf42d0a336886f17a558f3303b4acf8caf32524",
+        "blockHeight": 235,
+        "blockHash": "8b53b80d7ae6c05c4877841daaed890ffae62ea9153d4c011a98174f662f3676",
+        "fees": {
+          "estimatedFees": "160388154625029",
+          "paidFees": "160388154625029"
+        }
+      },
+      "between": {
+        "round": "25",
+        "ownerNonce": "5",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "6",
+        "inbox": "7",
+        "balances": [
+          "9",
+          "14",
+          "10"
+        ],
+        "stateSha256": "6d95567266e5ca01e704e34b1a8ba4f193bf09f98af7195d17448a47c356c420"
+      },
+      "preview": "Error: mismatch between expected (<[08]: b16>) and actual (<[09]: b16>) read",
+      "receipt": {
+        "txId": "00dc378ac2b416bd09f5b1577c8ce8295a6231dfb13f9e69944cacc539f46d8fb8",
+        "status": "FailFallible",
+        "txHash": "781c0d0f2366b3a960eeb9e0dc7c277ff00d71cab65b77a615ec72cff573f7f3",
+        "blockHeight": 239,
+        "blockHash": "147935e7b5123f5ddb64e14088a07559581476d1264bd55d3407ee4aba2d45fc",
+        "fees": {
+          "estimatedFees": "272338433043085",
+          "paidFees": "272338433043085"
+        }
+      },
+      "after": {
+        "round": "25",
+        "ownerNonce": "5",
+        "grantNonce": "1",
+        "epoch": "0",
+        "pending": false,
+        "notBefore": "0",
+        "revision": "6",
+        "inbox": "7",
+        "balances": [
+          "9",
+          "14",
+          "10"
+        ],
+        "stateSha256": "6d95567266e5ca01e704e34b1a8ba4f193bf09f98af7195d17448a47c356c420"
+      }
+    }
+  ],
+  "submissions": [
+    {
+      "stage": "deploy",
+      "bytes": 18015,
+      "sha256": "538f4a712c980216785b96d543a4d6125dd98ba81ceeb67e2bcc607cac2c3a7d",
+      "modelFee": "4215051397675923",
+      "offeredDust": "376536525898452563",
+      "identifiers": [
+        "0054a0187702519bd122dc0797aad66cae1a33bd9b63d2ee2065f79e5a69e27f6d",
+        "007521467efbdd2f275b937cec6e31ceda41f4e2ed1f02d2330804345890efa8b4"
+      ],
+      "acknowledged": "007521467efbdd2f275b937cec6e31ceda41f4e2ed1f02d2330804345890efa8b4"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17567,
+      "sha256": "edc68a928578a9aa65cc59fef2202ba3736270f507cd6c940b21cfb7a309b219",
+      "modelFee": "3090678157371463",
+      "offeredDust": "284024577426266639",
+      "identifiers": [
+        "00fc8a1b60b75ce03fc237bbaceb5e32cfd0e37c276391a858ca6363cb7f948690",
+        "000a153bdc12da8fa8429520c1f1520eb32fd06d149dd2a942bc713be3112122a9"
+      ],
+      "acknowledged": "000a153bdc12da8fa8429520c1f1520eb32fd06d149dd2a942bc713be3112122a9"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 16980,
+      "sha256": "7f07a74bd9458bd677e37b694dd83e92ac2824edac57d7517f20063efd45e4f6",
+      "modelFee": "2961155541729187",
+      "offeredDust": "278950437716051623",
+      "identifiers": [
+        "00e4cbf0c57eb4c8651e2e631e3eeb5fe6217fb55bb423a9f1f6a0c540467fb8e2",
+        "0071a720c7bcac62e4d92c9b3690e082efbd95843a44c74e3dc3c3992be3078993"
+      ],
+      "acknowledged": "0071a720c7bcac62e4d92c9b3690e082efbd95843a44c74e3dc3c3992be3078993"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17391,
+      "sha256": "db42609499c1335bec0c2a663db8c1f8b65caad3d447ba2ea49bb112ca9b460a",
+      "modelFee": "3048432677644357",
+      "offeredDust": "294245680446293505",
+      "identifiers": [
+        "0064afbf02c3a7aed6cb4d4de7dc0991c48ea0b7c624d11b37412682fb6f42f451",
+        "00c70734fa888e6847566ecbaaa590143ce0b3eed9abdd81217468ee12d1fdde81"
+      ],
+      "acknowledged": "00c70734fa888e6847566ecbaaa590143ce0b3eed9abdd81217468ee12d1fdde81"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17414,
+      "sha256": "fbd0ba6fdebd37981c52ae7d0aa260bb0b4d7b4352a7bc6857a6412377cac33f",
+      "modelFee": "3053103710063039",
+      "offeredDust": "301948004413762560",
+      "identifiers": [
+        "00101286fe616c2815424b212ace98bcfe3a720526e048d67b50c18d72ef145d67",
+        "002cd0993b9caa88065411d3727a60ff86c725dd6a720e496d7a3a5c12708e42d5"
+      ],
+      "acknowledged": "002cd0993b9caa88065411d3727a60ff86c725dd6a720e496d7a3a5c12708e42d5"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17390,
+      "sha256": "c8980f5846ae519751056eb59fb3732f9e89e264a59ba741081e691aeb59a69a",
+      "modelFee": "3048220815505339",
+      "offeredDust": "308820368812477372",
+      "identifiers": [
+        "0078230589e40cb186b0d59db81b1ccb5a8c72b9ab873fd64a5caf2ea9ab05c65c",
+        "0055f232fa21b0cd16447606da1fe7fd3d713418ef9673272850bccc4fcabe250f"
+      ],
+      "acknowledged": "0055f232fa21b0cd16447606da1fe7fd3d713418ef9673272850bccc4fcabe250f"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 16556,
+      "sha256": "e09715d59c6168c707a97c655b53cdc740f48ad4105790365131dcded5d647da",
+      "modelFee": "2871325994785515",
+      "offeredDust": "297886638034688291",
+      "identifiers": [
+        "00d97655e0a9838602de6f6e87ef09c19ccd31425c48ebf6c4aa0fc98565e4c527",
+        "0041803769be7e1181980796cdbc5d19226023eb5e36e29544fdaf24f83de0fc24"
+      ],
+      "acknowledged": "0041803769be7e1181980796cdbc5d19226023eb5e36e29544fdaf24f83de0fc24"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17580,
+      "sha256": "b71fbb2f6a502357203a391a0a7eead2c0699d5f99ec08d1e81c66fe3800b106",
+      "modelFee": "3093432365178698",
+      "offeredDust": "328527511015171039",
+      "identifiers": [
+        "005d143f83fa33d1f4af8601c1442a203acbbe31c7b5d581e1a00fbede62bba5d7",
+        "00d86ed8e60dda37d2a34c8621dbe6deef11da28edcec733b809307d299bf82edc"
+      ],
+      "acknowledged": "00d86ed8e60dda37d2a34c8621dbe6deef11da28edcec733b809307d299bf82edc"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17440,
+      "sha256": "5261e2d576f4cf1d0e61fbcc12731977d376d9d4bfeaea5095994e5cda3e467e",
+      "modelFee": "3058612125677510",
+      "offeredDust": "332547749690062900",
+      "identifiers": [
+        "00b941cc0e990cb092cfcd4df972cb570535b8949df156a287247d1cdca624bdb6",
+        "000a2ea7f86d5c840b66706923827fe73f8c6ae309b2cd7dee4caeb7f7bf021ae9"
+      ],
+      "acknowledged": "000a2ea7f86d5c840b66706923827fe73f8c6ae309b2cd7dee4caeb7f7bf021ae9"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17414,
+      "sha256": "c334b6713184d129f25b6958e0b9e75f0cc9b257df57a07aca4900895013bc4b",
+      "modelFee": "3053103710063039",
+      "offeredDust": "339740340115779704",
+      "identifiers": [
+        "0057a19e67429662587db1e908b1b87e60aecbc44a3038ddf62a154a2eb40cda1a",
+        "0025d9129fc7e2b1803e92a23daf6848ab8feff292206a0ba0fffd804a013450e1"
+      ],
+      "acknowledged": "0025d9129fc7e2b1803e92a23daf6848ab8feff292206a0ba0fffd804a013450e1"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17404,
+      "sha256": "5ca0291d352fe2a4ea5ef6d56b1ba0c9d9894f6b21667875e64e35c7d37ce34f",
+      "modelFee": "3050985088672859",
+      "offeredDust": "347385902398169422",
+      "identifiers": [
+        "00a3fca59786bfa13026e6844e0de719ccce7dfd149e030ae8407e3682e307f869",
+        "003dead58799000bfcff0099fb52547531a00577e7474c946e0a297b0e7dabb35b"
+      ],
+      "acknowledged": "003dead58799000bfcff0099fb52547531a00577e7474c946e0a297b0e7dabb35b"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 16531,
+      "sha256": "5e823cd5ef1a3c160b1d004dde91a34cc8a36d2b8970ff4edfd3ed09401965cb",
+      "modelFee": "2866231238088796",
+      "offeredDust": "333772009437874086",
+      "identifiers": [
+        "0022b7bfbbb1c78379b8a970572a2b1470542dbb04c2f7dd56023e23f4f71f0545",
+        "004752f89ce1a407e84b1bea972b5061ca4c0c887027734ba962dd6bb6f7da2f35"
+      ],
+      "acknowledged": "004752f89ce1a407e84b1bea972b5061ca4c0c887027734ba962dd6bb6f7da2f35"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 17589,
+      "sha256": "783132aa925b04c00cfd3deb768a218a6e1e2aa8e7e6d7f49723a611174cd79e",
+      "modelFee": "3095137327651128",
+      "offeredDust": "368559935488391350",
+      "identifiers": [
+        "004bbc90e35da24ccd341bf9b1a91892b8877ed8282e6052a9d5503752ab59ef3e",
+        "00ec2e15578540552bed436a546bac178be297edce745f5476c84566a148f89269"
+      ],
+      "acknowledged": "00ec2e15578540552bed436a546bac178be297edce745f5476c84566a148f89269"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 14944,
+      "sha256": "affe0900f6d71a078a399798defe34291f508308d833b496ee9f8bd58b9f5a8c",
+      "modelFee": "2523341886646190",
+      "offeredDust": "306972812861598254",
+      "identifiers": [
+        "00321da6b8c5d46a4566c891df82883a31da72af1bbd8f741e7fcf30e13e582e01",
+        "005244e6ec5acb034b21cf9f9cd70db067735838213610aef081b376b10f56646b"
+      ],
+      "acknowledged": "005244e6ec5acb034b21cf9f9cd70db067735838213610aef081b376b10f56646b"
+    },
+    {
+      "stage": "deploy",
+      "bytes": 10136,
+      "sha256": "68e8671f3fe3b7263616eb3bc46d70a20fd5383014c241d2206a7a4d644d18c5",
+      "modelFee": "241287342146464",
+      "offeredDust": "25076069045798185",
+      "identifiers": [
+        "00d8e0ac927509da2988667d13bfb1be30dc28fe8a4883f816c6ad39c9f735013d",
+        "00fede639b37283192bc11b9652385026a4adad5fad833610e3925d20958ebab6b"
+      ],
+      "calls": [
+        {
+          "name": "activate_initial_device_with_jubjub",
+          "proofSha256": "d46d7e84e9333978d04c7399f06a13c8659545e410412f92a2efba9d17ada48a",
+          "budget": {
+            "readTime": "4080000000",
+            "computeTime": "6694834432",
+            "bytesWritten": "1864",
+            "bytesDeleted": "1508"
+          }
+        }
+      ],
+      "acknowledged": "00fede639b37283192bc11b9652385026a4adad5fad833610e3925d20958ebab6b"
+    },
+    {
+      "stage": "fund",
+      "bytes": 10347,
+      "sha256": "09f0c5070eafef03c8715f1919bd4a15104360dfb19454e956fd68bccca2b81b",
+      "modelFee": "223881039123940",
+      "offeredDust": "23032709030203578",
+      "identifiers": [
+        "00ecc2b3082cebc39184eb26f96932a0ddeadb9e30c4da2f9b6df8f4556fe79b03",
+        "0001fd2fd0f04566c6116805f3282a51c4db50633dc918329d9c88031e44d3bc61"
+      ],
+      "calls": [
+        {
+          "name": "recover_submit",
+          "proofSha256": "6ecfb95d7e88f028f26850b1dc9c1bf229355a54d83c7469f0a1ee0821570941",
+          "budget": {
+            "readTime": "7242000000",
+            "computeTime": "9953863630",
+            "bytesWritten": "1986",
+            "bytesDeleted": "1727"
+          }
+        }
+      ],
+      "acknowledged": "0001fd2fd0f04566c6116805f3282a51c4db50633dc918329d9c88031e44d3bc61"
+    },
+    {
+      "stage": "first balance deposit",
+      "bytes": 8227,
+      "sha256": "86220f636ac67c9c432a44bb5d0a2f18cb65f1677e1a7b5d4286ababfdd5e459",
+      "modelFee": "87143978417786",
+      "offeredDust": "7814636017412544",
+      "identifiers": [
+        "008a5aca10202bc8a25930d0214a21c0707314f2926c1155e614542c27170b3059",
+        "00372226d8e27c2e74028de8c27a26796dcc4018a729a2092d258a69e9973cb50c"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "524e57fa7a673a7b5a1ec4b297cae4c3a8b2803b48e9a5a8f8053bda3d0f9b18",
+          "budget": {
+            "readTime": "1224000000",
+            "computeTime": "3589015038",
+            "bytesWritten": "180",
+            "bytesDeleted": "1860"
+          }
+        }
+      ],
+      "acknowledged": "00372226d8e27c2e74028de8c27a26796dcc4018a729a2092d258a69e9973cb50c"
+    },
+    {
+      "stage": "first balance",
+      "bytes": 10374,
+      "sha256": "194129bc282fb316bcbcd0357732759e85f42e13c5e882134f5a0d368dbab3b6",
+      "modelFee": "171905801666544",
+      "offeredDust": "16269459960529494",
+      "identifiers": [
+        "0097426b53a3e3be17cde4dbb27569dc186723154d7eb89845daed0a533cc4d765",
+        "009df1a95068588051f452132fff009032d0cc81aba60cb0c43a9485325416af51"
+      ],
+      "calls": [
+        {
+          "name": "recover_cancel_with_jubjub",
+          "proofSha256": "26c98e3405e1280e18d111dccaf5c353f290daa0db5ebb04d18b7c25da5aa70d",
+          "budget": {
+            "readTime": "8364000000",
+            "computeTime": "11419024621",
+            "bytesWritten": "1818",
+            "bytesDeleted": "1860"
+          }
+        }
+      ],
+      "acknowledged": "009df1a95068588051f452132fff009032d0cc81aba60cb0c43a9485325416af51"
+    },
+    {
+      "stage": "rebuild veto",
+      "bytes": 10375,
+      "sha256": "299e304031d019158aa16a3814574c509cbe28a618b5dc6d2de5a5609096253c",
+      "modelFee": "614123843494579",
+      "offeredDust": "73774477991603786",
+      "identifiers": [
+        "00f839ce3924bcad9c93dc7b44a136bf2204db7a78234187ccc040094d785fc528",
+        "00d77469027d5551e33a9a1e1503680360a2f2cf054a0ff24d6a5348c33c056786"
+      ],
+      "calls": [
+        {
+          "name": "recover_cancel_with_jubjub",
+          "proofSha256": "ca470eca2245b135525454f8c6560c77f4c3ee780844903ef4d59d9144a11aa0",
+          "budget": {
+            "readTime": "8364000000",
+            "computeTime": "11693116492",
+            "bytesWritten": "2364",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "00d77469027d5551e33a9a1e1503680360a2f2cf054a0ff24d6a5348c33c056786"
+    },
+    {
+      "stage": "warm",
+      "bytes": 8226,
+      "sha256": "cfc7fa4c909f40b05702b5abb98d9ecc8e0c2f6bb5250a159cfde94411787fde",
+      "modelFee": "87133913057501",
+      "offeredDust": "7778065760864458",
+      "identifiers": [
+        "00bdeacf1dbe3169144df7b9615f622d9685dc255568896bc9adcdf91e455d0c15",
+        "008689df5923f920a3d3f1548109b6f0d7daa6b023bfe625af169b74c65ce5089b"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "ca87a955255088ec075398e4b512fe68259a3ed0ff0070862207838660903e3d",
+          "budget": {
+            "readTime": "1224000000",
+            "computeTime": "3589015038",
+            "bytesWritten": "180",
+            "bytesDeleted": "1900"
+          }
+        }
+      ],
+      "acknowledged": "008689df5923f920a3d3f1548109b6f0d7daa6b023bfe625af169b74c65ce5089b"
+    },
+    {
+      "stage": "warm",
+      "bytes": 8326,
+      "sha256": "fedcb93a20bd7be5fd2908eef91b42a49269fc8fb6e97b0f6551056f27d7618b",
+      "modelFee": "160916237571602",
+      "offeredDust": "17424821018394203",
+      "identifiers": [
+        "0099fd23203512f019895f7c68d7fafddf896146655c587b733e94ce2bc7011a4b",
+        "00c1e57d841272956017e9859e352da09b3d020105730c0afb456ac6364aa6bd2c"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "62751dc363376fba508b778ddd9801f60130b9c89aac5b94e4fdd6894b76115a",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4727931930",
+            "bytesWritten": "180",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "00c1e57d841272956017e9859e352da09b3d020105730c0afb456ac6364aa6bd2c"
+    },
+    {
+      "stage": "warm",
+      "bytes": 8226,
+      "sha256": "c22f767c13fcfa71414be256120db3fe5c4982358890149a5a36d4313caa60f9",
+      "modelFee": "159909701543132",
+      "offeredDust": "17344547817311421",
+      "identifiers": [
+        "00e8258b8e0053db2feac3e3fe39bbfe902fb6d871e56c25383e1b612a0e668eb4",
+        "00e073b2e6ae0d7cc2a4b85d6106f025f232d6eb7957328a8b319c507492bf451a"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "f5701181e91a4212a955613002ac4415eeb725c11d405580315445f4c572da60",
+          "budget": {
+            "readTime": "1428000000",
+            "computeTime": "4072537806",
+            "bytesWritten": "180",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "00e073b2e6ae0d7cc2a4b85d6106f025f232d6eb7957328a8b319c507492bf451a"
+    },
+    {
+      "stage": "warm",
+      "bytes": 19625,
+      "sha256": "d691cb840eb14364452b55c72a135603eacd4ecabe37a6fdcd956c7f6af6857d",
+      "modelFee": "294621817335961",
+      "offeredDust": "27871673121931750",
+      "identifiers": [
+        "0055a98511484e238338b176e3a56bef784b343bee3f97682456bce720b724984a",
+        "00c2a6b5aff7340f6f6b951e2d77cdfb887bb81656bd3f86ba800695041a134371",
+        "003f54cc7e1493407e83afa5890c9ece833e2895cc47845a109874fd548f2fe563",
+        "00779aa3c3de76afc620d107d9d33890323fec7b83e178dd27fc965b4a48ed544c"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "c33e2d3485eeb6dae4dd92f4aba08eb4ff226ee0224a0e0def76077b65ed125e",
+          "budget": {
+            "readTime": "1938000000",
+            "computeTime": "4706769436",
+            "bytesWritten": "180",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "00779aa3c3de76afc620d107d9d33890323fec7b83e178dd27fc965b4a48ed544c"
+    },
+    {
+      "stage": "warm",
+      "bytes": 19625,
+      "sha256": "aa52500ed21e4547f98522210a54725024c9813ce94c21ca30164bd091bf0375",
+      "modelFee": "294621817335961",
+      "offeredDust": "27964217842395261",
+      "identifiers": [
+        "006d71635738d5c65497b3a9f7cbc530ddec04fec39d871d2212fca75c636f2456",
+        "005cba8b18e1a7662292636a9ea20d512e580b18b2bcb7114957fbc002c9f918b3",
+        "00ddaa63ff17f38670fe8bdf8ec63f6c0c5e1a35c2cb969eac496ab8439b4788ef",
+        "0097d26864f176ca859ba9b2af2d55a2ce4bf72ffb6bdd133cb8fafe3d821d4cca"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "b5c1429b1f7d657caecc9d49cedf9b512a3efb5a791d9fb9dc0ef9c7a20dfb0d",
+          "budget": {
+            "readTime": "1938000000",
+            "computeTime": "4706769436",
+            "bytesWritten": "180",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "0097d26864f176ca859ba9b2af2d55a2ce4bf72ffb6bdd133cb8fafe3d821d4cca"
+    },
+    {
+      "stage": "warm",
+      "bytes": 19626,
+      "sha256": "7f8350d92e5a819c9bf939d223cc1b570ae195b2353eb0eb46a0794559911b22",
+      "modelFee": "773293841851847",
+      "offeredDust": "90634640561476443",
+      "identifiers": [
+        "00356fa1369d1cb5e725f94b7b7d4863b5872b7b7425ed7a0ff8bb55a4b91dece7",
+        "003ad58146f1384cfcb35dca1219aa9b62872d171f81bd8a1838c8da9e1545b322",
+        "00401635b4c3453b2236a0c386e30a4fa26fd8f506bf8f4f0a6be51ee070215d08",
+        "0081680f91b72c891f7ec50da259e6ac89725263a23e2cbf5ad48fb77b35e4aea8"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "966bb461dd8ba9be127b1fba8de99699962bc4de396eec1c802af7e458106218",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4814200333",
+            "bytesWritten": "2552",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "0081680f91b72c891f7ec50da259e6ac89725263a23e2cbf5ad48fb77b35e4aea8"
+    },
+    {
+      "stage": "warm",
+      "bytes": 19625,
+      "sha256": "176061332a8182e9a98d2f8a1d9b325407b2c9f125b62602090a6e4be5acf5b0",
+      "modelFee": "314978470984250",
+      "offeredDust": "30881122848966377",
+      "identifiers": [
+        "004bd6b94f12b6484afcc4a2c234eeb9ec67f8967a0d0266d0cea77c6af4cda6cc",
+        "005d3f271a977e3e509bc72a36975e6acb4fdf09db73556ac0350fe1b8f5e5c3c2",
+        "0003da40aea7b98f266cdb8aeec00a53853946c3fb820a68984a281be256de0119",
+        "00186a0c4dfad280493f83364d59214917e0f81d89cb01134b91b27e8aade367a2"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "f929bb4deb88ae4cd470b41ec5c84da189e9e162b6a05680e44f59ed6d7c54b3",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4819631229",
+            "bytesWritten": "2156",
+            "bytesDeleted": "2048"
+          }
+        }
+      ],
+      "acknowledged": "00186a0c4dfad280493f83364d59214917e0f81d89cb01134b91b27e8aade367a2"
+    },
+    {
+      "stage": "warm",
+      "bytes": 19625,
+      "sha256": "6ce55d54b6301ab79d28ce126afcb95f9ae70b51b371f403891e40e1528a2b4d",
+      "modelFee": "202604705998102",
+      "offeredDust": "16171633631222593",
+      "identifiers": [
+        "00dae176f96392fa2f63368c288b1be10e2d4f33553b424df2cfc7b23c8171392e",
+        "00f445f929772a28e71ab093f313bb0316288a1a7ca177c80bf0298793af42afc8",
+        "00033886aabe4d64a9a26fc0a8a119ef206c7521336ef037464384c8b8892c1aa4",
+        "0057bc8a7f1f1e9225596a9074ea192d12226fd7b6f5cedcce4fdc63f7a75d2b4d"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "0fdbd7ea644033b77b0bb49365d76b3157e4266dd4124d5543725cb7beae5af0",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "5010953406",
+            "bytesWritten": "734",
+            "bytesDeleted": "2048"
+          }
+        }
+      ],
+      "acknowledged": "0057bc8a7f1f1e9225596a9074ea192d12226fd7b6f5cedcce4fdc63f7a75d2b4d"
+    },
+    {
+      "stage": "warm",
+      "bytes": 19625,
+      "sha256": "d6650e4c53241b8650c0385bfd8a701c4e1d6d3917142c019bf67f00a7d7fe7f",
+      "modelFee": "300378272246110",
+      "offeredDust": "29140672845458328",
+      "identifiers": [
+        "005e2961853213bb13705758d02be708e12b5017fc89cb87248f4ad9b018f21987",
+        "00bbb4cff5d8a40034b37ad5d065134822098b009578b7d10fb4a51a5f15f06722",
+        "00b2ae413c053e8c126887c1a591b133e21bf92e9ae3cd636bd3200ff01decfb8e",
+        "000c7b7e3d5ba4acab305d00fc23b168c8ae07804f49f4e8b9427f2bfd1e18492d"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "7c0d64afc94eace134fa48ed179a182f0239f6d6c6bf8b696af096c0f58fa5dc",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "5290476174",
+            "bytesWritten": "734",
+            "bytesDeleted": "697"
+          }
+        }
+      ],
+      "acknowledged": "000c7b7e3d5ba4acab305d00fc23b168c8ae07804f49f4e8b9427f2bfd1e18492d"
+    },
+    {
+      "stage": "warm",
+      "bytes": 10727,
+      "sha256": "1a548ad8976dc0fe3566a118f09c14e54f5e41dd7d48423f0fa95dddff3250aa",
+      "modelFee": "547218826244900",
+      "offeredDust": "65122655641827714",
+      "identifiers": [
+        "00797980283c625455a9529064ec6ee345efcd1f57431a58e424425777e585a4a2",
+        "004bce723600db65ef69cd074ba7323133185222ac22afcf28fa7c0dc6448039c2"
+      ],
+      "calls": [
+        {
+          "name": "issue_grant_with_jubjub",
+          "proofSha256": "b83b594eb5d47a0c0e476777df40f8ec9063c19db34354190d48aa96fb5c36a5",
+          "budget": {
+            "readTime": "10404000000",
+            "computeTime": "14119680868",
+            "bytesWritten": "1992",
+            "bytesDeleted": "171"
+          }
+        }
+      ],
+      "acknowledged": "004bce723600db65ef69cd074ba7323133185222ac22afcf28fa7c0dc6448039c2"
+    },
+    {
+      "stage": "owner independent deposit",
+      "bytes": 8326,
+      "sha256": "e14fd0fd9a7c957723111f55dff219a1559a53b1e9e5bfabdfb9ba14d15b725e",
+      "modelFee": "170785714425895",
+      "offeredDust": "19069046026548908",
+      "identifiers": [
+        "00660691e3020b67bca3ec04bafa49ddf05fa8ca31fa69b9377e406a1c7c57349a",
+        "002b80338176429912b99494ee81854af320d93d84a3fce8bd9fe3ea67e067946b"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "9d682a19f970846d562a766b3d74f888b5375c9fb46e69e50f1670be1d642d2c",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4267980984",
+            "bytesWritten": "1136",
+            "bytesDeleted": "1079"
+          }
+        }
+      ],
+      "acknowledged": "002b80338176429912b99494ee81854af320d93d84a3fce8bd9fe3ea67e067946b"
+    },
+    {
+      "stage": "owner independent",
+      "bytes": 10901,
+      "sha256": "c2ad3481f38a758d248b12c813b3e68903721185a003710696064980e8a09b2a",
+      "modelFee": "225012472873285",
+      "offeredDust": "23418758376748052",
+      "identifiers": [
+        "0054bb3c182ab2eeec076d93b9af3ed65aa68e6dd4325e7d5c6d4eca737feb96ec",
+        "004db2176852506f4d65e0453c0819a2bc27837e361f49eb4fa474eabc4915da00"
+      ],
+      "calls": [
+        {
+          "name": "withdraw_unshielded_with_jubjub",
+          "proofSha256": "acdd2f0c214bc8ea69bb4338596a989cef389daec7ba07eac3cb3a6d2ea5780c",
+          "budget": {
+            "readTime": "6834000000",
+            "computeTime": "10319359807",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "004db2176852506f4d65e0453c0819a2bc27837e361f49eb4fa474eabc4915da00"
+    },
+    {
+      "stage": "grant independent deposit",
+      "bytes": 8326,
+      "sha256": "b1cbb967efa4e31b427920a156fb1b72bcb8cb7b408049f4c11e061dc245e73f",
+      "modelFee": "170785714425895",
+      "offeredDust": "19074427624246275",
+      "identifiers": [
+        "005decf8d13070f7727de3ba1a2d370fd584f026793b8e3f58343e452950102699",
+        "00a2ca39b79a28b2218aae80dd72d9b6bc8d3740e97bc1fd2ef69fd99c3a9257c4"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "e7a6407425b2bd29a9a08ff3e9beb796ed37485304cfd6d43845e19976846270",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4267980984",
+            "bytesWritten": "1136",
+            "bytesDeleted": "1079"
+          }
+        }
+      ],
+      "acknowledged": "00a2ca39b79a28b2218aae80dd72d9b6bc8d3740e97bc1fd2ef69fd99c3a9257c4"
+    },
+    {
+      "stage": "grant independent",
+      "bytes": 11186,
+      "sha256": "43e9452df1b4d37918e9a6b3624a064c99e13508e2526e369b28afec99bbb1e6",
+      "modelFee": "227881100554425",
+      "offeredDust": "23660376540716369",
+      "identifiers": [
+        "00e373a6b9ff66f73e30c290cd298dce28f94442909d3bbc32ee60515f7f6b4594",
+        "0058304a965a5c85b0e4bc9de606347a682498e1fcfbfae8635f22363d173c2642"
+      ],
+      "calls": [
+        {
+          "name": "withdraw_unshielded_with_grant_jubjub",
+          "proofSha256": "447350baf06ce4445b9eff726e44fb2100ffe4746c60246348dd093a94724fcc",
+          "budget": {
+            "readTime": "5508000000",
+            "computeTime": "8765995208",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "0058304a965a5c85b0e4bc9de606347a682498e1fcfbfae8635f22363d173c2642"
+    },
+    {
+      "stage": "grant independent",
+      "bytes": 10388,
+      "sha256": "c6903b80970904cc7303b955ec410afcf1621ff00b7acc0c173d852be066f751",
+      "modelFee": "189156460188998",
+      "offeredDust": "18943434922135774",
+      "identifiers": [
+        "0052b85e4f1136329e34e873639134cb606477843b1d994a862915145f794aa4c9",
+        "00d961fc1bd5143aaed10442bbb619e7b1065c028b241eeff9bdf3eca2d9902be4"
+      ],
+      "calls": [
+        {
+          "name": "recover_submit",
+          "proofSha256": "f1b6595c9fdb6c0a5a2ada8efaff9b471401b8631e08903fb2712a97e89f5c2c",
+          "budget": {
+            "readTime": "7242000000",
+            "computeTime": "10419277678",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "00d961fc1bd5143aaed10442bbb619e7b1065c028b241eeff9bdf3eca2d9902be4"
+    },
+    {
+      "stage": "veto unshielded deposit",
+      "bytes": 8326,
+      "sha256": "a3e145691b2c05e3acf6bf587f9226cc44e727981ed331f8577451af7163d8db",
+      "modelFee": "170785714425895",
+      "offeredDust": "19079526209608975",
+      "identifiers": [
+        "00dec1c00be7043ab5e79a0cbe391af6704bbe520497e7b4c063a2e508b6a8c5cf",
+        "003f358b83a21027e2cddbb683e5f78f68eee789b9e173972159f3410e7f40434c"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "bed3dce3614c5970d1b652c06b8d363b5e292db9543d90baa853b7115a79d6da",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4267980984",
+            "bytesWritten": "1136",
+            "bytesDeleted": "1079"
+          }
+        }
+      ],
+      "acknowledged": "003f358b83a21027e2cddbb683e5f78f68eee789b9e173972159f3410e7f40434c"
+    },
+    {
+      "stage": "veto unshielded",
+      "bytes": 10367,
+      "sha256": "0cc743b462f84347c49d048ebe01dcb153d73e585747d93f01877012b0d3a41e",
+      "modelFee": "188945087623019",
+      "offeredDust": "18927720031198550",
+      "identifiers": [
+        "00e5d4037a380004a37d0bff2c1038ab46d1aade089e0af4b3d0e3b1b0909f0fd5",
+        "00d9a63ac1f90ecca547334ca09b2cd81d15bb2e27e3caa09a61b2bcd386f1bb28"
+      ],
+      "calls": [
+        {
+          "name": "recover_cancel_with_jubjub",
+          "proofSha256": "25ed1041d7ac8e56f7a792d7eff6e0deea2b436346cceccc5464babccbba7326",
+          "budget": {
+            "readTime": "8364000000",
+            "computeTime": "11884438669",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "00d9a63ac1f90ecca547334ca09b2cd81d15bb2e27e3caa09a61b2bcd386f1bb28"
+    },
+    {
+      "stage": "veto unshielded",
+      "bytes": 10395,
+      "sha256": "c902060755e365dfdb575385645b93e4242439703245dbef9d534e1271424448",
+      "modelFee": "189226917710991",
+      "offeredDust": "18961194340640810",
+      "identifiers": [
+        "0026d44fa41809f431c1ee032170fcd4b025eaef3ec15c3f91ad0cc4e663229535",
+        "00e6905114239587630d67baba3ad5f45bb3a3a91fb659f69bf6c1c592d6de14c2"
+      ],
+      "calls": [
+        {
+          "name": "recover_submit",
+          "proofSha256": "15c5082af14c132dbd8f5f1faa0ddbf88f572261cea6bb8fd6b0402605c964a3",
+          "budget": {
+            "readTime": "7242000000",
+            "computeTime": "10419277678",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "00e6905114239587630d67baba3ad5f45bb3a3a91fb659f69bf6c1c592d6de14c2"
+    },
+    {
+      "stage": "veto shielded deposit",
+      "bytes": 19632,
+      "sha256": "57c1b7f8c70899ae66f35f64b80e43b93d0214260fba57e5d481d82e65b10896",
+      "modelFee": "310318206622396",
+      "offeredDust": "30610171552337779",
+      "identifiers": [
+        "00cbc02bea8fa17b9847d3705554f5c3019f722115c554f2a79f2f81b368a54b0c",
+        "008f668e8ece1605057e560b4a83718b1b41f6c62596cae4404f160dcf7f34dd8c",
+        "007223f0d2443b4783ae58772e6cc7b3343501c2970eec069f106a794cd488f183",
+        "00135ac575d3cec98f731a42ef11ae3a84b906483654caea5f7412f56db611aad5"
+      ],
+      "calls": [
+        {
+          "name": "deposit_shielded",
+          "proofSha256": "3a3f3353d83cc6c90d465eb53dde84ccda897eedb2b45f6bc548c58d2714e49a",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4825062126",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "00135ac575d3cec98f731a42ef11ae3a84b906483654caea5f7412f56db611aad5"
+    },
+    {
+      "stage": "veto shielded",
+      "bytes": 10373,
+      "sha256": "064a4809daf9771e3f2d092ac97e76e7903524ce96dc8678e37a216f3b086808",
+      "modelFee": "189005479784727",
+      "offeredDust": "18970535416240568",
+      "identifiers": [
+        "003953c688211235c3aeddd388a9527f2bc206e02050d2cca1643d632901f3b145",
+        "00f484a4a07e888e1823d39a0fa5cf29411e812c0db039163846caf52d36995f92"
+      ],
+      "calls": [
+        {
+          "name": "recover_cancel_with_jubjub",
+          "proofSha256": "900f9a56d48c12eff1567df5c97df8ab43dab16991c2becfafe1cc579d8c5af8",
+          "budget": {
+            "readTime": "8364000000",
+            "computeTime": "11884438669",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "00f484a4a07e888e1823d39a0fa5cf29411e812c0db039163846caf52d36995f92"
+    },
+    {
+      "stage": "owner same colour deposit",
+      "bytes": 8249,
+      "sha256": "ef01d45bb057b7860cd204076bf42d0a336886f17a558f3303b4acf8caf32524",
+      "modelFee": "139318198825739",
+      "offeredDust": "14996483092499961",
+      "identifiers": [
+        "0036f2dfb42e69625870c3ecf3920630f17797fb28d9ffa1973be64f8320c51465",
+        "00bfe7f877b7793648044247266805103750d1acf0d7b1184e6c1f567fe365e04a"
+      ],
+      "calls": [
+        {
+          "name": "deposit_unshielded",
+          "proofSha256": "ec3a6141020d10cf59ce5f36eed33e5ed77101bc6de1d29746e3a30dc32b7c17",
+          "budget": {
+            "readTime": "2040000000",
+            "computeTime": "4267980984",
+            "bytesWritten": "1136",
+            "bytesDeleted": "1079"
+          }
+        }
+      ],
+      "acknowledged": "00bfe7f877b7793648044247266805103750d1acf0d7b1184e6c1f567fe365e04a"
+    },
+    {
+      "stage": "owner same colour",
+      "bytes": 10901,
+      "sha256": "781c0d0f2366b3a960eeb9e0dc7c277ff00d71cab65b77a615ec72cff573f7f3",
+      "modelFee": "225012472873285",
+      "offeredDust": "23466540806552023",
+      "identifiers": [
+        "004771b99e89997b65d91f847d735745b81bda98eec92e66d747a54fd69c5566da",
+        "00dc378ac2b416bd09f5b1577c8ce8295a6231dfb13f9e69944cacc539f46d8fb8"
+      ],
+      "calls": [
+        {
+          "name": "withdraw_unshielded_with_jubjub",
+          "proofSha256": "05db365e23659352743f1f560301fdfa7440fa69d072f7abdee8b2c2d2784ef4",
+          "budget": {
+            "readTime": "6834000000",
+            "computeTime": "10319359807",
+            "bytesWritten": "1690",
+            "bytesDeleted": "1605"
+          }
+        }
+      ],
+      "acknowledged": "00dc378ac2b416bd09f5b1577c8ce8295a6231dfb13f9e69944cacc539f46d8fb8"
+    }
+  ],
+  "complete": true,
+  "colors": [
+    "302bf2848df2d10a844e7d55b1c35b2d1357649265fa03cc57e0cdef014b2318",
+    "b5ae56b4820b726218bb0a8dfea5247028cb32aeeeb3c1f32ea122e5e3e93e3e",
+    "465b2c2d87315ab5e592699d798e9e2752a89a881c33849543fb6ca9caa7c7fe"
+  ],
+  "finalizedHead": "0x147935e7b5123f5ddb64e14088a07559581476d1264bd55d3407ee4aba2d45fc",
+  "finalizedHeight": 239
+}

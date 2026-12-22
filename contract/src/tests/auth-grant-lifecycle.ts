@@ -1,4 +1,4 @@
-// Execute the schema-9 Compact issuers and revocation paths against local ledger state.
+// Execute the schema-10 Compact issuers and revocation paths against local ledger state.
 import { strict as assert } from 'node:assert';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -170,7 +170,7 @@ async function lifecycle(credential: AnyDevice) {
   const racingOrdinary = await ordinaryArgs(false);
   await submitAuth(sample);
   const authRecord = sim.ledger().auth_grants.lookup(id);
-  assert.deepEqual(authRecord, { epoch: 0n, gen: 0n, issued_at: sim.ledger().round, nonce: 0n, active: true, expires_at: 0n,
+  assert.deepEqual(authRecord, { epoch: 0n, gen: 0n, issued_at: sim.ledger().grant_issuance, nonce: 0n, active: true, expires_at: 0n,
     policy: c.derive_auth_grant_policy({ bytes: sim.address }, sample[6] as Uint8Array, operation, 2n,
       addr(callers[0]), addr(callers[1])) });
   assert.equal(sim.ledger().grants.member(id), false);

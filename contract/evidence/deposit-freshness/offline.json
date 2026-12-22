@@ -1,0 +1,69 @@
+{
+  "candidateSource": "559d40d2b5a6224c73eae4687ac72630db4353f6",
+  "baselineSource": "7c5c2fad3559ebaa897ad4f4367efb628ff8a485",
+  "compiler": "0.37.0",
+  "compilerCommit": "60d8bf03033698ffcad47d905f861fcfae639859",
+  "runtime": "0.22.0",
+  "zkir": "3.2.0",
+  "node": "v22.22.2",
+  "requiredReferenceCommands": {
+    "passed": 38,
+    "total": 38
+  },
+  "transcript": {
+    "command": "npm run test:deposit-freshness",
+    "startedAt": "2026-12-22T14:11:37.816Z",
+    "completedAt": "2026-12-22T14:11:50.107Z",
+    "passed": 23,
+    "failed": 0,
+    "tapSha256": "b8b35d4d1609aa073b94b7298f099bae9543e11300bf711297f271d8f9ab115e"
+  },
+  "baselineControl": {
+    "test": "funded veto after five one-unit deposits and generated ledger query scan",
+    "command": "node --import tsx --test --test-name-pattern='funded veto after five one-unit deposits|account circuits only increment round' src/tests/deposit-freshness.ts src/tests/round-reads.ts",
+    "passed": 0,
+    "failed": 2,
+    "preparedRound": "20",
+    "settlementRound": "25",
+    "failure": "mismatch between expected (<[14]: b8>) and actual (<[19]: b8>) read",
+    "pinnedRoundReads": 9
+  },
+  "candidateControl": {
+    "preparedRound": "20",
+    "settlementRound": "25",
+    "vetoSettled": true,
+    "ownerNonceBefore": "0",
+    "ownerNonceAfter": "1",
+    "pinnedRoundReads": 0
+  },
+  "coldBudget": {
+    "firstBalance": {
+      "before": {
+        "readTime": "8364000000",
+        "computeTime": "10162442737",
+        "bytesWritten": "1816",
+        "bytesDeleted": "1858"
+      },
+      "after": {
+        "readTime": "8364000000",
+        "computeTime": "10210768735",
+        "bytesWritten": "2362",
+        "bytesDeleted": "171"
+      }
+    },
+    "firstInboxEntry": {
+      "before": {
+        "readTime": "8364000000",
+        "computeTime": "10162442737",
+        "bytesWritten": "1816",
+        "bytesDeleted": "1858"
+      },
+      "after": {
+        "readTime": "8364000000",
+        "computeTime": "10241276296",
+        "bytesWritten": "180",
+        "bytesDeleted": "171"
+      }
+    }
+  }
+}
