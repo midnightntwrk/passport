@@ -9,7 +9,7 @@ part of this CI baseline.
 
 | Lane | Trigger | Evidence and limits |
 |---|---|---|
-| **Reference regression** | Every pull request, pushes to `main`, merge groups, and manual dispatch | Fresh generated runtimes without keys, TypeScript, seven remediation suites, existing offline checks, and locked Rust tests. No proof or node-admission claim. |
+| **Reference regression** | Every pull request, pushes to `main`, merge groups, and manual dispatch | Fresh generated runtimes without keys, TypeScript, offline checks and locked Rust tests. No proof or node-admission claim. |
 | **Reference proof and localnet** | Manual dispatch only | Complete fresh reference keys, the keyed SDK assembly test, deployment-artefact checks, native-prover controls, a proof-verified grant-authenticated resolver on an in-memory ledger, and a three-process JubJub recovery journey on a fresh localnet. This is a bounded integration tier, not the full conformance matrix. |
 
 The fast workflow has no path or target-branch filter. This keeps its check
@@ -25,11 +25,22 @@ compiled in 972 seconds in [one hosted run](https://github.com/midnightntwrk/pas
 and reached the previous twenty-minute limit in [another](https://github.com/midnightntwrk/passport/actions/runs/46840846399).
 The initial keyed fast run took about twelve minutes, including 507 seconds of
 compilation. A complete key build took 58 minutes before proving or localnet
-execution. Routine CI therefore omits key generation; the one SDK assembly
-case requiring a real verifier is an explicit separate test, not a skipped case.
-The remaining 491 TAP cases, 45 Rust tests, twelve runner controls, and additional
-script checks stay automatic. Per-module timings are retained in
-`compile-timings.jsonl`; current PR checks provide the revised measured duration.
+execution. Routine CI therefore omits key generation. SDK assembly checks
+that need real keys run separately in the manual workflow.
+
+The [regression runner](scripts/ci-reference.mjs) lists the automatic suites.
+For counts and timings, open the [Reference regression run](https://github.com/midnightntwrk/passport/actions/workflows/reference-regression.yml)
+for the revision under review. Its evidence artifact contains TAP and Rust
+test counts in `commands/*.json`, suite output in `logs/`, runner checks in
+`runner-controls.log` and module timings in `compile-timings.jsonl`.
+
+On pull requests, `test:unshielded-contract-offline` runs both the
+[payment tests](src/tests/unshielded-contract-payments.ts) and
+[ledger assembly and rebuild tests](src/tests/unshielded-contract-ledger.ts).
+The latter use three distinct verifier fixtures from the checked-in
+Schnorr wallet. The manual `test:unshielded-contract-keyed` run requires
+freshly generated account verifiers. Both runs simulate proving and submission.
+
 Local timing showed that the account compiler dominates even without keys.
 The hosted job therefore overlaps fresh compilation with single-worker native
 test builds. It generates and checks deterministic vectors first, then runs
@@ -77,10 +88,16 @@ and completion checks. TAP suites must report positive test counts with no
 failures, skipped tests, cancellations, or TODOs. Cargo must execute tests with
 no failures or ignored cases. Script suites have explicit completion markers.
 The runner rejects a zero-exit command that produces no expected test evidence.
-Both workflows first run twelve isolated subprocess controls for the runner,
+Both workflows first run isolated subprocess controls for the runner,
 including empty output, skipped tests, duplicate summaries, and timeouts.
 The deterministic grant vectors are checked for changes before native checks
 consume them.
+
+The required job includes `npm run test:deposit-freshness`. It prepares
+generated account calls, costs them with Ledger 9 and runs the original
+transcripts in verifying mode after intervening deposits. The TAP log
+distinguishes stale reads from an insufficient execution budget on a
+growing account. This checks execution without proving or paying fees.
 
 Both workflows retain evidence for 14 days, including failed runs. Manifests
 include source, lockfile, compiler, generated runtime, ZKIR, and key hashes.

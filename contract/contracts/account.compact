@@ -182,7 +182,10 @@ circuit withdrawal_coin(color: Bytes<32>): QualifiedShieldedCoinInfo {
 
 // MIP-0012 §3.
 
-export ledger round: Uint<64>;
+// Observer only. A deposit cannot consume a signing nonce or pin another
+// call via round. A valid signature can still require a rebuilt transaction
+// after a balance, inbox, time or resource-budget change. See DEPOSIT-FRESHNESS.md.
+export ledger round: Counter;
 // Strictly increased by every state-changing circuit (INV-7).
 
 export ledger enc_key: Bytes<32>;
@@ -349,11 +352,14 @@ export sealed ledger network_context: Bytes<32>;
 // The shared grant namespace has a single live issuer for each grant ID.
 export ledger next_device_id: Uint<32>;
 export ledger grant_issuers: Map<Bytes<32>, Uint<16>>;
-// Last round that changed the viewing key or recovery state respectively.
+// Independent versions of the viewing key and recovery state.
 export ledger view_revision: Uint<64>;
 export ledger recovery_revision: Uint<64>;
 // One ID-bound candidate per live enrolment. Only devices can act as owners.
 export ledger pending_rotations: Map<Uint<16>, Bytes<32>>;
+// One serial across both grant kinds. Never clear it on revoke-all or recovery.
+// Grant-use signatures bind issued_at even when an ID and nonce are reused.
+export ledger grant_issuance: Uint<64>;
 
 // ── Constructor ─────────────────────────────────────────────────────────────
 //
@@ -381,10 +387,10 @@ constructor(
     assert(initial_bootstrap_network == initial_network_context, "network context mismatch");
     assert(initial_device_boot != pad(32, ""), "signed boot commitment must be nonzero");
   }
-  round        = 0 as Uint<64>;
+  // Counter starts at zero.
   enc_key      = disclose(encryption_key);
   inbox_count  = 0 as Uint<64>;
-  spec_version = 9 as Uint<32>;
+  spec_version = 10 as Uint<32>;
   boot         = disclose(initial_device_boot);
   booted       = false;
   bootstrap_mode = disclose(initial_bootstrap_mode);
@@ -396,6 +402,7 @@ constructor(
   view_revision = 0;
   recovery_revision = 0;
   grant_generation = 0 as Uint<32>;
+  grant_issuance = 0;
   // The deployer hashes the birth key locally. The gate checks the opening
   // and the point at submission, including before the first activation.
   assert(initial_recovery_key_hash != pad(32, ""), "empty recovery key hash");
@@ -990,7 +997,7 @@ circuit device_nonce(device_id: Uint<16>): Uint<64> {
 
 // At each call boundary every retained issuer link has exactly one record
 // across grants and auth_grants. Reissue replaces both together.
-// Revocation retains its issuance round. Use and issuer removal do not
+// Revocation retains its issuance serial. Use and issuer removal do not
 // change this version. Recovery and revoke-all clear the issuer map.
 circuit grant_revision(grant_id: Bytes<32>): Uint<64> {
   const id = disclose(grant_id);
@@ -1100,8 +1107,13 @@ circuit verify_device_k256(
 }
 
 circuit bump_round(): [] {
-  assert(round < 0xffffffffffffffff, "account round exhausted");
-  round = ((round + (1 as Uint<64>)) as Uint<64>);
+  // Ledger addi checks overflow at execution without disclosing a prior value.
+  round.increment(1);
+}
+
+circuit advance_recovery_revision(): [] {
+  assert(recovery_revision < 0xffffffffffffffff, "recovery revision exhausted");
+  recovery_revision = (recovery_revision + 1) as Uint<64>;
 }
 
 // Unshielded mirror bookkeeping (MIP-0012 §5).
@@ -1205,7 +1217,8 @@ circuit do_withdraw_shielded_to_contract(
 // MIP-0012 §6.7: the single enc_key mutation site.
 circuit do_rotate_enc_key(new_key: Bytes<32>): [] {
   enc_key = disclose(new_key);
-  view_revision = round;
+  assert(view_revision < 0xffffffffffffffff, "view revision exhausted");
+  view_revision = (view_revision + 1) as Uint<64>;
 }
 
 // Allocation is monotone within an epoch. Removing an ID never frees it
@@ -2267,6 +2280,7 @@ circuit check_spend_scope(
   this_kind:        Uint<8>,
   recipient_bytes:  Bytes<32>,
 ): Uint<128> {
+  assert(g.nonce < 0xffffffffffffffff, "grant nonce exhausted");
   assert(op_admitted, "operation not in scope");
   // Read provenance only for restricted grants: the runtime's root caller is
   // none, while balancing may give the ledger a UserAddress root caller.
@@ -2704,7 +2718,7 @@ export circuit withdraw_shielded_to_contract_with_grant_jubjub(
 // ── Grant lifecycle chips (MIP section 7.1) ─────────────────────────────────
 //
 // The device gate advances the caller nonce and the account round.
-// The post-call round is the unique issuance number. Every Map.lookup is
+// Registration allocates the next issuance serial. Every Map.lookup is
 // dominated by a member branch or assert. No spread or update syntax: every
 // struct literal is spelled out in full.
 
@@ -2761,7 +2775,7 @@ circuit do_issue_grant(
   grants.insert(id, GrantRecord {
     epoch:        device_epoch,
     gen:          grant_generation,
-    issued_at:    round,
+    issued_at:    grant_issuance,
     nonce:        0 as Uint<64>,
     spent_commit: disclose(derive_grant_spent_commit(scope_salt, 0 as Uint<128>)),
     window_start: 0 as Uint<64>,
@@ -3280,7 +3294,7 @@ circuit do_publish_recovery_session(
   recovery_phi_len = disclose(phi_len);
   recovery_wrap    = disclose(wrap);
   recovery_version = 2 as Uint<32>;
-  recovery_revision = round;
+  advance_recovery_revision();
 }
 
 export circuit publish_recovery_session_with_jubjub(
@@ -3355,6 +3369,8 @@ export circuit recover_submit(
   assert(!pending_recovery, "recovery already pending");
   assert(expected_epoch == device_epoch, "stale epoch");
   assert(expected_nonce == recovery_revision, "stale recovery revision");
+  // Reserve a transition for veto or finalisation.
+  assert(recovery_revision < 0xfffffffffffffffe, "recovery revision exhausted");
   const current_key_hash = checked_recovery_key_hash_with_jubjub(recovery_pk);
   assert(current_key_hash == recovery_key_hash, "recovery key mismatch");
   require_live_jubjub_point(successor_pk);
@@ -3386,7 +3402,7 @@ export circuit recover_submit(
   pending_recovery_key_hash = disclose(successor_key_hash);
   pending_not_before  = ((disclose(now_upper) + veto_window) as Uint<64>);
   bump_round();
-  recovery_revision = round;
+  advance_recovery_revision();
 }
 
 // Seam-gated cancel (recovery MIP §6 step 5): any live device vetoes a
@@ -3400,7 +3416,7 @@ circuit clear_pending_recovery(): [] {
 }
 
 circuit do_recover_cancel(): [] {
-  recovery_revision = round;
+  advance_recovery_revision();
   assert(pending_recovery, "no recovery pending");
   clear_pending_recovery();
 }
@@ -3467,5 +3483,5 @@ export circuit recover_finalise(): [] {
   recovery_phi_len = 0 as Uint<8>;
   clear_pending_recovery();
   bump_round();
-  recovery_revision = round;
+  advance_recovery_revision();
 }

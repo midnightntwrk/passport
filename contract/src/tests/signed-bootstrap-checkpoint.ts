@@ -37,16 +37,17 @@ const otherVerifier = new Uint8Array(readFileSync(new URL('withdraw.verifier', f
 function operation(bytes = verifier) {
   const result = new ContractOperation(); result.verifierKey = bytes; return result;
 }
-async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 9n) {
+async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema = 10n,
+  preserveCurrentLayout = false) {
   const key = sampleSigningKey();
   const birth = await new Contract(makeWitnesses()).initialState(
     createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
     new Uint8Array(32).fill(1), new Uint8Array(32), pureCircuits.recovery_key_hash_with_jubjub(pureCircuits.compute_public_point_with_jubjub(1n)),
     new Uint8Array(64), 60n, bootstrapMode, new Uint8Array(32).fill(Number(bootstrapMode)), new Uint8Array(32).fill(1),
   );
-  if (schema < 9n) {
-    // Schema 8 already has the current row sizes. Change only spec_version
-    // in that fixture to make sure the version guard runs after the shape check.
+  if (schema < 10n) {
+    // A legacy layout must be rejected before reading fields at shifted
+    // indices. The same-layout fixture checks the version guard separately.
     const cells = birth.currentContractState.data.state.asArray()!.flatMap(row => row.asArray()!);
     const uint32 = new CompactTypeUnsignedInteger(0xffff_ffffn, 4);
     cells[5] = StateValue.newCell({ alignment: uint32.alignment(), value: uint32.toValue(schema) });
@@ -56,7 +57,8 @@ async function fixture(bootstrapMode = 1n, historicalSignedFirst = false, schema
       const uint64 = new CompactTypeUnsignedInteger(0xffff_ffff_ffff_ffffn, 8);
       cells[9] = StateValue.newCell({ alignment: uint64.alignment(), value: uint64.toValue(0n) });
     }
-    const sizes = schema === 8n ? [4, 15, 15] : schema === 7n ? [1, 15, 15] : schema === 6n ? [14, 15] : [12, 15];
+    const sizes = preserveCurrentLayout ? [5, 15, 15] : schema >= 8n ? [4, 15, 15] :
+      schema === 7n ? [1, 15, 15] : schema === 6n ? [14, 15] : [12, 15];
     const row = (values: StateValue[]) => values.reduce((a, v) => a.arrayPush(v), StateValue.newArray());
     birth.currentContractState.data = new ChargedState(row(sizes.map(n => row(cells.splice(0, n)))));
   }
@@ -107,10 +109,17 @@ function deployment(payload: FinalizedTx) {
   return actions[0];
 }
 
-for (const schema of [4n, 5n, 6n, 7n, 8n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
+for (const schema of [4n, 5n, 6n, 7n, 8n, 9n]) test(`B11: schema ${schema} checkpoint is rejected before submission`, async () => {
   const f = await fixture(1n, true, schema);
   await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate),
-    schema === 8n ? /schema 9 required, found 8/ : /expected a schema 9 account layout/);
+    /expected a schema 10 account layout/);
+  assert.equal(f.submitted.length, 0);
+});
+
+test('B11: current-shape checkpoint with old version is rejected before submission', async () => {
+  const f = await fixture(1n, true, 9n, true);
+  await assert.rejects(resumeAccountInWaves(f.providers, f.checkpoint, immediate),
+    /schema 10 required, found 9/);
   assert.equal(f.submitted.length, 0);
 });
 

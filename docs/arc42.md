@@ -305,7 +305,7 @@ recovery or the outcome of an uncertain journal operation.
 
 ### 6.3 Device Addition, Rotation and Removal
 
-In [schema 9](../contract/README.md#device-ids), an account assigns each
+Since [schema 9](../contract/README.md#device-ids), an account assigns each
 enrolment a public ID within its recovery epoch. The wallet returns a signer
 bound to that ID on addition and confirmation of rotation. A caller must choose the signing
 enrolment explicitly, including ID 0. Matching a key cannot identify one
@@ -326,7 +326,7 @@ even when they share a credential with the removed enrolment. A compromised
 key therefore requires checking every remaining authority it can exercise.
 
 **Earlier accounts and the separate holder-based proposal.** The reference
-wallet requires schema 9 on both sides of an account payment. Earlier accounts
+wallet requires schema 10 on both sides of an account payment. Earlier accounts
 require fresh deployments.
 
 On schema 6, grants issued by the removed device survive. Grant records have no
@@ -348,7 +348,7 @@ independent grantees is still open. [Selective device removal](mps-mip/mips/mip-
 
 **Draft grant profile.** [Accepted MIP-0033 §3.2 and GR-2](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md#L289-L293)
 require an authoriser to refuse known device keys as grantees on the same
-account. The schema 9 wallet deliberately permits that reuse under a
+account. The schema 10 wallet deliberately permits that reuse under a
 [local amendment](mps-mip/mips/per-device-authorisation-amendment.md#4-grants-reissue-and-removal).
 It exposes `account.grantProfile` and identifies the draft during consent.
 Possession of the same private key can confer both authorities. Grant
@@ -507,8 +507,11 @@ MIP-0030 preserves the `k1:v2`/`r1:v2` boot/device versus `v1` challenge distinc
 
 Each enrolment has its own signing nonce. Proposal, cancellation and confirmation
 each advance it once. Confirmation consumes the replacement's private
-credential counter zero and installs counter one. The account round orders state
-changes and identifies each issuance. It is absent from the signed removal.
+credential counter zero and installs counter one. The account round counts
+committed calls. It is absent from the signed removal. Schema 10 assigns
+each issuance its own `issued_at` from `grant_issuance`. Independent
+viewing and recovery revisions track changes to their respective records.
+See [transaction freshness](../contract/DEPOSIT-FRESHNESS.md).
 A pending revocation binds one issuance, so it survives grant use but cannot
 revoke a replacement. Recovery advances the epoch and retires old entries
 and approvals.

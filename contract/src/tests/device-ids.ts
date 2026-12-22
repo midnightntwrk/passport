@@ -1,4 +1,4 @@
-// Schema 9 enrolments and issuer liveness in the generated Compact runtime.
+// Schema 10 enrolments and issuer liveness in the generated Compact runtime.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -544,7 +544,7 @@ function canonicalAfterRotation<T>(sign: () => T, recompute: (approval: T) => Ui
 
 function nextViewingDomain(sim: AccountSim) {
   const state = sim.ledger();
-  return c.device_approval_domain(state.network_context, { bytes: sim.address }, state.device_epoch, 0n, 0n, state.round + 1n);
+  return c.device_approval_domain(state.network_context, { bytes: sim.address }, state.device_epoch, 0n, 0n, state.view_revision + 1n);
 }
 
 // ID 0 has already authorised the enrolment. Its nonce differs from ID 1's,
@@ -787,7 +787,7 @@ test('grant issue approvals bind prior issuance, generation and the read key rev
   await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, next), [next], other);
   await assert.rejects(submit(third), /invalid signature|range error/);
   await submit(sign());
-  assert.equal(sim.ledger().grants.lookup(g.id).issued_at, sim.ledger().round);
+  assert.equal(sim.ledger().grants.lookup(g.id).issued_at, sim.ledger().grant_issuance);
 });
 
 test('a device rotation preserves a recovery submission and a veto cannot cross attempts', async () => {
@@ -824,11 +824,11 @@ test('removing a holder preserves grants from another issuer until explicit revo
   await assert.rejects(auth.authenticate(), /authentication grant revoked/);
 });
 
-test('exhausting the issuance round cannot wrap or consume an approval', async () => {
+test('exhausting the issuance serial cannot wrap or consume an approval', async () => {
   const sim = await create();
-  sim.setCounter('round', (1n << 64n) - 1n);
+  sim.setCounter('grant_issuance', (1n << 64n) - 1n);
   const before = sim.state.state.encode();
-  await assert.rejects(grant(sim, 0n).issueSpend(sim.device), /account round exhausted/);
+  await assert.rejects(grant(sim, 0n).issueSpend(sim.device), /grant issuance exhausted/);
   assert.deepEqual(sim.state.state.encode(), before);
 });
 

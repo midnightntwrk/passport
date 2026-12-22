@@ -1,4 +1,4 @@
-// Live schema 9 regression. Only the local development network is supported.
+// Live schema 10 regression. Only the local development network is supported.
 // Receipt checks run against the indexer and the node. Invalid calls are
 // rejected during wallet preflight or circuit construction, before submission.
 import { queryContractState } from '../wallet/sdk-state.js';
@@ -75,7 +75,7 @@ await runScenario('device-recovery-localnet', async () => {
     verifierHashes[circuit] = digest(key);
   }
   const initial = readAccountLedger(deployed.data);
-  assert.equal(initial.spec_version, 9n);
+  assert.equal(initial.spec_version, 10n);
   assert.deepEqual(initial.recovery_key_hash, recoveryKeyHash(recoveryKey(birth.field).pk));
   console.log('  verified', roster.length, 'installed verifiers at', account.address);
 
@@ -264,7 +264,7 @@ await runScenario('device-recovery-localnet', async () => {
 
   const source = (path: string) => readFileSync(new URL(path, import.meta.url));
   const info = JSON.parse(source('../../contracts/managed/account/compiler/contract-info.json').toString());
-  writeEvidence({ testId: 'schema-9', name: 'device-recovery-localnet', verdict: 'PASS',
+  writeEvidence({ testId: 'schema-10', name: 'device-recovery-localnet', verdict: 'PASS',
     description: 'Retain recovery across device activity, veto and recover, then append with each owner scheme after a viewing-key change.',
     note: 'Each receipt includes the account state at the indexed transaction block. Its hash matches the local node. Refusals are local.',
     details: { gitCommit, dirty: gitStatus === null ? null : gitStatus !== '', finality,
