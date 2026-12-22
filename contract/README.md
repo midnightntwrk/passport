@@ -64,9 +64,9 @@ verifier keys unless a live maintenance authority replaces them.
 `spec_version` is 10 in every such revision. Compare verifier keys to tell
 them apart. Against the revision that made the
 [schema 10 freshness change](DEPOSIT-FRESHNESS.md), 22 of the 73
-circuits compile to different ZKIR (compared on `--skip-zk` builds), so their
 verifier keys differ: the 17 k256 owner circuits, k256 activation, and the
-four k256 spend-grant circuits.
+four k256 spend-grant circuits. The
+[current roster](evidence/k256-device-envelope/README.md) records all 73.
 `connect` refuses an account whose installed verifier key differs from the
 wallet's, before it writes private state
 ([test](src/tests/signed-bootstrap-checkpoint.ts)). Deployment resume aborts
