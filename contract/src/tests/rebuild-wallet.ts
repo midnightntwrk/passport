@@ -432,10 +432,10 @@ test('a recovery cancel that lands on the first attempt reports zero rebuilds', 
 // ── recoverCancel: bounds and settings ───────────────────────────────────────
 
 for (const [label, options, invocations] of [
-  ['the default bound of sixteen', {}, 17],
-  ['an explicit undefined bound', { maxRebuilds: undefined }, 17],
+  ['the default bound of eight', {}, 9],
+  ['an explicit undefined bound', { maxRebuilds: undefined }, 9],
   ['a bound of zero', { maxRebuilds: 0 }, 1],
-  ['a bound above sixteen', { maxRebuilds: 20 }, 21],
+  ['a bound above the default', { maxRebuilds: 20 }, 21],
 ] as const) {
   test(`a recovery cancel that never lands stops at ${label} with the approval unconsumed`, async t => {
     const f = await fixture(t);

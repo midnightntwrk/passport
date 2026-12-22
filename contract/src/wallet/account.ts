@@ -2015,7 +2015,7 @@ export class CustodyAccount {
    * Veto a pending recovery (recovery MIP section 6 step 5), device-gated on
    * any owner arm. Signs once. After an attempt the node recorded as failed,
    * rebuilds while the state the approval is signed over is unchanged, up to
-   * `maxRebuilds` times (default 16: a cap of 17 charged attempts, not a
+   * `maxRebuilds` times (default 8: a cap of 9 charged attempts, not a
    * bound on what deposits can force). Each attempt runs inside the DUST
    * retry, so it can build more than once. Other refusals and transport
    * errors are rethrown unchanged. The local counter advances on success only.
@@ -2028,7 +2028,7 @@ export class CustodyAccount {
    */
   async recoverCancel(device: EnrolledDevice, options: RebuildOptions = {}): Promise<RecoverCancelResult> {
     const deviceId = checkedDeviceId(device.deviceId);
-    const settings = rebuildSettings(options, 16);
+    const settings = rebuildSettings(options, 8);
     const ctx = await this.callContext(device);
     const { counter, epoch, entry } = await this.requireUseCounter(device, {}, ctx.snapshot);
     const auth = device.arm === 'jubjub'

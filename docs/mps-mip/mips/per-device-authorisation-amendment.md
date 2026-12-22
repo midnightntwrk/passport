@@ -660,7 +660,7 @@ a plain error whose only signal is its message text.
 This proposal does not bound these rebuilds. The Passport reference
 wallet rebuilds a recovery cancel with the same approval after an
 attempt the node recorded with a failed status, by default up to
-sixteen times, while the device's epoch, nonce and entry and the
+eight times, while the device's epoch, nonce and entry and the
 recovery revision are unchanged at the failed receipt's block. If one
 of them moved, or that block cannot be read, it stops
 without resubmitting and reports which. After that, `pending_recovery`
@@ -684,8 +684,8 @@ compute time.
 The campaigns and their counts are listed in the
 [reference implementation's README](../../../contract/README.md#gas-campaigns-offline).
 
-The default of sixteen caps what a caller pays for. A recorded failure
-is charged, so up to seventeen attempts can each cost a fee. It does
+The default of eight caps what a caller pays for. A recorded failure
+is charged, so up to nine attempts can each cost a fee. It does
 not bound what a depositor can force. At the cap the wallet throws
 `CallRebuildExhausted` with the approval unconsumed. A new call reads
 the ledger and asks the device to sign again, and the caller can raise

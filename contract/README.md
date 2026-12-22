@@ -117,9 +117,9 @@ the approval was signed over has moved, it builds, proves and submits
 the cancel again with the same approval. A record with any other status
 is an unknown outcome and is rethrown.
 
-- It rebuilds up to 16 times by default (`maxRebuilds`). A recorded
+- It rebuilds up to 8 times by default (`maxRebuilds`). A recorded
   failure is charged ([node evidence](DEPOSIT-FRESHNESS.md#transcript-and-node-evidence)),
-  so up to 17 attempts can each cost a fee.
+  so up to 9 attempts can each cost a fee. A higher cap is opt-in.
 - The cap limits charged attempts. It does not bound what a depositor
   can force. The most rebuilds of one pending call in any offline
   campaign was 6 on accounts whose stored 32-byte cells do not end in
