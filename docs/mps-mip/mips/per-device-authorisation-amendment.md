@@ -515,7 +515,7 @@ unchanged while `round` advances many times.
 |---|---|
 | Rotate viewing key | Verify code 6 and the prior viewing revision. Store the new key and increment `view_revision`. |
 | Publish session | Require no pending recovery. Verify code 15 and both revisions. Retain the artefact validation rules. Increment `recovery_revision`. |
-| Submit recovery | Require no pending recovery. Verify the two signatures below, record the authorised successor and deadline, and increment `recovery_revision`. No device approval is required. |
+| Submit recovery | Require no pending recovery. Require `recovery_revision < 2^64 - 2` before the increment, so the pending attempt can still be cancelled or finalised. Verify the two signatures below, record the authorised successor and deadline, and increment `recovery_revision`. No device approval is required. |
 | Cancel | Require a pending attempt. Any active enrolment can use code 16 with that attempt's revision. Clear the pending record immediately and increment `recovery_revision`. Leave the epoch unchanged. |
 | Finalise | Require the pending record and elapsed veto window. Apply the complete reset below and increment `recovery_revision`. |
 
