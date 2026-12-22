@@ -1,4 +1,4 @@
-import { SucceedEntirely } from '@midnightntwrk/midnight-js-types';
+import { FailEntirely, FailFallible } from '@midnightntwrk/midnight-js-types';
 import { CONTRACTS_ERROR_CODES, hasErrorCode } from '@midnightntwrk/midnight-js-utils';
 import { submitWithDustRetry } from './dust-retry.js';
 
@@ -83,15 +83,17 @@ export function rebuildSettings(options: RebuildOptions, fallbackBound = 3): { m
 }
 
 /**
- * The node recorded this attempt with a non-success status: a `TxFailedError`,
- * matched by its registered code so any package copy counts. Relies on
- * `callTx` rejecting with that error unwrapped. Anything else, including a
- * refusal, returns undefined, so a refusal is never rebuilt.
+ * The node recorded this attempt as `FailEntirely` or `FailFallible`: a
+ * `TxFailedError`, matched by its registered code so any package copy counts.
+ * Relies on `callTx` rejecting with that error unwrapped. Anything else
+ * returns undefined and is never rebuilt: a refusal, and a record with any
+ * other status, whose outcome is unknown.
  */
 export function recordedFailure(error: unknown): { transactionId?: string } | undefined {
   if (!hasErrorCode(error, CONTRACTS_ERROR_CODES.TX_FAILED)) return undefined;
   const record = 'record' in error ? error.record : undefined;
-  if (typeof record !== 'object' || record === null || !('status' in record) || record.status === SucceedEntirely) return undefined;
+  if (typeof record !== 'object' || record === null || !('status' in record)) return undefined;
+  if (record.status !== FailEntirely && record.status !== FailFallible) return undefined;
   return 'txId' in record && typeof record.txId === 'string' ? { transactionId: record.txId } : {};
 }
 
