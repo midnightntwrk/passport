@@ -150,7 +150,10 @@ The combined schema 10 build keeps #360's selected-coin and grant-bound
 checks and its pre-connection bundle fingerprint. Its schema 9 verifier IDs
 and proof receipts remain historical. A fresh schema 10 deployment needs its
 own matching generated runtime, keys and private store; the schema 9 proof
-receipts do not establish proof verification for the combined roster.
+receipts do not establish proof verification for the combined roster. The
+[schema 10 account-proof run](../contract/DEPOSIT-FRESHNESS.md#combined-shielded-account-proofs)
+generated all 24 shielded withdrawal proofs with the combined keys. It does
+not establish native Zswap proof admission or settlement.
 
 The 64-bit round remains readable as a `bigint`. The additional issuance
 cell changes the full layout in schema 10. A verifier swap cannot initialise

@@ -173,6 +173,48 @@ Every binary IR and key hash in the candidate build matched the artifacts
 installed by the reference SDK. The independent comparison output matched
 `circuits.json` byte for byte. The localnet deployed all 73 of those keys.
 
+### Combined shielded account proofs
+
+The [schema 10 proof summary](evidence/deposit-freshness/combined-proofs.json)
+records 24 successful shielded withdrawal account proofs from clean source
+`b501a6867ec3af081e57130a18287223c409a453`. It binds the full keyed
+manifest and 73-key roster, Compact 0.37.0 with its matching runtime and
+ZKIR, and pinned proof server 9.0.2. Each of six fresh client/prover batches
+generated exact and change proofs to a user and a contract. Approximate
+batch wall times, including prover restart and test setup, were:
+
+| Signing arm | Four grant proofs | Four owner proofs |
+| --- | ---: | ---: |
+| JubJub | 68 s | 61 s |
+| K256 | 83 s | 79 s |
+| P-256 | 171 s | 169 s |
+
+These use synthetic commitment-tree indices and establish **account proof
+generation only**. They do not establish native Zswap spend proof
+verification, admission or settlement. The [schema 9 #360 receipts](evidence/shielded-withdrawals/README.md)
+remain historical; this run checks the combined schema 10 account roster.
+After the keyed build above, reproduce the six batches from `contract/` with
+the pinned Compose prover:
+
+```sh
+set -euo pipefail
+project=passport-ci-freshness-proofs
+export APP__INFRA__SECRET="$(openssl rand -hex 32)"
+export PROOF_SERVER_URL=http://127.0.0.1:6300
+export RAYON_NUM_THREADS=2
+trap 'docker compose -p "$project" -f infra/docker-compose.ci.yml down -v' EXIT
+docker compose -p "$project" -f infra/docker-compose.ci.yml up -d proof-server
+for arm in jubjub k256 p256; do
+  export PASSPORT_PROVE_WITHDRAWALS="$arm"
+  docker compose -p "$project" -f infra/docker-compose.ci.yml restart proof-server
+  node --import tsx src/tests/grants-offline.ts
+  docker compose -p "$project" -f infra/docker-compose.ci.yml restart proof-server
+  node --import tsx --test --test-reporter=tap --test-name-pattern='^withdraw_shielded' src/tests/device-ids.ts
+done
+docker compose -p "$project" -f infra/docker-compose.ci.yml down -v
+trap - EXIT
+```
+
 ## Transcript and node evidence
 
 The required pull-request reference job runs

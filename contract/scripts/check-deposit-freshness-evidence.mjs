@@ -12,7 +12,8 @@ const root = resolve(contract, '..');
 const [raceFile = resolve(contract, 'evidence/deposit-freshness/localnet.json'),
   paymentFile = resolve(contract, 'evidence/deposit-freshness/payment-localnet.json')] = process.argv.slice(2);
 const evidence = JSON.parse(readFileSync(raceFile));
-const manifest = JSON.parse(readFileSync(resolve(contract, 'contracts/managed/account/compiler/contract-manifest.json')));
+const manifestBytes = readFileSync(resolve(contract, 'contracts/managed/account/compiler/contract-manifest.json'));
+const manifest = JSON.parse(manifestBytes);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const big = value => BigInt(value);
 function sourceCommit(commit) {
@@ -121,4 +122,54 @@ assert.equal(offline.requiredReferenceCommands.passed, 38);
 assert.equal(offline.transcript.passed, 17);
 assert.equal(offline.transcript.failed, 0);
 assert.equal(offline.transcript.tapSha256, sha(readFileSync(resolve(contract, 'evidence/deposit-freshness/offline.tap'))));
-console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, 17 offline cases, 73 deployed verifier hashes`);
+
+const proofs = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/combined-proofs.json')));
+assert.equal(proofs.scope,
+  'account proof generation only; synthetic tree indices do not establish native Zswap admission');
+assert.match(proofs.sourceCommit, /^[0-9a-f]{40}$/);
+sourceCommit(proofs.sourceCommit);
+assert.equal(proofs.cleanSource, true);
+assert.deepEqual(proofs.toolchain, {
+  compiler: manifest['compiler-version'], compilerCommit: manifest['compiler-commit'],
+  language: manifest['language-version'], runtime: manifest['runtime-version'],
+  bundledZkir: JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/circuits.json'))).zkir,
+  node: offline.node,
+});
+assert.equal(proofs.proofServer, evidence.proofServer);
+assert.equal(proofs.completeKeyedManifestSha256, sha(manifestBytes));
+const verifierHashes = Object.fromEntries(Object.entries(manifest.keys)
+  .filter(([name]) => name.endsWith('.verifier'))
+  .map(([name, asset]) => [name.slice(0, -'.verifier'.length), asset.hash]).sort());
+assert.equal(Object.keys(verifierHashes).length, 73);
+assert.deepEqual(verifierHashes, evidence.verifiers);
+assert.equal(proofs.verifierCount, 73);
+assert.equal(proofs.verifierRosterSha256, sha(JSON.stringify(verifierHashes)));
+
+const allProofs = [];
+let batchIndex = 0;
+for (const arm of ['jubjub', 'k256', 'p256']) {
+  for (const role of ['grant', 'owner']) {
+    const batch = proofs.batches[batchIndex++];
+    assert.equal(batch.arm, arm);
+    assert.equal(batch.role, role);
+    assert.equal(batch.status, 'PASS');
+    const expectedProofs = ['', '_to_contract'].flatMap(destination =>
+      ['exact', 'change'].map(spend =>
+        `withdraw_shielded${destination}_with${role === 'grant' ? '_grant' : ''}_${arm} ${spend}`)).sort();
+    assert.deepEqual(batch.proofs, expectedProofs);
+    allProofs.push(...expectedProofs);
+    assert.match(batch.rawLogSha256, /^[0-9a-f]{64}$/);
+    assert.equal(batch.command, role === 'grant' ? 'node --import tsx src/tests/grants-offline.ts'
+      : 'node --import tsx --test --test-reporter=tap --test-name-pattern=^withdraw_shielded src/tests/device-ids.ts');
+    const start = new Date(batch.startedAt).toISOString(), end = new Date(batch.finishedAt).toISOString();
+    assert.equal(start, batch.startedAt);
+    assert.equal(end, batch.finishedAt);
+    assert.ok(Date.parse(end) >= Date.parse(start));
+    assert.equal(batch.wallSecondsApprox, Math.round((Date.parse(end) - Date.parse(start)) / 1000));
+  }
+}
+assert.equal(proofs.batches.length, 6);
+assert.equal(proofs.proofCount, 24);
+assert.deepEqual(proofs.proofIds, allProofs.sort());
+assert.equal(new Set(proofs.proofIds).size, 24);
+console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, 17 offline cases, 24 account proofs, 73 deployed verifier hashes`);
