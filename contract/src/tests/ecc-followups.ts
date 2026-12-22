@@ -145,10 +145,11 @@ if (stage === 'encodings') {
       assert.notEqual(hex(id), hex(base));
   });
   await test('ECDSA envelope IDs remain distinct for one public key', () => {
-    const k0 = deviceAtId(new K256Device(5n, 0n), 0n), k1 = deviceAtId(new K256Device(5n, 1n), 0n);
-    assert.deepEqual(k0.pk, k1.pk);
-    assert.notEqual(hex(k0.entryAt(addr, 0n, 0n)), hex(k1.entryAt(addr, 0n, 0n)));
-    assert.notEqual(hex(k0.bootCommitment(bytes())), hex(k1.bootCommitment(bytes())));
+    const kPk = new K256Device(5n).pk;
+    const entry = (envelope: bigint) => c.derive_device_entry_with_k256({ bytes: addr }, kPk, envelope, 0n, 0n);
+    const boot = (envelope: bigint) => c.derive_boot_commitment_with_k256(bytes(), kPk, envelope);
+    assert.notEqual(hex(entry(0n)), hex(entry(1n)));
+    assert.notEqual(hex(boot(0n)), hex(boot(1n)));
   });
   await test('device and grant commitments differ for the same signer', () => {
     assert.notEqual(hex(owner.entryAt(addr, 0n, 0n)), hex(grantee.grantId(addr, bytes(), 0n)));

@@ -1363,7 +1363,7 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             let device_sk = k256_signing_key_from_hex(&device.sk)?;
             let device_vk = device_sk.verifying_key();
             let (dx, dy) = pk_coords_le(device_vk)?;
-            // The caller applies the device envelope to the bound challenge.
+            // The caller signs SHA-256 of the bound challenge.
             let bind = |inner| bind_device_challenge(device.device_id, inner);
             out["device_pk"] = k256_point_json(device_vk)?;
             out["lifecycle_challenges"] = json!({

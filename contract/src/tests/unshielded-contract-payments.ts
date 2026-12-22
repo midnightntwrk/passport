@@ -13,6 +13,7 @@ import {
   jubjubChallenges, k256Challenges, p256Challenges, jubjubGrantChallenges, k256GrantChallenges, p256GrantChallenges,
   assertIssueRules, scopeArgs, scopeDigest, spendScope, openingOf, originHash,
 } from '../wallet/signer.js';
+import { k256PlainSignatureFixture, k256SignDataFixture } from './k256-fixtures.js';
 import { softwarePasskey, TEST_ORIGIN } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
 import { contractPaymentProvenance, writeContractPaymentEvidence } from './evidence.js';
@@ -61,6 +62,56 @@ test('generated signing challenges and scope digest match the amendment on every
 
 const zero = new Uint8Array(32);
 const birth = () => ({ initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+
+// A signature that carries `expected_circuit_result` is valid under its envelope
+// and the circuit must refuse it. `device_entry_envelope` is the envelope the
+// signer's entry is stored under. A refusal that omits it holds for both.
+test('fresh signatures over the simulator challenge get the result each K256 device vector row states, by envelope and stored entry', async () => {
+  const secret = BigInt(`0x${common.test_secret_scalars_hex_be.device.k256}`);
+  const color = bytes(common.color), recipient = bytes(common.recipient), amount = BigInt(common.amount);
+  const terms = fixtures.scope, salt = bytes(terms.scope_salt);
+  const scope = spendScope({ withdrawUnshieldedToContract: true, recipient, color,
+    maxCoinValue: BigInt(terms.max_coin_value), perCallCap: BigInt(terms.per_call_cap), cap: BigInt(terms.cap),
+    expiresAt: BigInt(terms.expires_at), rpIdHash: bytes(terms.rp_id_hash) });
+  const rows = fixtures.vectors.filter((row: { arm: string; route: string }) => row.arm === 'k256' && row.route !== 'grant');
+  assert.deepEqual(rows.map((row: { route: string }) => row.route), ['device', 'issue_grant_v3']);
+  for (const row of rows) {
+    const pk = point(row.pk_xy_le), grant = row.grant_id && bytes(row.grant_id);
+    assert.deepEqual(row.signatures.map((signature: object) => [(signature as { envelope: number }).envelope,
+      'expected_circuit_result' in signature]), [[0, false], [1, true]], row.route);
+    for (const signature of row.signatures) {
+      const refusal: string | undefined = signature.expected_circuit_result;
+      const storedUnder: number[] = 'device_entry_envelope' in signature ? [signature.device_entry_envelope]
+        : refusal ? [0, 1] : [signature.envelope];
+      for (const stored of storedUnder) {
+        const sim = await AccountSim.create(birth()), id = sim.ledger().next_device_id;
+        await sim.call('deposit_unshielded', color, amount + 1n);
+        const entry = pureCircuits.derive_device_entry_with_k256({ bytes: sim.address }, pk, BigInt(stored), 0n, 0n);
+        await sim.authorised('add_device', (ctx, d) => jubjubChallenges.addDevice(ctx, d.pk, entry), [entry]);
+        const ctx = sim.callContext(id);
+        const [circuit, args, challenge] = row.route === 'device'
+          ? ['withdraw_unshielded_to_contract_with_k256', [color, amount, { bytes: recipient }],
+            k256Challenges.withdrawUnshieldedToContract(ctx, pk, color, amount, recipient)] as const
+          : ['issue_grant_v3_with_k256', [grant, ...scopeArgs(scope), salt],
+            k256Challenges.issueGrantV3(ctx, pk, grant, scopeDigest(salt, scope), scope.read)] as const;
+        const sign = signature.envelope === 0 ? k256PlainSignatureFixture : k256SignDataFixture;
+        const call = () => sim.call(circuit, ...args, pk, ctx.authNonce,
+          sign(secret, pureCircuits.bind_device_challenge(id, challenge)), BigInt(signature.envelope), id);
+        const label = `${row.route}, envelope ${signature.envelope}, entry stored under envelope ${stored}`;
+        if (refusal === undefined) {
+          await call();
+          assert.deepEqual([sim.ledger().unshielded_balances.lookup(color), sim.ledger().grants.size()],
+            row.route === 'device' ? [1n, 0n] : [amount + 1n, 1n], label);
+        } else {
+          assert.match(refusal, /^reject: ./, label);
+          const before = sim.state.state.encode();
+          await assert.rejects(call, { message: refusal.replace('reject: ', 'failed assert: ') }, label);
+          assert.deepEqual(sim.state.state.encode(), before, label);
+        }
+      }
+    }
+  }
+});
 for (const arm of ['jubjub', 'k256', 'p256'] as const) {
   test(`${arm} device, issue, and grant pay the chosen contract through generated circuits`, async () => {
     const passkey = softwarePasskey();
@@ -85,8 +136,10 @@ for (const arm of ['jubjub', 'k256', 'p256'] as const) {
         color, amount, { bytes: recipient }, ...authArgs(auth));
       if (auth.arm === 'k256') {
         const before = a.state.state.encode();
+        const [pk, counter, sig, , id] = authArgs(auth);
         await assert.rejects(() => a.call('withdraw_unshielded_to_contract_with_k256',
-          color, 5n, { bytes: b.address }, ...authArgs({ ...auth, envelope: 1n })), /K256 contract payment requires envelope 0/);
+          color, 5n, { bytes: b.address }, pk, counter, sig, 1n, id),
+          { message: 'failed assert: K256 contract payment requires envelope 0' });
         assert.deepEqual(a.state.state.encode(), before);
       }
       await assert.rejects(() => withdraw(4n, b.address), /signature|range error/);

@@ -25,7 +25,7 @@ import { AccountSim } from './sim.js';
 import { pureCircuits, type JubjubPoint, type Secp256k1Point } from '../wallet/contract.js';
 import {
   SECP256K1_N, JUBJUB_R, bytesToBigIntLE, type EcdsaSignature,
-  K256_ENVELOPE_CONNECTOR, K256_ENVELOPE_NONE,
+  K256_ENVELOPE_NONE,
   deviceAtId, JubjubDevice, K256Device, jubjubChallenges, scalarToBytesBE, scopeArgs, spendScope,
 } from '../wallet/signer.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
@@ -349,7 +349,6 @@ if (isMain) {
     step('Rust grant issuance and revocation from a nonzero enrolment');
     await checkGrantLifecycle(new JubjubDevice(7n));
     await checkGrantLifecycle(new K256Device(7n));
-    await checkGrantLifecycle(new K256Device(7n, K256_ENVELOPE_CONNECTOR));
 
     step('[jubjub] Rust keygen and signature over fixed call parameters');
     const j = rustKeygenJubjub();
@@ -417,23 +416,14 @@ if (isMain) {
     if (!ok) throw new Error('Rust signature does not verify over the envelope-0 digest');
     console.log('  ✓ verify(envelope_digest(0, challenge), (r, s), pk) with the Rust-produced signature');
 
-    step('[k256/connector] envelope 1: Rust digest vs the contract pure circuit, and the signature');
-    const cOut = signRequest(
+    step('[k256] the Rust signer refuses a device signature under envelope 1');
+    assert.throws(() => signRequest(
       'k256', { sk: k.sk, contractAddress, color, amount, recipient, authNonce, deviceId, networkContext, deviceEpoch }, 1,
-    );
-    const cExpectedDigest = pureCircuits.envelope_digest(K256_ENVELOPE_CONNECTOR, kExpected);
-    if (cOut.digest !== Buffer.from(cExpectedDigest).toString('hex')) {
-      throw new Error('Rust envelope-1 digest differs from envelope_digest(1, challenge)');
-    }
-    console.log(`  ✓ identical: ${cOut.digest.slice(0, 32)}…`);
-    const cOk = secp256k1.verify(
-      new secp256k1.Signature(BigInt(cOut.sig.r), BigInt(cOut.sig.s)).toBytes('compact'),
-      cExpectedDigest,
-      secp256k1.Point.fromAffine({ x: BigInt(cOut.pk.x), y: BigInt(cOut.pk.y) }).toBytes(false),
-      { prehash: false, lowS: false },
-    );
-    if (!cOk) throw new Error('Rust connector signature does not verify over the envelope digest');
-    console.log('  ✓ verify(envelope digest, (r, s), pk) with the Rust-produced connector signature');
+    ), (error: { status: number; stdout: string; stderr: string }) => {
+      assert.deepEqual([error.status, error.stdout, error.stderr], [1, '', 'Error: K256 device requires envelope 0\n']);
+      return true;
+    });
+    console.log('  ✓ refused, no signature returned');
 
     step('[k256/grant] Rust grantee keygen and signature over a withdraw_unshielded grant call');
     // A grantee key is per connection (section 3.2), so a fresh one here.

@@ -10,7 +10,7 @@
 //! Schema 8 owner calls use the selected enrolment's signing position as
 //! auth_nonce. In the hashes below, domain commits to the network, account,
 //! epoch and operation-specific revisions. Bind the device ID to the inner
-//! hash before JubJub grinding or k256 envelope processing. See
+//! hash before JubJub grinding or k256 hashing. See
 //! `device_approval_domain` and `bind_device_challenge`.
 //!
 //! Arm jubjub (MIP-0013 §5). Challenge preimage (§5.1), for a gated
@@ -32,12 +32,12 @@
 //! "midnight:account:auth:k1:v1:<circuit>". There is no signature term (an
 //! ECDSA message must not depend on its own signature) and no grinding
 //! nonce (secp256k1EcdsaVerify reduces the 32-byte challenge mod the curve
-//! order natively). The signature is ECDSA over the ENVELOPE digest
-//! SHA-256(prefix(envelope) || challenge), never the challenge itself
-//! (`envelope_digest` below: envelope 0 has an empty prefix, envelope 1 the
-//! dApp-connector `signData` prefix), passed to k256 as a prehash; k256
-//! emits the low-S normalised form by default and the contract accepts
+//! order natively). The signature is ECDSA over SHA-256(challenge)
+//! (envelope 0), never the challenge itself, passed to k256 as a prehash;
+//! k256 emits the low-S normalised form by default and the contract accepts
 //! both S forms (see the malleability note in account.compact).
+//! `envelope_digest` below also reproduces the dApp-connector `signData`
+//! digest (envelope 1), which only read-only grantees use.
 //!
 //! persistentHash is SHA-256 over the compiler's field-aligned binary
 //! encoding: this binary reproduces that encoding with the ledger's own fab
@@ -99,8 +99,8 @@
 //!     because a JubJub challenge commits to its own nonce point and to
 //!     the grinding nonce and so cannot be published before it is signed.
 //!     Device signatures require an explicit device_id, including 0.
-//!     Lifecycle challenges already bind the device ID. Apply the k256
-//!     envelope to the returned bytes.
+//!     Lifecycle challenges already bind the device ID. On the k256 arm,
+//!     sign SHA-256 of the returned bytes.
 //!
 //! The grant seam is the `grants` module: the identity, commitment, scope
 //! digest, and challenge recipes of the scoped-grants MIP, built from the
@@ -359,10 +359,8 @@ struct SignRequest {
     device_epoch: u32,
     /// Enrolment whose signing position is supplied in auth_nonce.
     device_id: u16,
-    /// k256 envelope id (see `envelope_digest`): 0 = no prefix (default),
-    /// 1 = the dApp-connector `signData` envelope (the
-    /// `ecdsa_secp256k1_sha256` scheme of the connector specification).
-    /// Ignored by the jubjub arm.
+    /// Reserved k256 selector. A device signs under 0 only. Ignored by the
+    /// jubjub arm.
     #[serde(default)]
     envelope: u8,
 }
@@ -371,7 +369,7 @@ struct SignRequest {
 /// (connector specification, section "Signing").
 const CONNECTOR_ENVELOPE_PREFIX: &[u8; 27] = b"midnight_signed_message:32:";
 
-/// The digest a k256 device signs for a challenge, by envelope id. Mirrors
+/// The digest a k256 signer covers for a challenge, by envelope id. Mirrors
 /// the contract's exported `envelope_digest` pure circuit:
 ///   0  SHA-256(challenge)
 ///   1  SHA-256("midnight_signed_message:32:" || challenge)
@@ -558,6 +556,9 @@ fn sign_k256_payment(req: &SignRequest, p: &CallParams) -> Result<serde_json::Va
     if req.circuit == CONTRACT_PAYMENT && req.envelope != 0 {
         bail!("K256 contract payment requires envelope 0");
     }
+    if req.envelope != 0 {
+        bail!("K256 device requires envelope 0");
+    }
     let sk = k256_signing_key_from_hex(&req.sk)?;
     let vk = sk.verifying_key();
     let (pk_x, pk_y) = pk_coords_le(vk)?;
@@ -578,8 +579,8 @@ fn sign_k256_payment(req: &SignRequest, p: &CallParams) -> Result<serde_json::Va
     ])?;
 
     let challenge = bind_device_challenge(req.device_id, challenge)?;
-    // The signature covers the envelope digest, never the challenge itself.
-    let digest = envelope_digest(req.envelope, &challenge)?;
+    // The signature covers SHA-256(challenge), never the challenge itself.
+    let digest = envelope_digest(0, &challenge)?;
 
     // ECDSA over the digest as a prehash (RFC 6979 deterministic nonce).
     // k256 emits the low-S normalised form; the contract's verifier accepts
@@ -928,6 +929,42 @@ mod tests {
 
         let sig: Signature = sk.sign_prehash(&via_fab).unwrap();
         assert!(vk.verify_prehash(&via_fab, &sig).is_ok());
+    }
+
+    #[test]
+    fn k256_device_signing_refuses_a_nonzero_envelope() {
+        let request = |circuit: &str, envelope: u8| SignRequest {
+            arm: Arm::K256,
+            circuit: circuit.into(),
+            sk: "0x05".into(),
+            contract_address: hex::encode([0x22u8; 32]),
+            color: hex::encode([0u8; 32]),
+            amount: "500".into(),
+            recipient: hex::encode([0x33u8; 32]),
+            auth_nonce: "3".into(),
+            network_context: hex::encode([1; 32]),
+            device_epoch: 0,
+            device_id: 1,
+            envelope,
+        };
+        for circuit in ["withdraw_unshielded", CONTRACT_PAYMENT] {
+            let signed = sign_k256(&request(circuit, 0)).unwrap();
+            assert_eq!(signed["envelope"], 0, "{circuit}");
+        }
+        for envelope in [1, 2, 255] {
+            let refused = sign_k256(&request("withdraw_unshielded", envelope)).unwrap_err();
+            assert_eq!(
+                refused.to_string(),
+                "K256 device requires envelope 0",
+                "envelope {envelope}"
+            );
+        }
+        assert_eq!(
+            sign_k256(&request(CONTRACT_PAYMENT, 1))
+                .unwrap_err()
+                .to_string(),
+            "K256 contract payment requires envelope 0"
+        );
     }
 
     #[test]
