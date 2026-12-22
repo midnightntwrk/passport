@@ -47,10 +47,9 @@ and grant bounds.
 
 ## Why a type change alone fails
 
-The [discussion of #21](https://github.com/midnightntwrk/passport-security-audits/issues/21)
-corrects the original layout concern. On its own, replacing a `Uint<64>`
-with a `Counter` keeps the 64-bit cell and a `bigint` getter. A read to
-check overflow would still pin it. The generated execution uses ledger
+Replacing a `Uint<64>` with a `Counter` keeps the 64-bit cell and a
+`bigint` getter. Reading the counter to check overflow would still pin
+its value. The generated execution uses ledger
 `addi`, which fails on overflow at settlement. The regression prepares
 two calls at 2⁶⁴ − 2. One reaches the maximum and the other fails without
 changing either the balance or the counter. All operations become unavailable
@@ -94,20 +93,28 @@ the original deployment until custody and change have been reconciled.
 
 ## Scope and residual contention
 
-The planned work described on #21 also considers the balance mirror and
-inbox. Keep those designs separate. Unshielded credit and debit still
-read one colour's prior balance. A 16-bit counter increment cannot
-implement a 128-bit credit and preserve debit solvency. Deferred credits
+Ordinary and authentication grants share one `grant_issuance` serial.
+Two issuers can prepare grants for different IDs at the same serial.
+Whichever issue settles first advances it and invalidates the other
+transcript. After a definite stale-state refusal or confirmed stale
+failure, refresh the account, rebuild and prove again. Reuse the approval
+only if the issuer still has authority and all signed inputs match,
+including the device nonce and the target ID's prior issuance. Resolve
+an unknown outcome before retrying.
+
+Unshielded credit and debit still read one colour's prior balance.
+A 16-bit counter increment cannot implement a 128-bit credit and
+preserve debit solvency. Deferred credits
 would require reconciliation and spending rules. Shielded deposits,
 owner backfill and change-producing shielded grant spends still read the
 next inbox index. Incrementing a counter cannot allocate that key without
 a read. Changing to writer-chosen keys would affect duplicate handling,
 private discovery and ordering. No new entry identifier is introduced.
 
-Resource limits are independent of stale reads. In particular, a first
-credit can increase the write cost of a veto even though none of its
-authorisation inputs changed. The regression compares the old and rebuilt
-budgets using one signed approval. The number and position of these
+Resource limits are independent of stale reads. A first deposit can
+invalidate a veto's declared deletion credit or write limit even though
+its authorisation inputs still match. The regression compares the old and
+rebuilt budgets using one signed approval. The number and position of these
 thresholds depend on the account contents and ledger cost model. There
 is no proven bound on rebuilds or guarantee of inclusion. Follow the
 [wallet retry rules](README.md#transaction-freshness) after a definite
@@ -219,8 +226,9 @@ trap - EXIT
 
 The required pull-request reference job runs
 [`test:deposit-freshness`](src/tests/deposit-freshness.ts) through
-`ci:reference`. All 17 transcript cases pass on schema 10. These cases
-replay the exact prepared reads and budget after intervening deposits.
+`ci:reference`. The [workflow runs](https://github.com/midnightntwrk/passport/actions/workflows/reference-regression.yml)
+report the results for each revision. The tests replay the exact
+prepared reads and budget after intervening deposits.
 They include all three owner arms, both supported grant authentication
 arms, a veto, finalisation, activation, replay, issuance reset, overflow,
 same-colour and inbox conflicts. The [offline record](evidence/deposit-freshness/offline.json)
@@ -229,18 +237,24 @@ include a five-deposit veto case. Run on merged main, its prepared veto reads
 round 20 and fails after deposits advance round to 25. On this branch,
 the same test settles and consumes the owner's nonce.
 
-To reproduce that negative control from the candidate checkout, compile
-the merged-main sources into a separate directory and run the same test against
-its own generated runtime. The expected result is one failed test with a
-round read mismatch.
+The [generated code check](src/tests/round-reads.ts) also inspects the
+ledger queries of the entire account contract, including shared helpers.
+It derives the cells from the generated getters and checks for an
+increment of `round`, a read of `inbox_count` and no reads of `round`.
+
+To reproduce both negative controls from the candidate checkout, compile
+the merged-main sources into a separate directory. Expect the veto replay
+to fail with a read mismatch and the scan to detect nine pinned round reads.
 
 ```sh
 baseline="$(mktemp -d "$PWD/.control.XXXXXXXX")"
 git -C .. archive 7c5c2fad3559ebaa897ad4f4367efb628ff8a485:contract | tar -x -C "$baseline"
-cp src/tests/deposit-freshness.ts "$baseline/src/tests/"
+cp src/tests/deposit-freshness.ts src/tests/round-reads.ts "$baseline/src/tests/"
 ln -s ../node_modules "$baseline/node_modules"
 compactc --skip-zk "$baseline/contracts/account.compact" "$baseline/contracts/managed/account"
-(cd "$baseline" && node --import tsx --test --test-name-pattern='funded veto after five one-unit deposits' src/tests/deposit-freshness.ts)
+(cd "$baseline" && node --import tsx --test \
+  --test-name-pattern='funded veto after five one-unit deposits|account circuits only increment round' \
+  src/tests/deposit-freshness.ts src/tests/round-reads.ts)
 ```
 
 The [controlled localnet receipt](evidence/deposit-freshness/localnet.json)
@@ -272,14 +286,26 @@ modelled fee, DUST offered, preparation hash and each account snapshot.
 | Recovery veto, shielded inbox deposit | `SucceedEntirely` | 222,013,940,698,072 | Pending cleared, owner nonce advances |
 | Owner withdrawal, same-colour credit | `FailFallible`, stale balance read | 272,338,433,043,085 | Balance credit remains, nonce unchanged |
 
-The cold-account transcript control shows which budget actually grows.
-After a first unshielded colour, the veto's modelled write allowance
-changes from 1,816 to 2,362 bytes. After a first inbox entry, its
-compute allowance changes from 10,162,442,737 to 10,241,276,296
-picoseconds. Both original proofs run out of budget. A new proof with
-the same approval settles in the simulator. These failures are
-independent of the former shared-round read. Even on a warm account,
-same-colour credits and the next inbox position retain genuine conflicts.
+The offline veto tests replay the original transcript after the first
+deposit. They keep both original time allowances and vary the two byte
+fields independently. The write limit caps bytes written. The deletion
+credit claims a minimum number of bytes that the call will delete.
+
+| Declared veto budget | Before either deposit | After first unshielded colour | After first nonzero inbox entry |
+| --- | ---: | ---: | ---: |
+| Read time (ps) | 8,364,000,000 | 8,364,000,000 | 8,364,000,000 |
+| Compute time (ps) | 10,162,442,737 | 10,210,768,735 | 10,241,276,296 |
+| Write limit (bytes) | 1,816 | 2,362 | 180 |
+| Deletion credit (bytes) | 1,858 | 171 | 171 |
+
+Both replays succeed with the rebuilt byte fields and the original time
+allowances. Restoring the original deletion credit alone fails in both
+cases. Restoring the original write limit alone fails only after the
+unshielded credit. The first inbox entry therefore forces a rebuild on
+deletion credit alone. Both rebuilt vetoes settle offline with the same
+approval. The localnet failure and successful retry above cover the
+first unshielded colour. The successful localnet inbox case started with
+six entries already present.
 
 A separate [two-account payment receipt](evidence/deposit-freshness/payment-localnet.json)
 was captured from clean source `d4eea29f7629b2ecf7c37945bf192beda206c767`
@@ -318,20 +344,10 @@ node scripts/check-deposit-freshness-evidence.mjs "$FRESHNESS_OUTPUT" "$EVIDENCE
 docker compose -p passport-freshness -f infra/docker-compose.ci.yml down -v
 ```
 
-## Finding resolution and open work
+## Remaining limits
 
-| Finding | Result and remaining work |
-| --- | --- |
-| [#21](https://github.com/midnightntwrk/passport-security-audits/issues/21) | Shared-round interference with a warm veto is removed, including both deposit paths. Cold-account budget changes still require a timely rebuild. Recovery inclusion within the window cannot be guaranteed. Keep open for the full availability claim. |
-| [#9](https://github.com/midnightntwrk/passport-security-audits/issues/9) | Independent owner and grant proofs settle after intervening deposits. Same-colour balance, inbox and budget dependencies remain. The shared-round part is addressed. |
-| [#41](https://github.com/midnightntwrk/passport-security-audits/issues/41) | Required offline replay cases and finalised node conflicts now record acceptance, state and charged fees. The five-deposit veto is a baseline-failing control. |
-| [#35](https://github.com/midnightntwrk/passport-security-audits/issues/35) | Same-colour mirror updates still conflict. A deferred-credit design needs its own solvency and reconciliation rules. |
-| [#36](https://github.com/midnightntwrk/passport-security-audits/issues/36) | The next inbox ordinal remains shared by deposits and owner appends. Changing it needs an ordering and discovery design. |
-| [#67](https://github.com/midnightntwrk/passport-security-audits/issues/67) | Payment retry rebuilds both roots from one block and reuses a valid approval after unrelated activity. The K256 localnet payment settled after a payee credit. A changed payer colour or authority stops reuse. The local payment amendment still needs upstream agreement. |
-| [#68](https://github.com/midnightntwrk/passport-security-audits/issues/68) | A finalised failed fallible call paid a fee in both the budget and balance controls. Contention and charged failures remain possible. |
-| [#75](https://github.com/midnightntwrk/passport-security-audits/issues/75) | [Wallet guidance](README.md#transaction-freshness) now covers owner, grant, recovery and deposit paths, including definite failure and unknown-outcome handling. |
-
-The changes to the MIP language, ledger layout migration, privacy of
-aggregate version counts and accepted draft rules need upstream
-agreement. The [separate assessment](../docs/deposit-freshness-mip.md)
-records those decisions without editing upstream documents or statuses.
+Competing writes and budget changes can still cause a charged failure.
+Even with a valid approval, a rebuilt veto may miss the recovery window.
+Follow the [wallet retry rules](README.md#transaction-freshness) and
+check finality before resubmitting. The [standards assessment](../docs/deposit-freshness-mip.md#release-decisions)
+describes the successor MIPs and migration work still needed.

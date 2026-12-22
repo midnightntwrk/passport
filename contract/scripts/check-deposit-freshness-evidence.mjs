@@ -119,9 +119,15 @@ const offline = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-fres
 sourceCommit(offline.candidateSource);
 sourceCommit(offline.baselineSource);
 assert.equal(offline.requiredReferenceCommands.passed, 38);
-assert.equal(offline.transcript.passed, 17);
+const tap = readFileSync(resolve(contract, 'evidence/deposit-freshness/offline.tap'), 'utf8');
+assert.equal(offline.transcript.tapSha256, sha(tap));
+assert.ok(offline.transcript.passed > 0);
+assert.equal(offline.transcript.passed, Number(/^# pass (\d+)$/m.exec(tap)?.[1]));
+assert.equal(offline.transcript.passed, Number(/^# tests (\d+)$/m.exec(tap)?.[1]));
 assert.equal(offline.transcript.failed, 0);
-assert.equal(offline.transcript.tapSha256, sha(readFileSync(resolve(contract, 'evidence/deposit-freshness/offline.tap'))));
+assert.match(tap, /^# fail 0$/m);
+assert.match(tap, /^ok \d+ - funded veto after five one-unit deposits$/m);
+assert.match(tap, /^ok \d+ - account circuits only increment round and never pin it in a read$/m);
 
 const proofs = JSON.parse(readFileSync(resolve(contract, 'evidence/deposit-freshness/combined-proofs.json')));
 assert.equal(proofs.scope,
@@ -172,4 +178,4 @@ assert.equal(proofs.batches.length, 6);
 assert.equal(proofs.proofCount, 24);
 assert.deepEqual(proofs.proofIds, allProofs.sort());
 assert.equal(new Set(proofs.proofIds).size, 24);
-console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, 17 offline cases, 24 account proofs, 73 deployed verifier hashes`);
+console.log(`PASS ${evidence.scenarios.length} account races, one two-account payment, ${offline.transcript.passed} offline cases, 24 account proofs, 73 deployed verifier hashes`);

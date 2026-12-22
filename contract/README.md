@@ -80,8 +80,15 @@ append to the inbox can still conflict.
   device and nonce, or the grant's issuer, issuance, nonce and scope.
   Check the operation's own versions and witnesses. A changed observer
   `round` alone requires no new signature or proof.
-* Even an independent call may exceed its original write budget when
-  a map or inbox grows. After a **definite refusal or confirmed failure**,
+* Ordinary and authentication grants share one `grant_issuance` serial
+  per account. Even different issuers targeting different grant IDs can
+  race. Once one issue settles, the other transcript is stale. On a
+  definite stale-state refusal or confirmed stale failure, refresh the
+  serial and recheck the issuing device, nonce, generation, prior issuance
+  and signed scope before rebuilding and proving again.
+* Growth in a map or inbox can invalidate the write limit or deletion
+  credit in an otherwise independent call's execution budget.
+  After a **definite refusal or confirmed failure**,
   refresh the state, rebuild the transaction and prove it again.
   Reuse a retained approval only for unchanged signed inputs and current
   authority. Replacing a coin, successor, time bound or signed revision
@@ -162,11 +169,13 @@ for the nine new circuits and the receiving deposit.
 
 The [offline payment suite](src/tests/unshielded-contract-payments.ts) checks the published
 challenges, rejects changed payment inputs and replay, and exercises grant permission, pin,
-cap, expiry, and revocation checks. The [keyed wallet suite](src/tests/unshielded-contract-ledger.ts)
+cap, expiry, and revocation checks. The [wallet assembly suite](src/tests/unshielded-contract-ledger.ts)
+runs with verifier fixtures in [pull-request CI](REFERENCE-CI.md#what-runs)
+and generated account verifiers in the keyed workflow. It
 checks the amount, color, recipient, and segment of both actions. It covers a missing deposit
 operation and a different deposit verifier during wallet preparation. In each case the wallet
 refuses before signing or submitting and both account snapshots stay unchanged.
-The keyed suite also confirms that an absent deposit, or one with a different amount or color,
+The assembly suite also confirms that an absent deposit, or one with a different amount or color,
 leaves a ledger-v9 imbalance before submission. The updated localnet scenario funds the payee after signing
 and verifies settlement with the retained approval. The linked schema 5
 receipt below records the previous wallet's preflight refusal. An earlier run
@@ -629,7 +638,9 @@ for one name needs a name-specific operation or an authenticated per-name policy
 
 See the [schema 10 compatibility assessment](../docs/deposit-freshness-mip.md)
 before preparing any amendments. It supersedes the historical submission
-guidance below.
+guidance below. Merging a reference implementation for review leaves
+the accepted standards unchanged. A conforming schema 10 release or
+migration still depends on acceptance of the required successor MIPs.
 
 | Standard | Relationship to this implementation |
 |---|---|

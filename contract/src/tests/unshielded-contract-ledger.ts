@@ -25,8 +25,24 @@ import { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentSt
 const receive = 'deposit_unshielded';
 const managed = process.env.PASSPORT_PAYMENT_ARTIFACTS ?? fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url));
 
+// Only the offline suite uses stand-ins for the ledger codec and key comparisons.
+// The keyed suite and direct runs must load the generated account verifiers.
+const fixtures = new URL('../../../experiments/redjubjub-wallet-rs/contracts/managed/schnorr-wallet/keys/', import.meta.url);
+const fixtureKeys = new Map([
+  [receive, 'deposit.verifier'],
+  ['withdraw_unshielded_to_contract_with_jubjub', 'withdraw.verifier'],
+  ['withdraw_unshielded_to_contract_with_grant_jubjub', 'register_owner.verifier'],
+]);
+function getVerifierKey(id: string) {
+  if (process.env.npm_lifecycle_event !== 'test:unshielded-contract-offline') {
+    return readFile(join(managed, 'keys', id + '.verifier'));
+  }
+  const file = fixtureKeys.get(id);
+  assert.ok(file, `unexpected payment verifier request: ${id}`);
+  return readFile(new URL(file, fixtures));
+}
+
 async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') {
-  const getVerifierKey = (id: string) => readFile(join(managed, 'keys', id + '.verifier'));
   const send = route === 'device' ? 'withdraw_unshielded_to_contract_with_jubjub' : 'withdraw_unshielded_to_contract_with_grant_jubjub';
   const birth = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n };
   const payer = await AccountSim.create(birth);
@@ -55,7 +71,7 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     const state = ContractState.deserialize(data.serialize());
     if (sim === payer) state.balance = new Map([[{ tag: 'unshielded', raw }, funding]]);
     const operation = new ContractOperation();
-    operation.verifierKey = await readFile(join(managed, 'keys', circuitId + '.verifier'));
+    operation.verifierKey = await getVerifierKey(circuitId);
     state.setOperation(circuitId, operation);
     states.set(sim.addressHex, RuntimeState.deserialize(state.serialize()));
   }
@@ -309,16 +325,22 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     assert.deepEqual(order, []);
     assert.deepEqual([payer, payee].map(sim => states.get(sim.addressHex)!.serialize()), before);
   });
-  await t.test('ledger 8 parameters stop the payment before approval', async t => {
-    const ledgerParameters = SerializedLedgerParameters.fromBytes('v8', Buffer.from(`${LEDGER_STATE_TAGS.LedgerParameters.v8}:`));
-    t.mock.method(providers.publicDataProvider, 'queryContractState',
-      async (address: string) => ({ ...contractRead(states.get(address)!), ledgerParameters }));
-    const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
-    order.length = 0;
-    await assert.rejects(payFromWallet, /contract payment requires Ledger 9 parameters/);
-    assert.equal(signer.mock.callCount(), 0);
-    assert.deepEqual(order, []);
-  });
+  for (const side of ['payer', 'payee'] as const) {
+    await t.test(`ledger 8 parameters on the ${side} alone stop the payment before approval`, async t => {
+      const old = side === 'payer' ? payer : payee;
+      const ledgerParameters = SerializedLedgerParameters.fromBytes('v8', Buffer.from(`${LEDGER_STATE_TAGS.LedgerParameters.v8}:`));
+      const query = providers.publicDataProvider.queryContractState;
+      t.mock.method(providers.publicDataProvider, 'queryContractState', async (address, block) => {
+        const state = await query(address, block);
+        return address === old.addressHex ? { ...state, ledgerParameters } : state;
+      });
+      const signer = t.mock.method(route === 'device' ? payer.device : grantee, 'sign');
+      order.length = 0;
+      await assert.rejects(payFromWallet, /contract payment requires Ledger 9 parameters/);
+      assert.equal(signer.mock.callCount(), 0);
+      assert.deepEqual(order, []);
+    });
+  }
   await t.test('the SDK rejects a balanced ledger 8 transaction before calling the payment provider', async t => {
     // A real handle with only its header exercises the SDK's era check before any decoding.
     const otherEra = LedgerTransaction.fromBytes('v8', 'Finalized', Buffer.from(`${LEDGER_TRANSACTION_TAGS.v8.Finalized}:`));
@@ -390,22 +412,37 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
     });
   }
   for (const stage of ['approval', 'DUST retry'] as const) {
-    for (const change of ['payer round', 'payee credit', 'payer balance', 'payer verifier', 'payee verifier'] as const) {
+    for (const change of ['payer round', 'payee credit', 'payer balance', 'payer unavailable', 'payee unavailable',
+      'payer verifier', 'payee verifier', 'payer and local verifier', 'payee and local verifier'] as const) {
       const rebuild = change === 'payer round' || change === 'payee credit';
       await t.test(`${change} during ${stage} ${rebuild ? 'rebuilds with one approval' : 'stops the proof'}`, async t => {
         const sim = change.startsWith('payee') ? payee : payer;
         const original = states.get(sim.addressHex)!;
-        let updated = RuntimeState.deserialize(original.serialize());
-        if (change.endsWith('verifier')) {
+        let updated: RuntimeState | null = RuntimeState.deserialize(original.serialize());
+        let staleReason: string | undefined;
+        if (change.endsWith(' unavailable')) {
+          updated = null;
+          staleReason = 'account unavailable';
+        } else if (change.endsWith('verifier')) {
           const state = ContractState.deserialize(original.serialize());
           const swapped = new ContractOperation();
-          swapped.verifierKey = await getVerifierKey(sim === payer ? receive : send);
-          state.setOperation(sim === payer ? send : receive, swapped);
+          const circuit = sim === payer ? send : receive;
+          const replacement = sim === payer ? receive : send;
+          swapped.verifierKey = await getVerifierKey(replacement);
+          state.setOperation(circuit, swapped);
           updated = RuntimeState.deserialize(state.serialize());
+          if (change.endsWith('and local verifier')) {
+            // A matching local update passes the capability check at both
+            // blocks. Approval still belongs to the original verifier.
+            t.mock.method(providers.zkConfigProvider, 'getVerifierKey', (id: string) =>
+              getVerifierKey(id === circuit && states.get(sim.addressHex) === updated ? replacement : id));
+            staleReason = 'payment verifier changed';
+          }
         } else {
           const before = sim.state;
           const otherColor = new Uint8Array(32).fill(0xef);
           if (change === 'payer balance') {
+            staleReason = 'payer balance changed';
             // Competing blocks can have the same round and different balances.
             await sim.call(receive, otherColor, 1n);
             const alternative = RuntimeState.deserialize(original.serialize());
@@ -421,7 +458,10 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
         const query = providers.publicDataProvider.queryBlock;
         let reads = 0;
         t.mock.method(providers.publicDataProvider, 'queryBlock', async () => {
-          if (++reads === (stage === 'approval' ? 2 : 3)) states.set(sim.addressHex, updated);
+          if (++reads === (stage === 'approval' ? 2 : 3)) {
+            if (updated) states.set(sim.addressHex, updated);
+            else states.delete(sim.addressHex);
+          }
           return query();
         });
         order.length = 0;
@@ -435,8 +475,10 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
               throw new Error('Insufficient Funds: could not balance dust');
             }));
           }
-          const result = rebuild ? payFromWallet() : assert.rejects(payFromWallet, change === 'payer balance'
-            ? ContractPaymentStaleState : /missing or unrecognised/);
+          const result = rebuild ? payFromWallet() : assert.rejects(payFromWallet, staleReason
+            ? (error: unknown) => error instanceof ContractPaymentStaleState &&
+              error.message === `Contract payment state changed: ${staleReason}. Prepare a new payment.`
+            : /missing or unrecognised/);
           if (retry) {
             await retry;
             await new Promise<void>(resolve => setImmediate(resolve));
@@ -505,6 +547,29 @@ async function exerciseWalletPayment(t: TestContext, route: 'device' | 'grant') 
   const approvedEntry = payer.device.entryAt(payer.address, before.device_epoch, 1n);
   assert.deepEqual(before.devices.lookup(0n), approvedEntry);
   assert.deepEqual(after.devices.lookup(0n), approvedEntry);
+  pinned.data = payer.state;
+  await t.test('a changed device auth nonce under the approved entry stops the next proof', async t => {
+    const signer = t.mock.method(payer.device, 'sign');
+    const kept = payer.state;
+    payer.setCounter('device_nonce', after.device_nonces.lookup(0n) + 1n);
+    const moved = payer.ledger();
+    assert.equal(moved.device_nonces.lookup(0n), after.device_nonces.lookup(0n) + 1n);
+    assert.deepEqual(moved.devices.lookup(0n), approvedEntry);
+    const changed = RuntimeState.deserialize(pinned.serialize());
+    changed.data = payer.state;
+    payer.state = kept;
+    const query = providers.publicDataProvider.queryContractState;
+    let payerReads = 0;
+    t.mock.method(providers.publicDataProvider, 'queryContractState', async (address, block) => {
+      const state = await query(address, block);
+      if (address === payer.addressHex && ++payerReads > 1) return contractRead(changed);
+      return state;
+    });
+    order.length = 0;
+    await assert.rejects(payFromWallet, /device authorisation changed/);
+    assert.deepEqual(order, []);
+    assert.equal(signer.mock.callCount(), 1);
+  });
   // Only a subsequent approval by the payer should trip the device check.
   pinned.data = payer.state;
   const nextKey = new Uint8Array(32).fill(8);

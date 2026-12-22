@@ -2,7 +2,10 @@
 // ledger-assigned budget. No second circuit evaluation until an explicit rebuild.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCallContext, createCircuitContext, type CircuitResults } from '@midnight-ntwrk/compact-runtime';
+import {
+  ChargedState as RuntimeState, CompactTypeBytes, CompactTypeUnsignedInteger, StateValue as RuntimeValue,
+  createCallContext, createCircuitContext, type CircuitResults,
+} from '@midnight-ntwrk/compact-runtime';
 import { ChargedState, LedgerParameters, partitionTranscripts, PreTranscript, QueryContext, StateValue } from '@midnightntwrk/ledger-v9';
 import { Contract, pureCircuits } from '../wallet/contract.js';
 import { signAuthenticationIssue, signAuthenticationUse } from '../wallet/authentication-grant.js';
@@ -48,14 +51,15 @@ async function prepare(sim: AccountSim, circuitId: string, args: readonly unknow
   const [guaranteed, fallible] = partitionTranscripts([new PreTranscript(query, publicTranscript)], parameters)[0];
   assert.ok(Boolean(guaranteed) !== Boolean(fallible), 'expected one complete account transcript');
   const tx = guaranteed ?? fallible;
-  const replay = () => {
+  const replay = (gas = tx.gas) => {
     const ctx = input();
-    return ctx.callContext.currentQueryContext.runTranscript(tx, ctx.costModel).state;
+    return ctx.callContext.currentQueryContext.runTranscript({ ...tx, gas }, ctx.costModel).state;
   };
   // Positive control on the original snapshot for every case, including refusals.
   assert.deepEqual(replay().state.encode(), final.state.state.encode());
   return {
     tx,
+    replay,
     settle() {
       const before = sim.ledger().round;
       sim.state = replay();
@@ -115,20 +119,20 @@ function spendGrant(sim: AccountSim, grantee: AnyGrantee) {
   const scope = spendScope({ withdrawUnshielded: true, color: grantColor, cap: 5n, expiresAt: 0n,
     rpIdHash: grantee.arm === 'p256' ? grantee.policy.rp_id_hash : undefined });
   return {
-    id,
+    id, salt,
     issue(counter: bigint) {
       const signed = sim.device.sign(jubjubChallenges.issueGrant(sim.callContext(), sim.device.pk, id,
         scopeDigest(salt, scope), scope.read), counter);
       return prepare(sim, 'issue_grant_with_jubjub', [id, ...scopeArgs(scope), salt, ...authArgs(signed)]);
     },
-    async signSpend() {
+    async signSpend(spentPrev = 0n) {
       const record = sim.ledger().grants.lookup(id);
       const ctx = { contractAddress: sim.address, grantId: id, issuedAt: record.issued_at, grantNonce: record.nonce };
       const auth = grantee.arm === 'jubjub'
         ? grantee.sign(jubjubGrantChallenges.withdrawUnshielded(ctx, grantee.pk, grantColor, 1n, recipient))
         : await grantee.sign((grantee.arm === 'k256' ? k256GrantChallenges : p256GrantChallenges)
           .withdrawUnshielded(ctx, grantee.pk, grantColor, 1n, recipient));
-      const args = grantAuthArgs({ ...openingOf(scope, salt, origin, 0n), spentPrev: record.nonce }, auth);
+      const args = grantAuthArgs({ ...openingOf(scope, salt, origin, 0n), spentPrev }, auth);
       return [grantColor, 1n, { bytes: recipient }, ...args];
     },
     async spend() {
@@ -254,19 +258,32 @@ test('same-colour and inbox races retain their own conflicting reads', async () 
 });
 
 for (const deposit of ['balance', 'inbox entry']) {
-  test(`first ${deposit} increases the veto write budget without invalidating the signed approval`, async t => {
+  test(`first ${deposit} forces a veto budget rebuild without invalidating the signed approval`, async t => {
     const sim = await account(false);
     await sim.recoverSubmit(recovery, successor, nextKey.pk, BigInt(sim.now));
     const args = authArgs(await veto(sim, sim.device));
     const cancel = await prepare(sim, 'recover_cancel_with_jubjub', args);
     if (deposit === 'balance') await sim.call('deposit_unshielded', otherColor, 1n);
     else await sim.call('deposit_shielded', ...shielded(1));
-    cancel.reject(/ran out of gas budget/);
+    const exhausted = /ran out of gas budget/;
+    cancel.reject(exhausted);
     const rebuilt = await prepare(sim, 'recover_cancel_with_jubjub', args);
+    const original = cancel.tx.gas, fresh = rebuilt.tx.gas;
+
+    // Keep the original program and both time allowances. Vary only the
+    // write limit and the deletion credit, using the two declared budgets.
+    const replay = (bytesWritten: bigint, bytesDeleted: bigint) =>
+      cancel.replay({ ...original, bytesWritten, bytesDeleted }).state.encode();
+    const expected = replay(fresh.bytesWritten, fresh.bytesDeleted);
+    assert.throws(() => replay(fresh.bytesWritten, original.bytesDeleted), exhausted, 'original deletion credit');
+    const originalWrites = () => replay(original.bytesWritten, fresh.bytesDeleted);
+    if (deposit === 'balance') assert.throws(originalWrites, exhausted, 'original write limit');
+    else assert.deepEqual(originalWrites(), expected);
+
     const dimensions = ['readTime', 'computeTime', 'bytesWritten', 'bytesDeleted'] as const;
-    assert.ok(dimensions.some(key => rebuilt.tx.gas[key] > cancel.tx.gas[key]));
-    t.diagnostic(`${deposit} veto budget: ${dimensions.map(key => `${key} ${cancel.tx.gas[key]} -> ${rebuilt.tx.gas[key]}`).join(', ')}`);
+    t.diagnostic(`${deposit} veto budget: ${dimensions.map(key => `${key} ${original[key]} -> ${fresh[key]}`).join(', ')}`);
     rebuilt.settle();
+    assert.deepEqual(sim.state.state.encode(), expected);
     assert.equal(sim.ledger().pending_recovery, false);
   });
 }
@@ -369,4 +386,89 @@ test('funded veto after five one-unit deposits', async t => {
   cancel.settle();
   assert.equal(sim.ledger().pending_recovery, false);
   assert.equal(sim.ledger().device_nonces.lookup(0n), 1n);
+});
+
+// As in grant-authentication-use.ts, seed only the nonce in the encoded
+// record. The generated getter checks that the other fields survive intact.
+function withSpendNonce(state: RuntimeState, id: Uint8Array, nonce: bigint) {
+  const keyType = new CompactTypeBytes(32), count = new CompactTypeUnsignedInteger((1n << 64n) - 1n, 8);
+  const key = { alignment: keyType.alignment(), value: keyType.toValue(id) };
+  const array = (values: RuntimeValue[]) => values.reduce((a, v) => a.arrayPush(v), RuntimeValue.newArray());
+  let matched = 0;
+  const rows = state.state.asArray().map(row => array(row.asArray().map(field => {
+    const map = field.asMap(), cell = map?.get(key)?.asCell();
+    if (!cell || cell.value.length === 1) return field; // Skip the issuer index.
+    assert.equal(cell.value.length, 22); // GrantRecord including its flattened scope.
+    const value = [...cell.value];
+    value[3] = count.toValue(nonce)[0];
+    matched++;
+    return RuntimeValue.newMap(map.insert(key, RuntimeValue.newCell({ ...cell, value })));
+  })));
+  assert.equal(matched, 1);
+  return new RuntimeState(array(rows));
+}
+
+for (const grantee of [new JubjubGrantee(21n), new K256Grantee(21n), softwarePasskey().grantee]) {
+  test(`${grantee.arm}: a spend grant nonce reaches the maximum and blocks the next withdrawal`, async () => {
+    const sim = await account(), grant = spendGrant(sim, grantee), max = (1n << 64n) - 1n;
+    (await grant.issue(0n)).settle();
+    const initial = sim.ledger().grants.lookup(grant.id);
+    sim.state = withSpendNonce(sim.state, grant.id, max - 1n);
+    assert.deepEqual(sim.ledger().grants.lookup(grant.id), { ...initial, nonce: max - 1n });
+    (await grant.spend()).settle();
+    assert.deepEqual(sim.ledger().grants.lookup(grant.id), {
+      ...initial, nonce: max, spent_commit: pureCircuits.derive_grant_spent_commit(grant.salt, 1n),
+    });
+    assert.equal(sim.ledger().unshielded_balances.lookup(grantColor), 6n);
+    const before = sim.state.state.encode();
+    const args = await grant.signSpend(1n);
+    await assert.rejects(sim.call(`withdraw_unshielded_with_grant_${grantee.arm}`, ...args),
+      /^CompactError: failed assert: grant nonce exhausted$/);
+    assert.deepEqual(sim.state.state.encode(), before);
+  });
+}
+
+test('independent grant issuers contend on the serial but can reuse the second approval', async () => {
+  const sim = await account(), other = await enrol(sim, new K256Device(22n));
+  const spend = spendGrant(sim, new JubjubGrantee(23n));
+  const first = await spend.issue(1n);
+  const id = new K256Grantee(24n).grantId(sim.address, originHash(TEST_ORIGIN), 0n);
+  const self = { bytes: sim.address }, operation = bytes(32), salt = bytes(7);
+  const caller = { bytes: bytes(12) }, unused = { bytes: bytes(0) };
+  const policy = pureCircuits.derive_auth_grant_policy(self, salt, operation, 1n, caller, unused);
+  const digest = pureCircuits.derive_auth_grant_scope_digest(self, sim.ledger().network_context, policy, 0n);
+  const auth = await signAuthenticationIssue(other, sim.callContext(other), id, digest, 0n);
+  const args = [id, operation, 1n, caller, unused, 0n, salt, ...authArgs(auth)];
+  const second = await prepare(sim, 'issue_auth_grant_with_k256', args);
+  first.settle();
+  second.reject();
+  assert.equal(sim.ledger().grant_issuance, 1n);
+  assert.equal(sim.ledger().auth_grants.member(id), false);
+  assert.equal(sim.ledger().device_nonces.lookup(other.deviceId), 0n);
+  (await prepare(sim, 'issue_auth_grant_with_k256', args)).settle();
+  const after = sim.ledger();
+  assert.equal(after.grant_issuers.lookup(spend.id), sim.device.deviceId);
+  assert.equal(after.grant_issuers.lookup(id), other.deviceId);
+  assert.equal(after.grants.lookup(spend.id).issued_at, 1n);
+  assert.equal(after.auth_grants.lookup(id).issued_at, 2n);
+  assert.equal(after.grant_issuance, 2n);
+  assert.equal(after.device_nonces.lookup(other.deviceId), 1n);
+});
+
+test('rotating to the current viewing key invalidates an outstanding rotation by another device', async () => {
+  const sim = await account(), other = await enrol(sim, new K256Device(25n));
+  assert.ok(other.arm === 'k256');
+  const initial = sim.ledger(), next = bytes(9);
+  const auth = other.sign(k256Challenges.rotateEncKey(sim.callContext(other), other.pk, next), 0n);
+  const args = [next, ...authArgs(auth)];
+  const pending = await prepare(sim, 'rotate_enc_key_with_k256', args);
+  await sim.authorised('rotate_enc_key', (ctx, d) => jubjubChallenges.rotateEncKey(ctx, d.pk, initial.enc_key), [initial.enc_key]);
+  const after = sim.ledger();
+  assert.deepEqual(after.enc_key, initial.enc_key);
+  assert.equal(after.view_revision, initial.view_revision + 1n);
+  assert.equal(after.device_nonces.lookup(other.deviceId), 0n);
+  pending.reject();
+  const before = sim.state.state.encode();
+  await assert.rejects(sim.call('rotate_enc_key_with_k256', ...args), /^CompactError: failed assert: invalid signature$/);
+  assert.deepEqual(sim.state.state.encode(), before);
 });

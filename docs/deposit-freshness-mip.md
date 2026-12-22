@@ -17,7 +17,8 @@ It separates three questions that a wallet must answer independently.
   of them. An expired outer transaction can leave a usable signature.
 * **Can the prepared transaction still execute?** Check its actual
   ledger reads, inputs, time bounds and resource budget. A new balance
-  or inbox entry can increase write costs even when all reads still match.
+  or inbox entry can invalidate the write limit or deletion credit even
+  when all reads still match.
 * **What settled?** Use finalised block, transaction and call order.
   Check the account's round delta against committed state-changing calls,
   including multiple calls in one transaction. A round alone cannot
@@ -42,10 +43,7 @@ counter would leave all state-changing calls unavailable.
 
 Revisit readiness of the custody seam before Active. Preserve INV-8 and
 §§5–6 pending separate designs for same-colour mirror contention
-([#35](https://github.com/midnightntwrk/passport-security-audits/issues/35))
-and ordinal inbox writes
-([#36](https://github.com/midnightntwrk/passport-security-audits/issues/36)).
-Both affect §3. A deferred credit scheme
+and ordinal inbox writes. Both affect §3. A deferred credit scheme
 needs solvency and reconciliation rules. Changing inbox keys needs discovery,
 ordering, privacy and migration rules. Incrementing the count alone still
 leaves the writer needing an ordinal.
@@ -137,6 +135,13 @@ visibility under GR-15 and the account privacy requirements.
   grant issuance examples and supported payee versions together.
 
 ## Release decisions
+
+The proposal is to review and test the reference implementation while
+standards work continues. Merging it leaves upstream status unchanged.
+Before claiming schema 10 conformance, releasing it as a
+conforming profile or recommending migration on that basis, obtain
+acceptance of the required successor MIPs and check the implementation
+against their criteria.
 
 MIP-0012 §8, MIP-0013 §10 and MIP-0033 §14 require successor MIPs listing
 their predecessors in `Replaces` for substantive changes. Agree the
