@@ -25,8 +25,7 @@ const zero32 = new Uint8Array(32);
 const WINDOW = 10n;
 const profiles: { name: string; device: () => AnyDevice }[] = [
   { name: 'JubJub', device: () => JubjubDevice.generate() },
-  { name: 'K256, raw envelope', device: () => K256Device.generate() },
-  { name: 'K256, connector envelope', device: () => K256Device.generateConnector() },
+  { name: 'K256', device: () => K256Device.generate() },
   { name: 'P256', device: () => softwarePasskey().device },
 ];
 

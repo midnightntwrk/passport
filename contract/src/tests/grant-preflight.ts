@@ -16,6 +16,7 @@ import { checkGrantExpiry } from '../wallet/grant-preflight.js';
 import { deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope, readOnlyScope, openingOf, jubjubChallenges, scopeDigest,
   RECIPIENT_CONTRACT_ADDRESS, RECIPIENT_ZSWAP_COIN_PUBLIC_KEY, type AnyGrantee } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
+import { k256DeviceReportingEnvelope } from './k256-fixtures.js';
 import { softwarePasskey } from './p256-fixtures.js';
 import { AccountSim } from './sim.js';
 import { emptyCoinStore, makeWitnesses, withCoin, type CoinStorePrivateState } from '../wallet/witnesses.js';
@@ -366,9 +367,10 @@ test('contract-payment issuance defaults to a contract pin and separates wildcar
 
 test('K256 contract payment refuses envelope 1 before signing', async t => {
   const f = fixture();
-  const device = deviceAtId(new K256Device(17n, 1n), 0n);
+  const device = deviceAtId(k256DeviceReportingEnvelope(new K256Device(17n), 1n), 0n);
   const sign = t.mock.method(device, 'sign');
-  await assert.rejects(() => f.account.withdrawUnshieldedToContract(device, b(5), 1n, b(9)), /K256 contract payment requires envelope 0/);
+  await assert.rejects(() => f.account.withdrawUnshieldedToContract(device, b(5), 1n, b(9)),
+    { message: 'unsupported_scheme: K256 contract payment requires envelope 0' });
   assert.equal(sign.mock.callCount(), 0);
   assert.equal(f.state.submissions, 0);
 });

@@ -62,7 +62,8 @@ function remove(profile, state = x) {
   }
   const h = hash(domain('device:k1'), U, C, ...args);
   const digest = profile === 'k1_0' ? hash(h) : hash(ascii('midnight_signed_message:32:'), h);
-  return { ...record, h: hex(h), digest: hex(digest) };
+  // Envelope 1 keeps its encoding. A device approval under it is refused.
+  return { ...record, h: hex(h), digest: hex(digest), ...(profile === 'k1_1' && { device_approval: 'refuse' }) };
 }
 
 const owner = (op, ...payload) =>

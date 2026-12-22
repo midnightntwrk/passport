@@ -20,14 +20,14 @@
 //   4. computes s = r + c·sk mod r_J
 //   5. outputs (R, s, grind_nonce)
 //
-// Arm k256 — the device ECDSA-signs the 32-byte per-circuit challenge
-// digest directly: the contract's secp256k1EcdsaVerify interprets the
-// challenge as a big-endian integer and reduces it mod the curve order n
-// internally, so there is no grinding step, and an ECDSA message must not
-// depend on its own signature, so there is no signature commitment in the
-// preimage either. The signer emits low-S signatures (the @noble/curves
-// default); the circuit deliberately accepts both S forms (see the
-// malleability note in the contract header).
+// Arm k256 — the device ECDSA-signs SHA-256 of the 32-byte per-circuit
+// challenge (envelope 0), never the challenge itself as a prehash. The
+// contract's secp256k1EcdsaVerify reads that digest as a big-endian integer
+// and reduces it mod the curve order n internally, so there is no grinding
+// step, and an ECDSA message must not depend on its own signature, so there
+// is no signature commitment in the preimage either. The signer emits low-S
+// signatures (the @noble/curves default); the circuit deliberately accepts
+// both S forms (see the malleability note in the contract header).
 
 import { createHash, randomBytes } from 'node:crypto';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
@@ -311,31 +311,42 @@ export interface K256Authorisation {
   use_counter: bigint;
   device_id: bigint;
   sig: EcdsaSignature;
-  /** The device's envelope id: the signature covers
-   *  SHA-256(prefix(envelope) || challenge) (`envelope_digest` in the
-   *  contract). Bound into the device's entry derivation, so it is a
-   *  property of the enrolled device, not of one call. */
-  envelope: K256Envelope;
+  /** Reserved selector, always 0 for a device. Bound into the entry
+   *  derivation. */
+  envelope: typeof K256_ENVELOPE_NONE;
 }
 
 /** Envelope 0: no prefix. The digest is plain SHA-256 of the challenge
  *  bytes, i.e. ordinary ECDSA-SHA256 over the challenge as the message. */
 export const K256_ENVELOPE_NONE = 0n;
 /** Envelope 1: the dApp-connector `signData` envelope, prefix
- *  "midnight_signed_message:32:" (the `ecdsa_secp256k1_sha256` scheme). */
+ *  "midnight_signed_message:32:" (the `ecdsa_secp256k1_sha256` scheme).
+ *  Read-only grantees only. */
 export const K256_ENVELOPE_CONNECTOR = 1n;
 export type K256Envelope = typeof K256_ENVELOPE_NONE | typeof K256_ENVELOPE_CONNECTOR;
 
-function k256DeviceDigest(envelope: K256Envelope, id: bigint, challenge: Uint8Array): Uint8Array {
-  return pureCircuits.envelope_digest(envelope, pureCircuits.bind_device_challenge(id, challenge));
+/** A device presents envelope 0 only. Guards callers that bypass the types. */
+export function requireK256DeviceEnvelope(signer: { readonly envelope: bigint }): typeof K256_ENVELOPE_NONE {
+  if (signer.envelope !== K256_ENVELOPE_NONE) {
+    throw new Error('unsupported_scheme: K256 device requires envelope 0');
+  }
+  return K256_ENVELOPE_NONE;
 }
 
+function k256DeviceDigest(id: bigint, challenge: Uint8Array): Uint8Array {
+  return pureCircuits.envelope_digest(K256_ENVELOPE_NONE, pureCircuits.bind_device_challenge(id, challenge));
+}
+
+/** A k256 owner device. Use a dedicated key: any interface that signs
+ *  caller-chosen bytes or digests with it can be made to issue owner
+ *  approvals. Never enrol a wallet's unshielded key or a dApp-connector key. */
 export class K256Device {
   declare readonly deviceId?: bigint;
   readonly arm = 'k256' as const;
   readonly pk: Secp256k1Point;
 
-  constructor(readonly sk: bigint, readonly envelope: K256Envelope = K256_ENVELOPE_NONE) {
+  constructor(readonly sk: bigint, readonly envelope: typeof K256_ENVELOPE_NONE = K256_ENVELOPE_NONE) {
+    requireK256DeviceEnvelope(this);
     assertSigningSecret(sk, SECP256K1_N, 'secp256k1');
     this.pk = pureCircuits.compute_public_point_with_k256(sk);
   }
@@ -344,46 +355,40 @@ export class K256Device {
     return new K256Device(randomSecp256k1Scalar());
   }
 
-  /** A device whose key sits behind the dApp-connector `signData`
-   *  surface (the `ecdsa_secp256k1_sha256` scheme): envelope 1. */
-  static generateConnector(): K256Device {
-    return new K256Device(randomSecp256k1Scalar(), K256_ENVELOPE_CONNECTOR);
-  }
-
   /** The device's rolling entry at a given account/epoch/counter. */
   entryAt(this: DeviceBinding, contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array;
   entryAt(contractAddress: Uint8Array, epoch: bigint, counter: bigint): Uint8Array {
     return pureCircuits.bind_device_entry(checkedDeviceId(this.deviceId), pureCircuits.derive_device_entry_with_k256(
-      { bytes: contractAddress }, this.pk, this.envelope, epoch, counter,
+      { bytes: contractAddress }, this.pk, requireK256DeviceEnvelope(this), epoch, counter,
     ));
   }
 
-  /** The boot commitment for this device's arm and envelope. */
+  /** The boot commitment for this device. */
   bootCommitment(salt: Uint8Array): Uint8Array {
-    return pureCircuits.derive_boot_commitment_with_k256(salt, this.pk, this.envelope);
+    return pureCircuits.derive_boot_commitment_with_k256(salt, this.pk, requireK256DeviceEnvelope(this));
   }
 
   /** The 32-byte digest this device signs for a challenge:
-   *  SHA-256(prefix(envelope) || challenge), recomputed through the
-   *  contract's own exported pure circuit so wallet and circuit can never
-   *  disagree. Never the challenge itself. */
+   *  `envelope_digest(0, …)` of the ID-bound challenge, which equals the
+   *  SHA-256 the circuit computes. Never the challenge itself. */
   signedDigest(this: EnrolledDevice<K256Device>, challenge: Uint8Array): Uint8Array {
-    return k256DeviceDigest(this.envelope, checkedDeviceId(this.deviceId), challenge);
+    requireK256DeviceEnvelope(this);
+    return k256DeviceDigest(checkedDeviceId(this.deviceId), challenge);
   }
 
-  /** ECDSA-sign the envelope digest of the 32-byte challenge (passed to
-   *  the curve library as a prehash, since the envelope hash is already
-   *  applied). `useCounter` is carried alongside for the seam's entry
-   *  consumption. */
+  /** ECDSA-sign SHA-256 of the ID-bound 32-byte challenge (passed to the
+   *  curve library as a prehash, since the hash is already applied).
+   *  `useCounter` is carried alongside for the seam's entry consumption. */
   sign(this: EnrolledDevice, challenge: Uint8Array, useCounter: bigint): K256Authorisation;
   sign(challenge: Uint8Array, useCounter: bigint): K256Authorisation {
+    const envelope = requireK256DeviceEnvelope(this);
     const id = checkedDeviceId(this.deviceId);
-    const digest = k256DeviceDigest(this.envelope, id, challenge);
+    const digest = k256DeviceDigest(id, challenge);
     const sigBytes = secp256k1.sign(digest, scalarToBytesBE(this.sk), { prehash: false });
     const { r, s } = secp256k1.Signature.fromBytes(sigBytes);
     return {
       arm: 'k256', pk: this.pk, device_id: id, use_counter: useCounter, sig: { r, s },
-      envelope: this.envelope,
+      envelope,
     };
   }
 }
@@ -488,7 +493,7 @@ export function deviceInnerEntry(device: AnyDevice, address: Uint8Array, epoch: 
   const account = { bytes: address };
   switch (device.arm) {
     case 'jubjub': return pureCircuits.derive_device_entry_with_jubjub(account, device.pk, epoch, counter);
-    case 'k256': return pureCircuits.derive_device_entry_with_k256(account, device.pk, device.envelope, epoch, counter);
+    case 'k256': return pureCircuits.derive_device_entry_with_k256(account, device.pk, requireK256DeviceEnvelope(device), epoch, counter);
     case 'p256': return pureCircuits.derive_device_entry_with_p256(account, device.pk, device.policy, epoch, counter);
   }
 }
@@ -503,7 +508,7 @@ export function authArgs(a: Authorisation): unknown[] {
   }
   const args = a.arm === 'jubjub'
     ? [a.pk, a.use_counter, a.sig_r, a.sig_s, a.grind_nonce]
-    : [a.pk, a.use_counter, a.sig, a.envelope];
+    : [a.pk, a.use_counter, a.sig, requireK256DeviceEnvelope(a)];
   return [...args, deviceId];
 }
 

@@ -994,8 +994,8 @@ fn sign_grant_k256(req: &GrantSignRequest) -> Result<serde_json::Value> {
         )?,
     };
 
-    // The signature covers the envelope digest, exactly as on the device
-    // arm: the grant challenge is the inner 32-byte payload.
+    // The signature covers the envelope digest of the grant challenge. The
+    // k256 spend circuits admit envelope 0 only.
     let digest = envelope_digest(req.envelope, &challenge)?;
     let sig: Signature = sk
         .sign_prehash(&digest)
@@ -1363,7 +1363,7 @@ pub fn derive_grant(req: &DeriveGrantRequest) -> Result<serde_json::Value> {
             let device_sk = k256_signing_key_from_hex(&device.sk)?;
             let device_vk = device_sk.verifying_key();
             let (dx, dy) = pk_coords_le(device_vk)?;
-            // The caller applies the device envelope to the bound challenge.
+            // The caller signs SHA-256 of the bound challenge.
             let bind = |inner| bind_device_challenge(device.device_id, inner);
             out["device_pk"] = k256_point_json(device_vk)?;
             out["lifecycle_challenges"] = json!({

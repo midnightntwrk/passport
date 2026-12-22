@@ -1,6 +1,6 @@
 // Uses real ledger state/VK decoding and the SDK submission pipeline. Provider
 // transport/proving seams are mocks; these checks do not establish finality.
-import type { FinalizedTx } from '@midnightntwrk/midnight-js-types';
+import { LedgerTransaction, type FinalizedTx } from '@midnightntwrk/midnight-js-types';
 import { ProviderFailedError } from '@midnightntwrk/midnight-js-contracts';
 import { contractRead, simulateProof, simulateBalance } from './sdk-fixtures.js';
 import assert from 'node:assert/strict';
@@ -17,13 +17,15 @@ import { allCircuits, armCircuits, planWaves, resumeAccountInWaves, VERIFIER_BYT
 import { Contract, pureCircuits } from '../wallet/contract.js';
 import { emptyCoinStore, makeWitnesses } from '../wallet/witnesses.js';
 import { CustodyAccount } from '../wallet/account.js';
+import { AccountBundleError } from '../wallet/account-bundle.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { fieldToBytes } from '../wallet/recovery.js';
 import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { readAccountLedger } from '../wallet/account-ledger.js';
+import { k256DeviceEnvelopeError as deviceEnvelopeError, k256DeviceReportingEnvelope } from './k256-fixtures.js';
 import { TEST_RP, TEST_ORIGIN } from './p256-fixtures.js';
 import { TemporaryBootstrapKey } from '../wallet/signed-bootstrap.js';
-import { JubjubDevice } from '../wallet/signer.js';
+import { JubjubDevice, K256Device } from '../wallet/signer.js';
 
 const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
 const shortObservation = { observationTimeoutMs: 20, pollIntervalMs: 1 };
@@ -301,3 +303,64 @@ for (const mode of ['fixed', 'passkey'] as const) for (const supplied of [true, 
     }
   });
 }
+
+const compiledAccount = CompiledContract.make('account', Contract).pipe(CompiledContract.withWitnesses(makeWitnesses()),
+  CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))));
+const reportingEnvelope1 = k256DeviceReportingEnvelope(new K256Device(17n), 1n);
+// A device from a build that admitted envelope 1: its own bootCommitment
+// derives under that id without a check.
+const selfDerivingEnvelope1: K256Device = Object.create(reportingEnvelope1, { bootCommitment: {
+  value: (salt: Uint8Array) => pureCircuits.derive_boot_commitment_with_k256(salt, reportingEnvelope1.pk, 1n),
+} });
+
+for (const [behaviour, envelope1] of [
+  ['reports envelope 1', reportingEnvelope1],
+  ['derives its own envelope-1 boot commitment', selfDerivingEnvelope1],
+] as const) {
+  test(`a k256 device that ${behaviour} is refused before a deployment is submitted`, async () => {
+    const recovery = { recoveryPk: new JubjubDevice(23n).pk, wrap: new Uint8Array(64), vetoWindowSeconds: 77n };
+    const f = transport();
+    f.setSubmit(async () => { throw new Error('captured deployment'); });
+    const deploy = (device: K256Device) =>
+      CustodyAccount.deployDormant(f.providers, compiledAccount, device, generateEncKeyPair(), { recovery });
+    await assert.rejects(deploy(envelope1), deviceEnvelopeError);
+    assert.equal(f.submitted.length, 0);
+    await assert.rejects(deploy(new K256Device(17n)), error => String((error as Error).cause).includes('captured deployment'));
+    assert.equal(f.submitted.length, 1);
+  });
+}
+
+test('a k256 device that reports envelope 1 is refused before an activation is dispatched', async () => {
+  const device = new K256Device(17n), salt = new Uint8Array(32).fill(1), dispatched: unknown[][] = [];
+  const callTx = { activate_initial_device_with_k256: async (...args: unknown[]) => { dispatched.push(args); return {}; } };
+  const providers = { privateStateProvider: { forContract() { return this; }, get: async () => null } };
+  const account: CustodyAccount = Reflect.construct(CustodyAccount,
+    ['00'.repeat(32), new Uint8Array(32), providers, 'test', { callTx }]);
+  await assert.rejects(account.activateInitialDevice(reportingEnvelope1, salt), deviceEnvelopeError);
+  assert.deepEqual(dispatched, []);
+  await account.activateInitialDevice(device, salt);
+  assert.deepEqual(dispatched, [[device.pk, salt, 0n]]);
+});
+
+test('connect refuses an account whose k256 withdrawal verifier differs, before any private state is written', async () => {
+  const f = await fixture(), circuit = 'withdraw_unshielded_with_k256';
+  completeDeployment(f);
+  const tx = await simulateBalance(await simulateProof(
+    LedgerTransaction.seal('v9', 'Unproven', Transaction.fromParts('undeployed'))));
+  const connect = () => CustodyAccount.connect({ ...f.providers,
+    zkConfigProvider: { ...f.providers.zkConfigProvider, getVerifierKeys: async (ids: string[]) => ids.map(id => [id, verifier]) },
+    publicDataProvider: { ...f.providers.publicDataProvider, watchForDeployTxData: async () => ({ era: 'v9', tx }),
+      queryDeployContractState: async () => contractRead(f.initial) },
+  }, compiledAccount, f.checkpoint.address);
+  f.live().setOperation(circuit, operation(otherVerifier));
+  await assert.rejects(connect(), error => {
+    assert.ok(error instanceof AccountBundleError);
+    assert.deepEqual(error.mismatchedCircuitIds, [circuit]);
+    assert.deepEqual([error.missingCircuitIds, error.extraCircuitIds, error.unavailableCircuitIds], [[], [], []]);
+    return true;
+  });
+  assert.deepEqual(f.scopes, []);
+  f.live().setOperation(circuit, operation());
+  assert.equal((await connect()).address, f.checkpoint.address);
+  assert.deepEqual(f.scopes, [f.checkpoint.address]);
+});

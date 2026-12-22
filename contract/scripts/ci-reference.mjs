@@ -9,7 +9,7 @@ const contract = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const runner = resolve(contract, 'scripts/ci-run.mjs');
 const tasks = [];
 const npm = (script, kind = 'tap', pattern = '-') => tasks.push([script.replaceAll(':', '-'), kind, pattern, '--', 'npm', 'run', script]);
-for (const name of ['authentication-grant-wallet', 'device-reconnection', 'deposit-freshness', 'grant-preflight', 'recovery-bootstrap', 'multi-coin',
+for (const name of ['authentication-grant-wallet', 'device-reconnection', 'k256-device-envelope', 'deposit-freshness', 'grant-preflight', 'recovery-bootstrap', 'multi-coin',
   'durable-change', 'chain-recovery', 'viewing-recovery', 'input-validation', 'unshielded-contract-offline', 'signed-bootstrap-offline', 'signed-bootstrap-evidence', 'grant-authentication-measure']) npm(`test:${name}`);
 npm('test:signed-bootstrap-runner', 'command');
 for (const name of ['unit', 'recovery-offline', 'recovery-sim', 'grants-capability-offline']) {
@@ -28,6 +28,8 @@ npm('test:ecc-wallet', 'pattern', '^Wallet checks complete: ([1-9]\\d*)/\\1 expe
 for (const stage of ['nonces', 'encodings', 'recovery']) npm(`test:ecc-${stage}`, 'pattern', `^${stage}: ([1-9]\\d*)/\\1 checks passed$`);
 tasks.push(['ecc-import-boundaries', 'pattern', '^Import boundary checks complete: ([1-9]\\d*)/\\1 expectations matched\\.$',
   '--', process.execPath, '--import', 'tsx', 'src/tests/ecc-import-boundaries.ts']);
+tasks.push(['per-device-vectors', 'pattern', '^PASS device, grant revocation, and recovery challenge vectors$',
+  '--', process.execPath, '../docs/mps-mip/mips/per-device-authorisation-vectors.mjs']);
 // Unit execution regenerates deterministic vectors. Refuse drift before native tests
 // consume them, so a circuit change cannot silently rewrite its expected fixtures.
 tasks.push(['pinned-vectors', 'command', '-', '--', 'git', 'diff', '--exit-code', '--', 'src/tests/vectors/grants-v3.json']);

@@ -70,10 +70,10 @@ include "account-auth-grant-use";
 //
 //   arm `k256` — ECDSA over secp256k1, an interim engineering arm. NOT a
 //     MIP-0013 conforming scheme (MIP-0013 R2 selects JubJub and rejects
-//     secp256k1 ECDSA). It also exercises the connector envelope. The challenge binds
-//     no signature term (an ECDSA message must not depend on its own
-//     signature) and no grinding nonce (secp256k1EcdsaVerify reduces the
-//     32-byte challenge mod the curve order natively). Keys are bound as
+//     secp256k1 ECDSA). Owner devices sign under envelope 0 only. The
+//     challenge binds no signature term (an ECDSA message must not depend on
+//     its own signature) and no grinding nonce (secp256k1EcdsaVerify reduces
+//     the 32-byte challenge mod the curve order natively). Keys are bound as
 //     the little-endian 32-byte encodings of the affine coordinates.
 //     Malleability: (r, s) and (r, n − s) verify identically; both forms
 //     authorise the same challenge, whose device entry is consumed on
@@ -84,34 +84,32 @@ include "account-auth-grant-use";
 //     them. DST families: "midnight:account:device:k1:v2",
 //     "midnight:account:auth:k1:v1:*", "midnight:account:boot:k1:v2".
 //
-//     ECDSA signs a 32-byte digest, and different signers wrap the
-//     challenge differently before hashing it. The arm therefore carries a
-//     per-device ENVELOPE, an enumerated id fixed at enrolment, and the
-//     signature always covers SHA-256(prefix(envelope) || challenge):
-//       0  none       prefix = ""; the digest is plain SHA-256 of the
-//                     challenge, i.e. ordinary ECDSA-SHA256 over the
-//                     challenge bytes as the message (software signers,
-//                     HSMs, MPC signers driven directly).
-//       1  connector  prefix = "midnight_signed_message:32:"; the mandatory
-//                     envelope of the dApp-connector `signData` surface
-//                     (the `ecdsa_secp256k1_sha256` scheme of the connector
-//                     specification), which never signs caller-supplied
-//                     bytes as-is.
-//     There is no mode that signs the challenge itself as a prehash: one
-//     rule, one hash, per envelope. The digest is recomputable in-circuit
-//     because persistentHash IS SHA-256 and a tuple of Bytes hashes as the
-//     raw concatenation. The envelope is an id rather than the prefix
-//     bytes because Compact has no variable-length Bytes: a Bytes<N>
-//     parameter hashes at its full width, padding included, so an empty
-//     prefix cannot be a shorter value of the same field, and a prefix of
-//     another length would be another type and so another ABI. The id
-//     selects among fixed hash shapes instead. It is bound into the
-//     device's entry and boot derivations (the v2 preimages carry it), so
-//     the caller can present only the envelope the device was enrolled
-//     with: a wrong id fails the membership assert before any signature
-//     is examined. The gated ABI is the same for every envelope: (…args,
-//     pk, use_counter, sig, envelope). Cost: one extra persistentHash per
-//     k256 authorisation.
+//     ECDSA signs a 32-byte digest. The signature covers
+//     SHA-256(prefix(envelope) || challenge), never the challenge itself
+//     as a prehash. Envelope ids:
+//       0  none       prefix = "": ordinary ECDSA-SHA256 over the challenge
+//                     bytes (software signers, HSMs, MPC signers driven
+//                     directly). The only id a device may present.
+//       1  connector  prefix = "midnight_signed_message:32:", the mandatory
+//                     envelope of the dApp-connector `signData` surface. It
+//                     identifies a read-only grantee.
+//     A connector signs bytes supplied by a site and does not show the call
+//     they encode, so its signature is never an owner approval. Its preimage
+//     is "midnight_signed_message:<n>:" plus n bytes, and the device digest
+//     covers exactly 32 bytes that are a SHA-256 output, so no connector
+//     message of any length is a device message.
+//     Activation and the device seam reject every id except 0, and the seam
+//     hashes under envelope 0 only. add_device and propose_rotation take
+//     opaque entries, so an entry derived under another id can be stored,
+//     but it can never authorise.
+//     A device key must be dedicated. An interface that signs caller-chosen
+//     bytes or digests with the same key can be made to issue owner
+//     approvals, and the contract cannot detect it.
+//     The id is bound into the v2 device entry, the v2 boot commitment and
+//     the grant id, and stays in the gated ABI (…args, pk, use_counter, sig,
+//     envelope, device_id) as a reserved selector. It is an id rather than
+//     the prefix bytes because Compact hashes a Bytes<N> at its full width,
+//     so prefixes of different lengths would be different types.
 //
 //   arm `p256` — native secp256r1 ECDSA with the wa-json134 WebAuthn profile.
 //     account-p256.compact binds the RP/origin in device entries and grant
@@ -456,6 +454,7 @@ export circuit activate_initial_device_with_k256(
   assert(bootstrap_mode == 0, "legacy bootstrap mode required");
   assert(!booted, "already activated");
   require_live_k256_key(pk);
+  require_k256_device_envelope(envelope);
   assert(derive_boot_commitment_with_k256(salt, pk, envelope) == boot,
          "boot commitment mismatch");
   do_activate_initial_device(derive_device_entry_with_k256(
@@ -477,7 +476,7 @@ export pure circuit derive_boot_commitment_with_jubjub(salt: Bytes<32>, pk: Jubj
 // its little-endian affine coordinate bytes, the same encoding the arm's
 // device entries use, followed by the device's envelope id (v2 adds it: the
 // envelope is part of the committed identity, so it cannot be equivocated
-// at activation).
+// at activation). Activation admits envelope 0 only.
 export pure circuit derive_boot_commitment_with_k256(
   salt:     Bytes<32>,
   pk:       Secp256k1Point,
@@ -519,7 +518,8 @@ export pure circuit derive_device_entry_with_jubjub(
 // the device's envelope id (the v2 addition, one byte), then epoch and
 // counter. Binding the envelope here is what makes it a property of the
 // enrolled device rather than of one call: the same key enrolled under two
-// envelopes owns two disjoint entry sets.
+// envelopes owns two disjoint entry sets. Only entries under envelope 0 can
+// authorise.
 //
 // The identity flag of Secp256k1Point is deliberately NOT bound: both entry
 // points that admit a k256 key (the seam and the bootstrap) reject the point
@@ -564,17 +564,21 @@ circuit require_live_k256_key(pk: Secp256k1Point): [] {
   );
 }
 
-// The digest a k256 device signs for a challenge, by envelope id:
+// A k256 device approves under envelope 0 only. Activation and the device
+// seam share this check, so both admit the same ids.
+circuit require_k256_device_envelope(envelope: Uint<8>): [] {
+  assert(envelope == 0, "envelope not admitted for a device");
+}
+
+// The digest a k256 signer covers for a challenge, by envelope id:
 //   0  SHA-256(challenge)
 //   1  SHA-256("midnight_signed_message:32:" || challenge), the mandatory
-//      envelope of the dApp-connector `signData` surface (connector
-//      specification, section "Signing").
-// persistentHash over Bytes is exactly SHA-256 of the raw concatenation
-// (the field-aligned encoding of a Bytes atom is the bytes themselves), so
-// both digests are recomputable in-circuit from the challenge. Unknown ids
-// abort. Both candidates are hashed on every call (a circuit conditional
-// is a select, not a branch). Exported, like the challenge constructions,
-// so independent signers reproduce the digest bit-exactly.
+//      envelope of the dApp-connector `signData` surface. For off-chain
+//      checks of read-only grantees. No on-chain operation accepts it.
+// No circuit of this contract calls it: every k256 verify hashes its
+// challenge directly, which is envelope 0. persistentHash over Bytes is
+// SHA-256 of the raw concatenation, so independent signers reproduce both
+// digests bit-exactly. Unknown ids abort.
 export pure circuit envelope_digest(envelope: Uint<8>, challenge: Bytes<32>): Bytes<32> {
   assert(envelope <= 1, "unknown envelope");
   const none = persistentHash<Bytes<32>>(challenge);
@@ -1088,18 +1092,21 @@ circuit require_authorised_with_k256(
   bump_round();
 }
 
+// Every k256 owner approval is verified here. A new k256 owner circuit must
+// verify through this circuit, directly or through
+// require_authorised_with_k256.
 circuit verify_device_k256(
   pk: Secp256k1Point, sig: Secp256k1EcdsaSignature, challenge: Bytes<32>,
   envelope: Uint<8>, device_id: Uint<16>
 ): [] {
-  // The signature covers the envelope digest of the challenge, never the
-  // challenge itself. The envelope cannot be equivocated per call: the
-  // entry derivation above binds it, so a wrong id fails the membership
-  // assert before any signature is examined. The verify interprets its
-  // digest as a big-endian integer and reduces it mod the curve order
-  // internally; both low-S and high-S signature forms are accepted (see
-  // the malleability note in the header).
-  const digest = envelope_digest(envelope, bind_device_challenge(device_id, challenge));
+  // The entry derivation binds the envelope id, so an entry stored under
+  // another id passes membership and stops at this check.
+  require_k256_device_envelope(envelope);
+  // The digest is envelope 0: SHA-256 of the bound challenge. The connector
+  // digest is not computed, so no id can select it. The verify reads the
+  // digest as a big-endian integer and reduces it mod the curve order. Both S
+  // forms are accepted (see the malleability note in the header).
+  const digest = persistentHash<Bytes<32>>(bind_device_challenge(device_id, challenge));
   assert(
     secp256k1EcdsaVerify(digest, sig, pk),
     "invalid signature"
@@ -2328,21 +2335,22 @@ circuit check_shielded_grant_bounds(
   assert(enc_pk == enc_key, "stale encryption key");
 }
 
-// Steps 6 and 7. The signature covers envelope_digest(envelope, h), both S
-// forms accepted, as on the device arm. The write-back is a full struct
-// literal with the record's own fields carried through; device_nonces,
-// devices, device_count, and enc_key are never written here.
+// Steps 6 and 7. The signature covers SHA-256 of the challenge (envelope 0),
+// both S forms accepted, as on the device arm. authenticate_grant_with_k256
+// refuses every other id, and the connector digest is not computed here, so
+// no id can select it. The write-back is a full struct literal with the
+// record's own fields carried through; device_nonces, devices, device_count,
+// and enc_key are never written here.
 circuit settle_grant_with_k256(
   id:         Bytes<32>,
   g:          GrantRecord,
   pk:         Secp256k1Point,
-  envelope:   Uint<8>,
   challenge:  Bytes<32>,
   sig:        Secp256k1EcdsaSignature,
   scope_salt: Bytes<32>,
   new_spent:  Uint<128>,
 ): [] {
-  const digest = envelope_digest(envelope, challenge);
+  const digest = persistentHash<Bytes<32>>(challenge);
   assert(secp256k1EcdsaVerify(digest, sig, pk), "invalid grant signature");
   grants.insert(id, GrantRecord {
     epoch:        g.epoch,
@@ -2457,7 +2465,7 @@ export circuit withdraw_unshielded_with_grant_k256(
   const challenge = challenge_withdraw_unshielded_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, color, amount, recipient, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   do_withdraw_unshielded(color, amount, recipient);
 }
 
@@ -2486,7 +2494,7 @@ export circuit withdraw_unshielded_to_contract_with_grant_k256(
   const challenge = challenge_withdraw_unshielded_to_contract_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, color, amount, recipient, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   do_withdraw_unshielded_to_contract(color, amount, recipient);
 }
 
@@ -2523,7 +2531,7 @@ export circuit withdraw_shielded_with_grant_k256(
   const challenge = challenge_withdraw_shielded_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   const result = do_withdraw_shielded(recipient, amount, coin);
   if (disclose(result.is_some)) {
     do_append_inbox(change_entry);
@@ -2565,7 +2573,7 @@ export circuit withdraw_shielded_to_contract_with_grant_k256(
   const challenge = challenge_withdraw_shielded_to_contract_with_grant_k256(
     kernel.self(), pk, id, g.issued_at, recipient, color, amount, change_entry, enc_pk, coin, g.nonce
   );
-  settle_grant_with_k256(id, g, pk, envelope, challenge, sig, scope_salt, new_spent);
+  settle_grant_with_k256(id, g, pk, challenge, sig, scope_salt, new_spent);
   const [sent, change] = do_withdraw_shielded_to_contract(recipient, amount, coin);
   if (disclose(change.is_some)) {
     do_append_inbox(change_entry);

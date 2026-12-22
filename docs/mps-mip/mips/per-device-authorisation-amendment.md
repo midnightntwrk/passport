@@ -161,7 +161,7 @@ proposal only. Unchanged requirements carry over from the linked texts at
 |---|---|
 | [MIP-0012 §§4, 7–8](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0012-native-asset-custody.md) | Distinguish signature freshness from ledger ordering. Preserve INV-7. |
 | [MIP-0013 §§1, 3–10](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0013-account-authorisation.md) | Replace the device set and shared `auth_nonce` with enrolments. Revise AUTH-2, AUTH-3, AUTH-7, AUTH-8 and AUTH-9. |
-| [MIP-0030 §§1–4](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0030-ecdsa-account-authorisation.md) | Use the same enrolment and nonce rules for k1 and r1. Replace the device signing preimages. |
+| [MIP-0030 §§1–4](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0030-ecdsa-account-authorisation.md) | Use the same enrolment and nonce rules for k1 and r1. Replace the device signing preimages. Admit a k1 device under envelope 0 only. MIP-0030 §2 records both k1 digests for the enrolled envelope selector. Envelope 1 keeps its encoding and identifies read-only grantees. |
 | [MIP-0033 §§3–4, 6–7, 9–10, 12–14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md) | Separate issuer and holder, permit same-account key reuse, and distinguish successive issues of a grant. |
 | [MIP-0022 §§2, 5–6, 8–10](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0022-account-recovery.md) | Give recovery its own revision. Bind cancellation to one pending attempt and preserve atomic retirement. |
 
@@ -318,9 +318,9 @@ The credential encoding is one of the following.
 
 | Scheme | Descriptor |
 |---|---|
-| Jubjub | `u8(0) || pk` |
-| k1 (secp256k1) | `u8(1) || pk || u8(envelope)` with envelope 0 or 1 |
-| r1 (P-256) | `u8(2) || pk || rpIdHash || origin` with a 32-byte RP hash and exactly 21 origin bytes in the bounded profile |
+| Jubjub | `u8(0) \|\| pk` |
+| k1 (secp256k1) | `u8(1) \|\| pk \|\| u8(envelope)` with envelope 0. Envelope 1 has a defined encoding and MUST be refused for a device |
+| r1 (P-256) | `u8(2) \|\| pk \|\| rpIdHash \|\| origin` with a 32-byte RP hash and exactly 21 origin bytes in the bounded profile |
 
 ```text
 C     = H(D_CRED || N || A || descriptor)
@@ -346,7 +346,13 @@ For Jubjub, `R` is the signature commitment. Grind the final `h` and
 verify the Schnorr equation under MIP-0013 §5. Threshold devices use the
 same challenge under §7. For k1, the verification digest is `H(h)` for
 envelope 0 and `H(ASCII("midnight_signed_message:32:") || h)` for
-envelope 1. For r1 use the unpadded base64url of `h` as the WebAuthn
+envelope 1. Envelope 1 is for read-only grantees. A device approval under
+it MUST be refused before the signature is considered. This narrows
+MIP-0030 §2, which records both digests for the enrolled envelope selector.
+Where an added or proposed entry is opaque to the circuit, the refusal
+applies when the device approves and at activation, and an entry stored
+under another envelope never approves.
+For r1 use the unpadded base64url of `h` as the WebAuthn
 challenge. Preserve MIP-0030's key, scalar, flags, RP, origin, and exact
 client-data checks. ECDSA challenges have no `R` or grinding field.
 
@@ -557,6 +563,13 @@ and recovery setup, and a custody transfer where appropriate. Clients
 MUST NOT reinterpret outstanding signatures or infer an enrolment nonce
 from a schema 7 credential counter.
 
+**Dedicated k1 keys.** The party that chooses a k1 device key is responsible
+for keeping it dedicated to the account. Any interface that signs a
+caller-supplied digest with that key, or hashes and signs caller-chosen bytes
+without a prefix, can produce an owner approval. A raw-digest signing API on an
+HSM or on a signer shared with other applications is one. The contract cannot
+detect it.
+
 **Consent.** Resolve the caller and target from one verified snapshot.
 Before signing removal, the wallet MUST show a live enrolment and its ID.
 Show which grants it issued and warn that registrations or grants held
@@ -636,7 +649,9 @@ recovery cancellation and recovery submission.
 
 The [checker](per-device-authorisation-vectors.mjs) tests byte encodings
 and challenge equality. It does not implement a ledger or establish
-signature verification, proof generation, or node admission. The following
+signature verification, proof generation, or node admission. The `k1_1`
+removal vector pins the envelope-1 encoding and is marked
+`device_approval: refuse`. The following
 are acceptance cases for a future implementation. In every rejection case
 compare the entire state before and after the call, including `round`.
 
@@ -654,7 +669,7 @@ compare the entire state before and after the call, including `round`.
 | Recovery | Sign X, spend, add, rotate and remove a device, then submit X unchanged. Cancel X and submit Y. Reject replay of X and the cancellation of X against Y. Test two signers preparing cancellations, session replacement, competing viewing-key changes, and deposits during the veto window. |
 | Owner inbox | Sign an append, rotate another device's credential and accept it. Rotate the account viewing key and reject an earlier append without changing state. Accept a freshly sealed and signed entry. |
 | Epoch reset | Recover before activation and after adding devices and grants during the window. Reuse the same key and numeric IDs. Reject all prior approvals and grant uses. |
-| Signing profiles | Independently reproduce all payloads with Jubjub, both k1 envelopes, and each supported r1 JSON profile. Vary network, account, epoch, policy, operation, witness, and version individually. Reject legacy signatures in the new profile and vice versa. |
+| Signing profiles | Independently reproduce all payloads with Jubjub, k1 envelope 0, and each supported r1 JSON profile. Reject a valid k1 envelope-1 device signature. Vary network, account, epoch, policy, operation, witness, and version individually. Reject legacy signatures in the new profile and vice versa. |
 | Boundaries and settlement | Exercise maxima for every counter, rollback, composed calls, and stale transactions on a node. Demonstrate a successful rebuilt removal with the original approval. Record artefact hashes, exact compiler, runtime, bundled ZKIR, verifier sizes, and node receipts. |
 
 Before deployment, validate the generated artefacts against the official
