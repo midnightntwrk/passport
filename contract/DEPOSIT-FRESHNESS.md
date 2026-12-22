@@ -202,7 +202,7 @@ compactc --skip-zk "$baseline/contracts/account.compact" "$baseline/contracts/ma
 ```
 
 The [controlled localnet receipt](evidence/deposit-freshness/localnet.json)
-was captured from clean source `e67907b7c3e8925102f006081bd0bc1056ed27e7`. The candidate keys
+was captured from clean source `08c5d86cab9420877469344f541767cf65e411a6`. The candidate keys
 match the receipt through
 [`check-deposit-freshness-evidence.mjs`](scripts/check-deposit-freshness-evidence.mjs).
 The checker verifies that the recorded commit is an ancestor of this PR
@@ -214,7 +214,7 @@ hash, ledger-parameter hash, source commit, account address, all installed
 verifier hashes and receipt block hashes are in the JSON. The test checks
 each receipt block against the node, as well as the account's native
 balance mirror. Every receipt was at or below the captured finalised
-height 454. All seven calls were submitted with the originally
+height 239. All seven calls were submitted with the originally
 prepared proof, apart from the explicit veto rebuild. All submissions
 were acknowledged by the node. Fees below are the receipt's raw
 `paidFees` units. The JSON also records proof time, transaction size,
@@ -222,13 +222,13 @@ modelled fee, DUST offered, preparation hash and each account snapshot.
 
 | Prepared call after intervening deposit | Node result | Paid fee | Key state after settlement |
 | --- | --- | ---: | --- |
-| Empty-map veto, other-colour unshielded credit | `FailFallible`, budget exhausted | 191,426,157,811,894 | Recovery remains pending, nonce unchanged |
-| Same approval, newly proved veto | `SucceedEntirely` | 835,191,764,678,959 | Pending cleared, nonce and revision advance |
-| Owner withdrawal, other-colour credit | `SucceedEntirely` | 271,670,189,323,704 | Owner nonce advances |
-| Grant withdrawal, other-colour credit | `SucceedEntirely` | 274,467,899,610,458 | Grant nonce advances |
-| Recovery veto, other-colour credit | `SucceedEntirely` | 221,270,628,607,405 | Pending cleared, owner nonce advances |
-| Recovery veto, shielded inbox deposit | `SucceedEntirely` | 222,021,972,361,438 | Pending cleared, owner nonce advances |
-| Owner withdrawal, same-colour credit | `FailFallible`, stale balance read | 272,337,385,756,668 | Balance credit remains, nonce unchanged |
+| Empty-map veto, other-colour unshielded credit | `FailFallible`, budget exhausted | 191,426,194,431,752 | Recovery remains pending, nonce unchanged |
+| Same approval, newly proved veto | `SucceedEntirely` | 834,959,013,240,960 | Pending cleared, nonce and revision advance |
+| Owner withdrawal, other-colour credit | `SucceedEntirely` | 271,715,598,180,801 | Owner nonce advances |
+| Grant withdrawal, other-colour credit | `SucceedEntirely` | 274,421,217,594,215 | Grant nonce advances |
+| Recovery veto, other-colour credit | `SucceedEntirely` | 221,455,233,116,871 | Pending cleared, owner nonce advances |
+| Recovery veto, shielded inbox deposit | `SucceedEntirely` | 222,013,940,698,072 | Pending cleared, owner nonce advances |
+| Owner withdrawal, same-colour credit | `FailFallible`, stale balance read | 272,338,433,043,085 | Balance credit remains, nonce unchanged |
 
 The cold-account transcript control shows which budget actually grows.
 After a first unshielded colour, the veto's modelled write allowance
