@@ -3386,8 +3386,9 @@ export circuit recover_submit(
   assert(!kernel.blockTimeGreaterThan(disclose(now_upper)), "now bound is in the past");
   // now_upper <= block time + the lead, again as the negation of the strict
   // bound. Without it a signed far-future value defers finalisation and
-  // blocks every other submission until that time. Block time is Unix
-  // seconds, so the subtraction stays non-negative on a chain.
+  // blocks every other submission until that time. The previous bound gives
+  // now_upper >= block time, which is Unix seconds and so above the lead on
+  // a chain: the subtraction cannot underflow.
   assert(!kernel.blockTimeLessThan(disclose(now_upper) - RECOVERY_SUBMIT_LEAD_SECONDS()), "now bound is too far ahead");
   pending_recovery    = true;
   pending_entry       = disclose(derive_device_entry_with_jubjub(
