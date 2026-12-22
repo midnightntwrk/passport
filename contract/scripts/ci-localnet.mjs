@@ -43,17 +43,23 @@ async function run(label, executable, args, timeoutMs = 120_000) {
   clearTimeout(timer); children.delete(child); log?.end();
   const record = { label, command: [executable, ...args], elapsedMs: Date.now() - start,
     ...result, timedOut, status: result.code === 0 && !timedOut ? 'PASS' : 'FAIL' };
+  // Raw TAP and Docker logs can contain witness data. Only copy known markers.
   if (label === 'grant-authentication-proofs') {
-    // Raw TAP and Docker logs may contain witness data. Retain only counters,
-    // a known phase and the prover container's out-of-memory flag.
     const last = [...stdout.matchAll(/^# registry-proof (\d+) (\d+) (prove|apply|complete)$/gm)].at(-1);
     if (last) record.registry = { transaction: Number(last[1]), calls: Number(last[2]), phase: last[3] };
-    if (record.status === 'FAIL') {
-      const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
-        { encoding: 'utf8', timeout: 5_000 });
-      if (state.status === 0 && /^(true|false)$/.test(state.stdout.trim())) {
-        record.proverOomKilled = state.stdout.trim() === 'true';
-      }
+  }
+  if (label.startsWith('shielded-')) {
+    const pattern = /^(?:# )?withdrawal-(start|proof) (withdraw_shielded(?:_to_contract)?_with(?:_grant)?_(?:jubjub|k256|p256)) (exact|change)$/gm;
+    const last = [...stdout.matchAll(pattern)].at(-1);
+    if (last) record.withdrawal = { phase: last[1], circuit: last[2], spend: last[3] };
+    const reason = stdout.match(/^(?:# )?withdrawal-failure (http-\d{3}|aborted|transport|provider)$/m);
+    if (reason) record.proofFailure = reason[1];
+  }
+  if (record.status === 'FAIL' && env.MIDNIGHT_PROOF_CONTAINER) {
+    const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
+      { encoding: 'utf8', timeout: 5_000 });
+    if (state.status === 0 && /^(true|false)$/.test(state.stdout.trim())) {
+      record.proverOomKilled = state.stdout.trim() === 'true';
     }
   }
   commands.push(record);
@@ -124,12 +130,17 @@ if (process.argv[2] === 'cleanup') {
     // Proof-only tests use an in-memory ledger. Leave the node and indexer
     // stopped until the recovery journey needs them.
     await run('start-prover', 'docker', [...compose, 'up', '-d', 'proof-server']);
-    evidence.proverVersion = await until('proof server', async () => {
+    const proverReady = () => until('proof server', async () => {
       // Fixed loopback development service, no credentials, and no redirects.
       const response = await fetch('http://localhost:6300/version', { signal: AbortSignal.timeout(2_000), redirect: 'error' });
       return response.ok ? response.text() : null;
     });
+    evidence.proverVersion = await proverReady();
     assert.match(evidence.proverVersion, /\b9\.0\.2\b/);
+    async function freshProver(batch) {
+      await run(`restart-before-${batch}`, 'docker', [...compose, 'restart', 'proof-server']);
+      assert.equal(await proverReady(), evidence.proverVersion);
+    }
     evidence.images = [];
     async function recordImage(service) {
       const id = (await run(`identity-${service}`, 'docker', [...compose, 'ps', '--quiet', service])).trim();
@@ -146,28 +157,33 @@ if (process.argv[2] === 'cleanup') {
       ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/change-qualification.ts'], 300_000);
     assert.match(proverOutput, /# tests 2\b/); assert.match(proverOutput, /# pass 2\b/); assert.match(proverOutput, /# fail 0\b/);
     await writeFile(resolve(outputDirectory, 'native-prover-controls.log'), proverOutput);
-    // Reuse the full runtime refusal matrix, then require a proof for each
-    // successful exact/change path. These are account calls, without native
-    // spend proofs or a receiving contract's claim.
-    env.PASSPORT_PROVE_WITHDRAWALS = '1';
-    const grants = await run('shielded-grant-proofs', process.execPath,
-      ['--import', 'tsx', 'src/tests/grants-offline.ts'], 1_800_000);
-    assert.match(grants, /^\s*[1-9]\d* passed, 0 failed \(6 shielded grant circuits\)\s*$/m,
-      'missing shielded grant completion summary');
-    const owners = await run('shielded-owner-proofs', process.execPath,
-      ['--import', 'tsx', '--test', '--test-reporter=tap', '--test-name-pattern=^withdraw_shielded',
-        'src/tests/device-ids.ts'], 1_800_000);
+    // Start a fresh client and prover for each four-proof batch so neither
+    // process retains the previous arm's large proving keys and buffers.
+    const proofs = [];
+    for (const arm of ['jubjub', 'k256', 'p256']) {
+      env.PASSPORT_PROVE_WITHDRAWALS = arm;
+      for (const role of ['grant', 'owner']) {
+        const label = `shielded-${role}-proofs-${arm}`;
+        await freshProver(label);
+        const grant = role === 'grant';
+        const suite = grant ? ['src/tests/grants-offline.ts']
+          : ['--test', '--test-reporter=tap', '--test-name-pattern=^withdraw_shielded', 'src/tests/device-ids.ts'];
+        const output = await run(label, process.execPath, ['--import', 'tsx', ...suite], arm === 'p256' ? 900_000 : 450_000);
+        assert.match(output, grant ? /^\s*[1-9]\d* passed, 0 failed \(6 shielded grant circuits\)\s*$/m : /^# fail 0$/m,
+          `missing successful ${label} summary`);
+        const batch = Array.from(output.matchAll(/^(?:# )?withdrawal-proof (\w+) (exact|change)$/gm),
+          ([, circuit, spend]) => `${circuit} ${spend}`).sort();
+        const expected = ['', '_to_contract'].flatMap(dest => ['exact', 'change'].map(spend =>
+          `withdraw_shielded${dest}_with${grant ? '_grant' : ''}_${arm} ${spend}`));
+        assert.deepEqual(batch, expected.sort(), `missing or duplicate proofs for ${label}`);
+        proofs.push(...batch);
+      }
+    }
     delete env.PASSPORT_PROVE_WITHDRAWALS;
-    assert.match(owners, /^# fail 0$/m, 'missing successful owner test summary');
-    const proofs = Array.from((grants + '\n' + owners).matchAll(/^(?:# )?withdrawal-proof (\w+) (exact|change)$/gm),
-      ([, circuit, spend]) => `${circuit} ${spend}`).sort();
-    const expected = ['jubjub', 'k256', 'p256'].flatMap(arm => ['', '_to_contract'].flatMap(dest =>
-      ['', '_grant'].flatMap(auth => ['exact', 'change'].map(spend =>
-        `withdraw_shielded${dest}_with${auth}_${arm} ${spend}`))));
-    assert.deepEqual(proofs, expected.sort(), 'expected exact and change proofs for all twelve withdrawal circuits');
     await writeFile(resolve(outputDirectory, 'shielded-withdrawals.json'), JSON.stringify({
-      layer: 'account proof generation only', proofs, refusals: 'generated runtime only',
+      layer: 'account proof generation only', proofs: proofs.sort(), refusals: 'generated runtime only',
     }, null, 2));
+    await freshProver('grant-authentication');
     env.PASSPORT_GRANT_PROOF_SERVER = env.PROOF_SERVER_URL;
     // The schema 9 run (50830303069) hit the old 20-minute limit here.
     const registryProofs = await run('grant-authentication-proofs', process.execPath,
@@ -189,6 +205,7 @@ if (process.argv[2] === 'cleanup') {
     await writeFile(resolve(outputDirectory, 'grant-authentication.json'),
       JSON.stringify({ status: 'PASS', layer: 'proof-verified in-memory ledger', updates }, null, 2));
 
+    await freshProver('recovery');
     await run('start-node', 'docker', [...compose, 'up', '-d', 'node']);
     evidence.genesisHash = await until('node block production', async () => {
       const head = await rpc('chain_getHeader');

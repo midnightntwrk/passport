@@ -16,7 +16,7 @@ jobs:
   reference-localnet:
     name: Reference proof and localnet
     runs-on: ubuntu-24.04
-    # Allow two additional 30-minute withdrawal proof batches.
+    # Allow up to 60 minutes for six isolated withdrawal proof batches.
     timeout-minutes: 210
     env:
       CI_LANE: localnet
