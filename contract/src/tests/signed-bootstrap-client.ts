@@ -9,7 +9,8 @@ import { allCircuits, planWaves, VERIFIER_BYTE_BUDGET } from '../wallet/wave-dep
 import { CustodyAccount } from '../wallet/account.js';
 import { generateEncKeyPair } from '../wallet/inbox.js';
 import { FQ } from '../wallet/recovery.js';
-import { JUBJUB_R, JubjubDevice } from '../wallet/signer.js';
+import { JUBJUB_R, JubjubDevice, deviceAtId } from '../wallet/signer.js';
+import { P256Device } from '../wallet/signer-p256.js';
 import {
   TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork, fixedAccountNetwork,
   createSignedBootstrapRecord, retainBootstrapCredential, assertBootstrapRegistrationAllowed,
@@ -17,7 +18,7 @@ import {
   serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, validateRetainedApproval,
 } from '../wallet/signed-bootstrap.js';
 import { createBrowserCredential } from '../wallet/webauthn.js';
-import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
+import { softwarePasskey, sha256, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
 
 const bytes = (n = 32) => new Uint8Array(randomBytes(n));
 const config = { caip2Id: 'midnight:undeployed', genesisHash: bytes(), anchorHeight: 17n, anchorHash: bytes() };
@@ -62,6 +63,44 @@ for (const mode of ['fixed key', 'passkey'] as const) {
     await assert.rejects(deploy(valid), error => error === networkRead);
   });
 }
+
+test('legacy P-256 deployment requires a trial assertion under the committed policy before contacting providers', async () => {
+  const origin = 'https://demo.test.com', credentialRp = 'demo.test.com', f = softwarePasskey();
+  const networkRead = new Error('reached network verification');
+  let networkReads = 0;
+  const providers = { config: { networkId: 'undeployed' }, privateStateProvider: {},
+    publicDataProvider: { queryBlock: async (): Promise<never> => { networkReads++; throw networkRead; } } };
+  const challenges: Uint8Array[] = [];
+  // The credential signs for the RP ID it was created under, as an authenticator does.
+  const assertFor = (rpId: string, signer = f) => (challenge: Uint8Array) => {
+    challenges.push(challenge);
+    return signer.assertion(challenge, {
+      authenticatorData: new Uint8Array([...sha256(Buffer.from(rpId)), 5, 0, 0, 0, 0]),
+      clientDataJSON: new Uint8Array(Buffer.from(JSON.stringify({
+        type: 'webauthn.get', challenge: Buffer.from(challenge).toString('base64url'), origin, crossOrigin: false,
+      }))),
+    });
+  };
+  const refuse = async (): Promise<never> => { throw new DOMException('RP ID is not valid for this origin', 'SecurityError'); };
+  for (const [name, device, expected] of [
+    ['browser refuses the RP ID', new P256Device(f.pk, 'com', origin, refuse), { name: 'SecurityError' }],
+    ['assertion carries another RP ID', new P256Device(f.pk, 'com', origin, assertFor(credentialRp)), /RP mismatch/],
+    ['assertion signed by another key', new P256Device(f.pk, credentialRp, origin, assertFor(credentialRp, softwarePasskey())), /invalid WebAuthn ES256 signature/],
+  ] as const) {
+    for (const deploy of [CustodyAccount.deploy, CustodyAccount.deployDormant]) {
+      await assert.rejects(deploy(providers, {}, deviceAtId(device, 0n), generateEncKeyPair()), expected, name);
+    }
+  }
+  assert.equal(networkReads, 0);
+  challenges.length = 0;
+  const usable = deviceAtId(new P256Device(f.pk, credentialRp, origin, assertFor(credentialRp)), 0n);
+  for (const deploy of [CustodyAccount.deploy, CustodyAccount.deployDormant]) {
+    await assert.rejects(deploy(providers, {}, usable, generateEncKeyPair()), error => error === networkRead);
+  }
+  assert.equal(networkReads, 2);
+  assert.deepEqual(challenges.map(challenge => challenge.length), [32, 32]);
+  assert.notDeepEqual(challenges[0], challenges[1]);
+});
 
 test('bootstrap records reject invalid temporary keys before checking their commitment', () => {
   const { record } = fixture();

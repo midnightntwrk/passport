@@ -27,7 +27,7 @@ const json = (value: unknown) => JSON.stringify(value, (_key, v) => typeof v ===
 const hex = (value: Uint8Array) => Buffer.from(value).toString('hex');
 
 type Credential = { credentialId: string; pk: P256PublicKey; userAgent: string };
-type Request = { id: string; challenge: string; credentialId: string; purpose: 'approve' | 'cancel'; requestedAt: string };
+type Request = { id: string; challenge: string; credentialId: string; purpose: 'trial' | 'approve' | 'cancel'; requestedAt: string };
 const state: {
   runId: string; phase: string; message: string; origin: string; rpId: string;
   account?: string; operation?: { name: string; newKey: string; authNonce: string };
@@ -52,7 +52,7 @@ let pending: { request: Request; resolve: (a: WebAuthnAssertion) => void; reject
 class CeremonyError extends Error {
   constructor(readonly browserName: string, message: string) { super(message); }
 }
-let purpose: Request['purpose'] = 'approve';
+let purpose: Request['purpose'] = 'trial';
 let credential: Credential;
 function requestAssertion(challenge: Uint8Array): Promise<WebAuthnAssertion> {
   assert.equal(pending, undefined, 'another assertion is pending');
@@ -62,7 +62,9 @@ function requestAssertion(challenge: Uint8Array): Promise<WebAuthnAssertion> {
   };
   state.request = request;
   const result = new Promise<WebAuthnAssertion>((resolve, reject) => { pending = { request, resolve, reject }; });
-  progress(purpose === 'approve' ? 'approval' : 'cancellation', purpose === 'approve'
+  progress(purpose === 'cancel' ? 'cancellation' : 'approval', purpose === 'trial'
+    ? 'Deployment check. Click “Approve account change” and complete the passkey prompt; nothing is submitted.'
+    : purpose === 'approve'
     ? 'Account ready. Click “Approve account change” and complete the passkey prompt.'
     : 'Transaction accepted. Click “Test cancellation”, then cancel the system passkey prompt.');
   return result;
@@ -160,6 +162,7 @@ async function scenario() {
   };
   const device = deviceAtId(new P256Device(credential.pk, rpId, origin, requestAssertion), 0n);
   const dormant = await CustodyAccount.deployDormant(ctx.providers, compiledAccountContract(), device, generateEncKeyPair());
+  purpose = 'approve';
   state.account = dormant.address; evidence.account = dormant.address; save();
   const activation: any = await dormant.activate(device, dormant.salt);
   const account = dormant.finish();

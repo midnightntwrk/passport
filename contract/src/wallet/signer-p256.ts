@@ -48,6 +48,12 @@ export class P256Device {
   bootCommitment(salt: Uint8Array): Uint8Array {
     return pureCircuits.derive_boot_commitment_with_p256(salt, this.pk, this.policy);
   }
+  /** Request one assertion over a fresh challenge and check it against this
+   * key and policy. A boot commitment fixes both, so deployment calls this
+   * before it commits a credential that could not sign for the account. */
+  async trialAssertion(): Promise<void> {
+    await this.credential.sign(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  }
   sign(this: EnrolledDevice, challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation>;
   async sign(challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation> {
     const id = checkedDeviceId(this.deviceId);

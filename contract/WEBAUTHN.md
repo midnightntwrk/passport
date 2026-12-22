@@ -86,6 +86,16 @@ assertion against this profile before returning it. Applications may also
 supply a public key/credential ID from their RP registration service.
 This is not an attestation-verification service.
 
+Deploying an account with a `P256Device` as its initial device requests
+one trial assertion over a fresh random challenge before any transaction
+is built. Deployment proceeds only if the assertion verifies against the
+device's public key, RP hash and exact origin under this profile. The boot
+commitment fixes all three and activation checks the commitment only, so a
+credential that cannot assert for its configured RP ID would otherwise
+leave the account with no usable device. The check applies to every
+initial `P256Device`, including one whose credential
+`createBrowserCredential` has already tested.
+
 ```ts
 const credential = await createBrowserCredential(
   location.hostname, location.origin, 'My account',
@@ -178,8 +188,10 @@ ceremonies:
 1. **Create passkey**, then approve the adapter's profile-check assertion.
    Public credential metadata is retained in this origin's local storage;
    **Use saved test passkey** can reuse it on another run.
-2. Wait for a new passkey-first account to deploy and activate. The local
-   funding wallet pays fees; the account deployment uses ten waves.
+2. **Approve account change** once for the deployment check, a trial
+   assertion that submits nothing. Then wait for a new passkey-first account
+   to deploy and activate. The local funding wallet pays fees; the account
+   deployment uses ten waves.
 3. **Approve account change**. The browser signs the challenge for this
    account's encryption-key rotation, bound to its new key and fresh nonce.
    The runner checks changed-argument rejection, proves/submits the intended

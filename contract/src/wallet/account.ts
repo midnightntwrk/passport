@@ -581,6 +581,9 @@ export class CustodyAccount {
     // build may not check its envelope.
     if (initialDevice.arm === 'k256') requireK256DeviceEnvelope(initialDevice);
     const birth = recoveryAtBirth(opts?.recovery);
+    // Activation checks the commitment only, never a signature. Refuse a
+    // passkey that cannot assert under its own policy before deploying.
+    if (initialDevice.arm === 'p256') await initialDevice.trialAssertion();
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const network = await verifiedFixedAccountNetwork(providers, opts?.network);
