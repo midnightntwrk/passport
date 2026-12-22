@@ -418,21 +418,25 @@ test('bundle ID is stable for the recorded schema 8 deployment regardless of key
   assert.equal(accountBundleId(Object.fromEntries(Object.entries(verifierHashes).reverse())), expected);
 });
 
-test('schema 9 bundle IDs differ only in the twelve shielded withdrawal verifiers', () => {
+test('schema 9 bundle IDs differ only in the twelve shielded withdrawal verifiers and recover_submit', () => {
   const receipt = new URL('../../evidence/schema-9/receipt.json', import.meta.url);
   const { verifiers } = JSON.parse(readFileSync(receipt, 'utf8')).deployment;
   const before = Object.fromEntries(verifiers.map(({ circuit, sha256 }) => [circuit, sha256]));
   const hashes = new URL('../../evidence/shielded-withdrawals/verifier-hashes.json', import.meta.url);
   const after: Record<string, string> = JSON.parse(readFileSync(hashes, 'utf8'));
+  // The withdrawal change and the recover_submit deadline bound landed separately.
+  const withdrawals = { ...after, recover_submit: before.recover_submit };
   assert.equal(accountBundleId(before), 'sha256:c4c61882a74baf85c154c1f3d893296051d8e5fa75a107d9a6ff3d43e7116d22');
-  assert.equal(accountBundleId(after), 'sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e');
+  assert.equal(accountBundleId(withdrawals), 'sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e');
+  assert.equal(accountBundleId(after), 'sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737');
   const ids = Object.keys(after).sort();
   assert.equal(ids.length, 73);
   assert.deepEqual(ids, Object.keys(before).sort());
-  assert.deepEqual(ids.filter(id => before[id] !== after[id]), arms.flatMap(arm => [
+  assert.deepEqual(ids.filter(id => before[id] !== withdrawals[id]), arms.flatMap(arm => [
     `withdraw_shielded_with_${arm}`, `withdraw_shielded_to_contract_with_${arm}`,
     `withdraw_shielded_with_grant_${arm}`, `withdraw_shielded_to_contract_with_grant_${arm}`,
   ]).sort());
+  assert.deepEqual(ids.filter(id => withdrawals[id] !== after[id]), ['recover_submit']);
 });
 
 test('bundle IDs cover arbitrary operation names and require lowercase SHA-256 digests', () => {
@@ -528,6 +532,8 @@ test('connect identifies the deployed verifier bundle before accessing private s
   const partial = { ...local };
   for (const id of missingIds) delete partial[id];
   await checkDifference({ ...local, ...swapped }, [], [], [deposit, grant]);
+  // A deployment that predates the recover_submit deadline bound differs in that verifier alone.
+  await checkDifference({ ...local, recover_submit: second }, [], [], ['recover_submit']);
   await checkDifference(partial, missingIds, [], []);
   await checkDifference({ ...local, ...extra }, [], extraIds, []);
   await checkDifference({ ...partial, ...extra, ...swapped }, missingIds, extraIds, [deposit, grant]);

@@ -485,6 +485,20 @@ nonces. The submission deadline is inclusive (`block_time <= now_upper`) and
 may run at most 3600 seconds ahead (`now_upper <= block_time + 3600`), so
 a bundle can only be submitted during the hour before its deadline.
 
+**The one-hour limit depends on the deployed `recover_submit` verifier.**
+That verifier changed while the signing bytes, ledger layout and
+`spec_version = 9` stayed the same. A deployment whose verifiers match
+account bundle `sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737`
+enforces the limit. Earlier schema 9 deployments, including bundle
+`sha256:4946a7c5bb8617981451a499fe38fa677db5d8fca968d7a3747094d19042656e`,
+accept any signed future deadline, and an account whose
+[maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
+has retired keeps that rule. For such an account, sign a deadline no more
+than an hour ahead and [keep the pre-change bundle](#withdrawing-from-an-earlier-account),
+selected by the required bundle ID. `CustodyAccount.connect` reports
+`AccountBundleError` naming `recover_submit` when the local build carries the
+other verifier. Fund a fresh deployment to have the limit enforced on chain.
+
 - **Before submission**, publishing a new recovery session or rotating
   the account encryption key invalidates the old approval. Check that the
   backup can restore the current viewing key. Submission, cancellation

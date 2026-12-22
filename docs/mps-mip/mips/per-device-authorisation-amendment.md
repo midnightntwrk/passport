@@ -516,7 +516,10 @@ validating the pending payload to cancel it.
 usable through `now_upper` inclusive after spending, grant management, device
 enrolment, removal or credential rotation. Submission also requires
 `now_upper <= block_time + 3600`, so the deadline can run at most one hour
-ahead and cannot defer finalisation further. An enrolled device can still
+ahead and cannot defer finalisation further. In Passport the upper bound holds
+only for deployments whose `recover_submit` verifier matches account bundle
+`sha256:5c10da092f002afd554aa52ad212e4404bd749321f3f189d0f156be014910737`.
+Earlier schema 9 deployments do not enforce it. An enrolled device can still
 invalidate an unsubmitted approval by publishing a new session or rotating
 the viewing key, even repeatedly. Check the backup again after a viewing-key
 change.
