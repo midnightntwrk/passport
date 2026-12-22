@@ -2,7 +2,7 @@
 // Public evidence is allowlisted. Private profiles and raw service/fixture logs
 // stay in a separate temporary directory and are removed after the run.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
@@ -43,6 +43,19 @@ async function run(label, executable, args, timeoutMs = 120_000) {
   clearTimeout(timer); children.delete(child); log?.end();
   const record = { label, command: [executable, ...args], elapsedMs: Date.now() - start,
     ...result, timedOut, status: result.code === 0 && !timedOut ? 'PASS' : 'FAIL' };
+  if (label === 'grant-authentication-proofs') {
+    // Raw TAP and Docker logs may contain witness data. Retain only counters,
+    // a known phase and the prover container's out-of-memory flag.
+    const last = [...stdout.matchAll(/^# registry-proof (\d+) (\d+) (prove|apply|complete)$/gm)].at(-1);
+    if (last) record.registry = { transaction: Number(last[1]), calls: Number(last[2]), phase: last[3] };
+    if (record.status === 'FAIL') {
+      const state = spawnSync('docker', ['inspect', '--format', '{{.State.OOMKilled}}', env.MIDNIGHT_PROOF_CONTAINER],
+        { encoding: 'utf8', timeout: 5_000 });
+      if (state.status === 0 && /^(true|false)$/.test(state.stdout.trim())) {
+        record.proverOomKilled = state.stdout.trim() === 'true';
+      }
+    }
+  }
   commands.push(record);
   if (outputDirectory) await writeFile(resolve(outputDirectory, 'localnet-commands.json'), JSON.stringify(commands, null, 2));
   console.log(`${label}: ${record.status} (${record.elapsedMs} ms)`);
@@ -108,30 +121,17 @@ if (process.argv[2] === 'cleanup') {
     evidence.ownedProject = true;
     await save();
     await run('pull-pinned-images', 'docker', [...compose, 'pull'], 600_000);
-    await run('start-node-prover', 'docker', [...compose, 'up', '-d', 'node', 'proof-server']);
-    evidence.genesisHash = await until('node block production', async () => {
-      const head = await rpc('chain_getHeader');
-      return Number.parseInt(head.number, 16) >= 2 ? await rpc('chain_getBlockHash', [0]) : null;
-    });
+    // Proof-only tests use an in-memory ledger. Leave the node and indexer
+    // stopped until the recovery journey needs them.
+    await run('start-prover', 'docker', [...compose, 'up', '-d', 'proof-server']);
     evidence.proverVersion = await until('proof server', async () => {
       // Fixed loopback development service, no credentials, and no redirects.
       const response = await fetch('http://localhost:6300/version', { signal: AbortSignal.timeout(2_000), redirect: 'error' });
       return response.ok ? response.text() : null;
     });
     assert.match(evidence.proverVersion, /\b9\.0\.2\b/);
-    // This indexer can exit when started before block 1 exists.
-    await run('start-indexer', 'docker', [...compose, 'up', '-d', 'indexer']);
-    evidence.indexedAnchor = await until('matching indexed node head', async () => {
-      const data = await jsonPost('http://localhost:8088/api/v4/graphql', { query: '{ block { height hash } }' });
-      const block = data.data?.block;
-      if (!block || block.height < 2) return null;
-      const hash = await rpc('chain_getBlockHash', [block.height]);
-      assert.equal(hash.replace(/^0x/, ''), block.hash.replace(/^0x/, '')); return block;
-    });
-    evidence.nodeVersion = await rpc('system_version');
-    evidence.runtimeVersion = await rpc('state_getRuntimeVersion');
     evidence.images = [];
-    for (const service of ['node', 'indexer', 'proof-server']) {
+    async function recordImage(service) {
       const id = (await run(`identity-${service}`, 'docker', [...compose, 'ps', '--quiet', service])).trim();
       assert.ok(id);
       const info = (await run(`inspect-${service}`, 'docker', ['inspect', '--format',
@@ -140,6 +140,7 @@ if (process.argv[2] === 'cleanup') {
         '{{json .RepoDigests}}']));
       evidence.images.push({ service, configuredImage: info[0], imageId: info[1], repoDigests: image });
     }
+    await recordImage('proof-server');
     await save();
     const proverOutput = await run('native-prover-controls', process.execPath,
       ['--import', 'tsx', '--test', '--test-reporter=tap', 'src/tests/change-qualification.ts'], 300_000);
@@ -187,6 +188,26 @@ if (process.argv[2] === 'cleanup') {
     }
     await writeFile(resolve(outputDirectory, 'grant-authentication.json'),
       JSON.stringify({ status: 'PASS', layer: 'proof-verified in-memory ledger', updates }, null, 2));
+
+    await run('start-node', 'docker', [...compose, 'up', '-d', 'node']);
+    evidence.genesisHash = await until('node block production', async () => {
+      const head = await rpc('chain_getHeader');
+      return Number.parseInt(head.number, 16) >= 2 ? await rpc('chain_getBlockHash', [0]) : null;
+    });
+    // This indexer can exit when started before block 1 exists.
+    await run('start-indexer', 'docker', [...compose, 'up', '-d', 'indexer']);
+    evidence.indexedAnchor = await until('matching indexed node head', async () => {
+      const data = await jsonPost('http://localhost:8088/api/v4/graphql', { query: '{ block { height hash } }' });
+      const block = data.data?.block;
+      if (!block || block.height < 2) return null;
+      const hash = await rpc('chain_getBlockHash', [block.height]);
+      assert.equal(hash.replace(/^0x/, ''), block.hash.replace(/^0x/, '')); return block;
+    });
+    evidence.nodeVersion = await rpc('system_version');
+    evidence.runtimeVersion = await rpc('state_getRuntimeVersion');
+    await recordImage('node');
+    await recordImage('indexer');
+    await save();
     const fixture = resolve(privateDirectory, 'fixture');
     for (const phase of ['provision', 'restore', 'finalise-spend']) {
       const text = await run(`viewing-${phase}`, process.execPath,

@@ -89,8 +89,12 @@ Hashes bind evidence to a run; they do not prove independently reproducible
 proving-key bytes or establish consensus conformance.
 
 The localnet helper refuses existing project volumes, containers, or the
-reference private-state database. It starts the indexer only after node block
-production, verifies a matching indexed block, and captures service identities.
+reference private-state database. It runs proof controls and the in-memory
+registry with only the prover running. Registry batches queue provider calls
+to limit peak memory while preserving transaction boundaries and ledger
+verification. The helper then starts the node, waits for block production,
+starts the indexer, verifies a matching indexed block and captures service
+identities.
 The workflow allows 90 minutes for fresh keyed compilation and 210 minutes
 for the complete job, including two 30-minute withdrawal proof batches. Cleanup
 removes only this run's containers, network, volumes, and temporary private
@@ -154,9 +158,15 @@ type. Refusals are assertions during local execution, before proving.
 The simulator uses synthetic coin indices, so this step does not test
 native spend proofs, ledger verification, node admission or payee claims.
 
-The [previous schema 9 run](https://github.com/midnightntwrk/passport/actions/runs/50830303069)
-reached the grant-authentication step's 20-minute limit. That step now
-has 40 minutes within the workflow's overall time limit.
+The [first schema 9 run](https://github.com/midnightntwrk/passport/actions/runs/50830303069)
+reached the grant-authentication step's 20-minute limit. The
+[next run](https://github.com/midnightntwrk/passport/actions/runs/51015080879)
+[completed the withdrawal proofs](evidence/shielded-withdrawals/README.md#account-proof-generation)
+and then failed inside grant authentication before its new 40-minute
+limit. For diagnosis, `localnet-commands.json` records the last registry
+transaction number, call count and phase when available. On failure the
+runner also checks whether Docker reported an out-of-memory kill of the
+prover. Raw test output stays private.
 
 ## Merge enforcement
 
