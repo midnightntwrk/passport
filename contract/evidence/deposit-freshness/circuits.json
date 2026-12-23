@@ -114,9 +114,9 @@
   },
   "after": {
     "totals": {
-      "instructions": 71475,
-      "rows": 8330076,
-      "zkirBytes": 2129862,
+      "instructions": 71462,
+      "rows": 8330042,
+      "zkirBytes": 2129558,
       "verifierBytes": 187041
     },
     "waves": {
@@ -877,12 +877,12 @@
         "verifierSha256": "95ebcbdfeb8b2ecc57aafd88039565cec53b00285771b408367edde08a310e3f"
       },
       "after": {
-        "instructions": 220,
-        "rows": 49461,
+        "instructions": 207,
+        "rows": 49427,
         "k": 16,
-        "zkirBytes": 6526,
+        "zkirBytes": 6222,
         "verifierBytes": 2313,
-        "verifierSha256": "3822dfac7678d34f1aed141ac61eda99c3583b254bb2986ab5b62f3f43855c27"
+        "verifierSha256": "159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927"
       }
     },
     "remove_device_with_jubjub": {

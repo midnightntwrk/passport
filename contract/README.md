@@ -63,10 +63,10 @@ A schema 10 account deployed from an earlier revision keeps its original
 verifier keys unless a live maintenance authority replaces them.
 `spec_version` is 10 in every such revision. Compare verifier keys to tell
 them apart. Against the revision that made the
-[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 22 of the 73
-verifier keys differ: the 17 k256 owner circuits, k256 activation, and the
-four k256 spend-grant circuits. The
-[current roster](evidence/k256-device-envelope/README.md) records all 73.
+[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 23 of the 73
+verifier keys differ: the 17 k256 owner circuits, k256 activation, the
+four k256 spend-grant circuits, and `recover_submit`. The
+[current roster](evidence/recovery-deadline/README.md) records all 73.
 `connect` refuses an account whose installed verifier key differs from the
 wallet's, before it writes private state
 ([test](src/tests/signed-bootstrap-checkpoint.ts)). Deployment resume aborts
@@ -588,9 +588,10 @@ a bundle can only be submitted during the hour before its deadline.
 **The one-hour limit depends on the deployed `recover_submit` verifier.**
 That verifier changed while the signing bytes, ledger layout and
 `spec_version = 10` stayed the same. A deployment whose verifiers match
-account bundle `sha256:866e0fc76100e53b903fab35f807d61f91da85f41e6c54cc11dab9b154312b4a`
+account bundle `sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d`
 enforces the limit. Earlier schema 10 deployments, with bundle
-`sha256:7b245e015f58e536d9248c6a1a5fdedaf1785db70293028a30ee319b1b436c3c`,
+`sha256:7b245e015f58e536d9248c6a1a5fdedaf1785db70293028a30ee319b1b436c3c` or
+`sha256:3a78dd63364b01eb695d9c47b3f07f123253585cd8b04493d82fca578dc2e5f4`,
 and every schema 9 deployment accept any signed future deadline, and an
 account whose
 [maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)

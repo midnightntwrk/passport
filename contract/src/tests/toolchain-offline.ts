@@ -36,7 +36,7 @@ void runScenario('toolchain-offline', async () => {
     args: [zero32, zero32, recoveryKeyHash(JubjubDevice.generate().pk), new Uint8Array(64), 60n, 0n, zero32, new Uint8Array(32).fill(1)],
   }, encryptionPublicKey, config);
   const state = ContractState.deserialize(account.public.initialContractState.serialize());
-  const roster = new URL('../../evidence/k256-device-envelope/verifier-hashes.json', import.meta.url);
+  const roster = new URL('../../evidence/recovery-deadline/verifier-hashes.json', import.meta.url);
   assert.deepEqual(accountVerifierHashes(RuntimeState.deserialize(state.serialize())), JSON.parse(readFileSync(roster, 'utf8')),
     'the keyed SDK deployment must match the recorded schema 10 verifier roster');
   assert.equal(account.era, 'v9');

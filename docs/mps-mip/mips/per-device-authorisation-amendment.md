@@ -526,7 +526,7 @@ the profile's lead and cannot defer finalisation further. Each profile fixes
 its lead. Passport uses 3600 seconds, which the contract exports as
 `RECOVERY_SUBMIT_LEAD_SECONDS()`. In Passport the upper bound holds
 only for deployments whose `recover_submit` verifier matches account bundle
-`sha256:866e0fc76100e53b903fab35f807d61f91da85f41e6c54cc11dab9b154312b4a`.
+`sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d`.
 Schema 9 and earlier schema 10 deployments do not enforce it. An enrolled
 device can still
 invalidate an unsubmitted approval by publishing a new session or rotating

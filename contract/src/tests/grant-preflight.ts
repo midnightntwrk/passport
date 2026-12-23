@@ -438,13 +438,14 @@ test('schema 9 bundle IDs differ only in the twelve shielded withdrawal verifier
 });
 
 test('schema 10 bundle IDs differ only in recover_submit, which gained the deadline bound', () => {
-  const receipt = new URL('../../evidence/deposit-freshness/localnet.json', import.meta.url);
-  const before: Record<string, string> = JSON.parse(readFileSync(receipt, 'utf8')).verifiers;
-  const roster = new URL('../../evidence/deposit-freshness/circuits.json', import.meta.url);
-  const circuits: Record<string, { after: { verifierSha256: string } }> = JSON.parse(readFileSync(roster, 'utf8')).circuits;
-  const after = Object.fromEntries(Object.entries(circuits).map(([id, row]) => [id, row.after.verifierSha256]));
-  assert.equal(accountBundleId(before), 'sha256:7b245e015f58e536d9248c6a1a5fdedaf1785db70293028a30ee319b1b436c3c');
-  assert.equal(accountBundleId(after), 'sha256:866e0fc76100e53b903fab35f807d61f91da85f41e6c54cc11dab9b154312b4a');
+  const roster = (name: string): Record<string, string> =>
+    JSON.parse(readFileSync(new URL(`../../evidence/${name}/verifier-hashes.json`, import.meta.url), 'utf8'));
+  const before = roster('k256-device-envelope');
+  const after = roster('recovery-deadline');
+  assert.equal(accountBundleId(before), 'sha256:3a78dd63364b01eb695d9c47b3f07f123253585cd8b04493d82fca578dc2e5f4');
+  assert.equal(accountBundleId(after), 'sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d');
+  assert.equal(before.recover_submit, '159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927');
+  assert.equal(after.recover_submit, '3822dfac7678d34f1aed141ac61eda99c3583b254bb2986ab5b62f3f43855c27');
   const ids = Object.keys(after).sort();
   assert.equal(ids.length, 73);
   assert.deepEqual(ids, Object.keys(before).sort());

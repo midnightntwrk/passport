@@ -125,9 +125,15 @@ failure. Do not infer a payment or veto from a round change.
 [Merged baseline 7c5c2fad](https://github.com/midnightntwrk/passport/commit/7c5c2fad3559ebaa897ad4f4367efb628ff8a485)
 includes #359 and #360 so that the comparison isolates the ordering changes.
 The candidate source revision is recorded in each evidence file and is an
-ancestor of this PR tip.
-Run from `contract/` at a
-clean checkout of the PR tip, which also contains the measurement script, with the compiler's own directory first on PATH. The
+ancestor of this PR tip, merged as
+[f724c8f8](https://github.com/midnightntwrk/passport/commit/f724c8f80085291930e121b1edc66cc2e0dc3922).
+Run every command in this document from `contract/` at a clean checkout of
+that merge, which also contains the measurement script, with the compiler's
+own directory first on PATH. Later revisions change verifier keys, so their
+keyed builds do not match `circuits.json`, the receipts or the proof
+summary. They record their own rosters:
+[k256 device envelope](evidence/k256-device-envelope/README.md) and
+[recovery deadline](evidence/recovery-deadline/README.md). The
 recorded run used macOS arm64, Node 22.22.2, npm 10.9.7, Compact 0.37.0
 (`60d8bf03033698ffcad47d905f861fcfae639859`), language 0.29.0,
 runtime 0.22.0, bundled midnight-zkir 3.2.0 (IR 3.1), Compact JS 6.1.0,
@@ -163,27 +169,22 @@ give verifier bytes in execution order by first arm and bootstrap mode.
 
 | All 73 operations | Baseline | Candidate |
 | --- | ---: | ---: |
-| ZKIR instructions | 72,266 | 71,475 |
-| Binary IR bytes | 2,149,659 | 2,129,862 |
-| Constraint rows | 8,333,100 | 8,330,076 |
+| ZKIR instructions | 72,266 | 71,462 |
+| Binary IR bytes | 2,149,659 | 2,129,558 |
+| Constraint rows | 8,333,100 | 8,330,042 |
 | Verifier bytes | 187,041 | 187,041 |
 | Waves, either mode and any first arm | 14 | 14 |
 | Largest wave of 15,000 bytes | 14,934 | 14,934 |
 
 No circuit changed `k`. Each deposit saves 61 rows and each veto saves
-19. Recovery submission grows by 40 rows, six from this change and 34 from
-the deadline bound added afterwards, and each ordinary grant issuer by ten. The 66-byte minimum packing margin is a verifier budget, not a
+19. Recovery submission grows by six rows and each ordinary grant issuer
+by ten. The 66-byte minimum packing margin is a verifier budget, not a
 measurement of available block space.
 
 The comparison was repeated with two unmodified, full `compactc` builds.
 Every binary IR and key hash in the candidate build matched the artifacts
 installed by the reference SDK. The independent comparison output matched
 `circuits.json` byte for byte. The localnet deployed all 73 of those keys.
-
-The candidate figures and `circuits.json` were then updated for the
-`recover_submit` deadline bound, the only circuit it changes. The localnet
-receipts predate it and carry the earlier `recover_submit` verifier,
-`159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927`.
 
 ### Combined shielded account proofs
 

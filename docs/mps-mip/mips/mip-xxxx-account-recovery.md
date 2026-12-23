@@ -87,7 +87,7 @@ through `now_upper` inclusive if `device_epoch`, `recovery_revision` and
 encryption key invalidates the unsubmitted bundle.
 
 A schema 10 deployment whose `recover_submit` verifier matches account bundle
-`sha256:866e0fc76100e53b903fab35f807d61f91da85f41e6c54cc11dab9b154312b4a`
+`sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d`
 also requires `now_upper <= block_time + 3600`, which limits a bundle to the
 hour before its deadline. Schema 8, schema 9 and earlier schema 10
 deployments keep the unbounded check.
