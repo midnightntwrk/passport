@@ -56,18 +56,31 @@ export class P256Device {
   }
 }
 
+/** The device returned no signature that verifies under the key and policy it
+ * reports. `cause` is the adapter, browser or verification error. */
+export class UnusableP256DeviceError extends Error {
+  constructor(cause: unknown) {
+    super(`P-256 device failed its trial signature: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'UnusableP256DeviceError';
+  }
+}
+
 /** Request one signature over a fresh challenge and verify it here against
  * the key and policy the device reports. A boot commitment fixes both, and a
  * device object from another build may not check its own assertions. */
 export async function requireUsableP256Device(device: EnrolledDevice<P256Device>): Promise<void> {
-  const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  const auth = await device.sign(challenge, 0n);
-  const bound = pureCircuits.bind_device_challenge(checkedDeviceId(device.deviceId), challenge);
-  assertionMaterial(bound, device.policy, device.pk, {
-    authenticatorData: auth.authenticator_data,
-    clientDataJSON: (auth.chrome_grease ? clientDataJSONChromeGrease : clientDataJSON)(bound, device.policy.origin),
-    signature: new p256.Signature(auth.sig.r, auth.sig.s).toBytes('der'),
-  });
+  try {
+    const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const auth = await device.sign(challenge, 0n);
+    const bound = pureCircuits.bind_device_challenge(checkedDeviceId(device.deviceId), challenge);
+    assertionMaterial(bound, device.policy, device.pk, {
+      authenticatorData: auth.authenticator_data,
+      clientDataJSON: (auth.chrome_grease ? clientDataJSONChromeGrease : clientDataJSON)(bound, device.policy.origin),
+      signature: new p256.Signature(auth.sig.r, auth.sig.s).toBytes('der'),
+    });
+  } catch (cause) {
+    throw new UnusableP256DeviceError(cause);
+  }
 }
 
 const addr = (c: CallContext | GrantContext) => ({ bytes: c.contractAddress });

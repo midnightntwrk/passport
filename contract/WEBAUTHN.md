@@ -95,7 +95,14 @@ three and activation checks the commitment only, so a credential that
 cannot assert for its configured RP ID would otherwise leave the account
 with no usable device. The check applies to every initial `P256Device`,
 including one whose credential `createBrowserCredential` has already
-tested and one built by another version of this library.
+tested and one built by another version of this library. A refusal throws
+`UnusableP256DeviceError` before any provider is contacted, with the
+adapter, browser or verification error as its `cause`.
+
+This check belongs to `CustodyAccount.deploy` and `deployDormant`, not to
+the contract. `activate_initial_device_with_p256` accepts any key and policy
+that open the boot commitment, so a client that deploys another way must
+make the same check.
 
 ```ts
 const credential = await createBrowserCredential(

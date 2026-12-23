@@ -563,7 +563,9 @@ export class CustodyAccount {
    * handle. Split out so the bootstrap conformance probes (test 10) can
    * exercise the pre-activation faults. The initial device's arm selects
    * the boot commitment's DST, and thereby which arm's activation circuit
-   * can match it.
+   * can match it. A P-256 initial device is first asked for one trial
+   * signature. If none verifies under the key and policy the device reports,
+   * this throws `UnusableP256DeviceError` before contacting a provider.
    */
   static async deployDormant(
     providers: any,

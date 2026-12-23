@@ -33,7 +33,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { assertExplicitGrantExpiry } from './grant-preflight.js';
 import type { P256Device, P256Grantee, P256Authorisation, P256GrantAuthorisation } from './signer-p256.js';
-export { P256Device, P256Grantee, p256Challenges, p256GrantChallenges } from './signer-p256.js';
+export { P256Device, P256Grantee, UnusableP256DeviceError, p256Challenges, p256GrantChallenges } from './signer-p256.js';
 export type { P256Authorisation, P256GrantAuthorisation } from './signer-p256.js';
 
 import {
