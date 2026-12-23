@@ -9,7 +9,7 @@ import { createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { signedBootstrapFailureCheckpoint, viewingRecoveryFailureCheckpoint } from './ci-localnet-diagnostics.mjs';
+import { finishLocalnetCommand, localnetFixturePaths } from './ci-localnet-diagnostics.mjs';
 
 const contract = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const project = process.env.CI_COMPOSE_PROJECT;
@@ -56,22 +56,6 @@ async function run(label, executable, args, timeoutMs = 120_000) {
     const reason = stdout.match(/^(?:# )?withdrawal-failure (http-\d{3}|aborted|transport|provider)$/m);
     if (reason) record.proofFailure = reason[1];
   }
-  if (label === 'signed-bootstrap' && record.status === 'FAIL') {
-    // The child writes its failure receipt in the private fixture directory.
-    // Extract only a fixed stage and counts before that directory is removed.
-    try {
-      const report = JSON.parse(await readFile(resolve(env.EVIDENCE_DIR, 'signed-bootstrap-conformance.json'), 'utf8'));
-      const checkpoint = signedBootstrapFailureCheckpoint(report);
-      if (checkpoint) record.bootstrap = checkpoint;
-    } catch { /* A missing receipt must not replace the original failure. */ }
-  }
-  if (label.startsWith('viewing-') && record.status === 'FAIL') {
-    try {
-      const report = JSON.parse(await readFile(resolve(privateDirectory, 'fixture/receipt.json'), 'utf8'));
-      const checkpoint = viewingRecoveryFailureCheckpoint(report, label.slice('viewing-'.length));
-      if (checkpoint) record.recovery = checkpoint;
-    } catch { /* A missing private receipt must not replace the original failure. */ }
-  }
   if (label.startsWith('viewing-') || label === 'signed-bootstrap') {
     record.transactionTtlMs = Number(env.TX_TTL_MS);
   }
@@ -82,10 +66,8 @@ async function run(label, executable, args, timeoutMs = 120_000) {
       record.proverOomKilled = state.stdout.trim() === 'true';
     }
   }
-  commands.push(record);
-  if (outputDirectory) await writeFile(resolve(outputDirectory, 'localnet-commands.json'), JSON.stringify(commands, null, 2));
   console.log(`${label}: ${record.status} (${record.elapsedMs} ms)`);
-  assert.equal(record.status, 'PASS', `${label} failed; exit=${result.code}, signal=${result.signal}, timeout=${timedOut}`);
+  await finishLocalnetCommand(record, commands, privateDirectory, outputDirectory);
   return stdout;
 }
 async function cleanup() {
@@ -248,13 +230,13 @@ if (process.argv[2] === 'cleanup') {
     // The SDK fixes an intent's TTL before proving; a slow on-node proof can
     // exhaust the 60-second reference default before fee balancing/submission.
     env = { ...env, TX_TTL_MS: '300000' };
-    const fixture = resolve(privateDirectory, 'fixture');
+    const { fixture, recoveryReceipt, bootstrapDirectory, bootstrapReceipt } = localnetFixturePaths(privateDirectory);
     for (const phase of ['provision', 'restore', 'finalise-spend']) {
       const text = await run(`viewing-${phase}`, process.execPath,
         ['--import', 'tsx', 'src/tests/viewing-recovery-localnet.ts', phase, fixture], 1_800_000);
       assert.ok(text.includes(`viewing-recovery-localnet ${phase}: PASS`));
     }
-    const receipt = JSON.parse(await readFile(resolve(fixture, 'receipt.json'), 'utf8'));
+    const receipt = JSON.parse(await readFile(recoveryReceipt, 'utf8'));
     assert.equal(receipt.status, 'PASS'); assert.equal(receipt.steps.length, 3);
     const restore = receipt.steps.find(step => step.phase === 'restore');
     assert.equal(restore?.publicCommitmentFound, true);
@@ -273,14 +255,13 @@ if (process.argv[2] === 'cleanup') {
     // The three recovery phases proved on the same server. Release their
     // retained keys and buffers before the independent signed-bootstrap run.
     await freshProver('signed-bootstrap');
-    const bootstrapDirectory = resolve(privateDirectory, 'signed-bootstrap');
     env = { ...env, EVIDENCE_DIR: bootstrapDirectory,
       SIGNED_BOOTSTRAP_EXPECTED_GENESIS: evidence.genesisHash,
-      CI_BOOTSTRAP_PROVER_RESTART: '1' };
+      CI_BOOTSTRAP_PROVER_RESTART: '1', CI_BOOTSTRAP_PROVER_VERSION: evidence.proverVersion.trim() };
     const bootstrapOutput = await run('signed-bootstrap', process.execPath,
-      ['--import', 'tsx', 'src/tests/signed-bootstrap-conformance.ts'], 1_800_000);
+      ['--import', 'tsx', 'src/tests/signed-bootstrap-conformance.ts'], 2_700_000);
     assert.ok(bootstrapOutput.includes('◆ signed bootstrap: fresh proofs and on-node activation: PASS'));
-    const bootstrap = JSON.parse(await readFile(resolve(bootstrapDirectory, 'signed-bootstrap-conformance.json'), 'utf8'));
+    const bootstrap = JSON.parse(await readFile(bootstrapReceipt, 'utf8'));
     assert.equal(bootstrap.verdict, 'PASS');
     assert.equal(bootstrap.details.ciProverRestarts, bootstrap.details.transactions.length + 1);
     assert.ok(bootstrap.details.samples.some(sample => /\/activate_initial_passkey(?:\?|$)/.test(sample.keyLocation)));
@@ -290,7 +271,8 @@ if (process.argv[2] === 'cleanup') {
       assert.ok(bootstrap.details.transactions.some(tx => tx.label === label && tx.status === 'SUCCESS'));
     }
     assert.ok(bootstrap.details.transactions.every(tx => tx.status === 'SUCCESS'));
-    // Copy only the public result, never the retained onboarding approval.
+    // The PASS receipt includes the localnet address, transaction IDs and proof key locations.
+    // Keep the approval, journal and any failure note in the private directory.
     await writeFile(resolve(outputDirectory, 'signed-bootstrap.json'), JSON.stringify(bootstrap, null, 2));
     evidence.status = 'PASS';
   } catch (error) {

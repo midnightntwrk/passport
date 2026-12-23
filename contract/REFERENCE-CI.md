@@ -10,7 +10,7 @@ part of this CI baseline.
 | Lane | Trigger | Evidence and limits |
 |---|---|---|
 | **Reference regression** | Every pull request, pushes to `main`, merge groups, and manual dispatch | Fresh generated runtimes without keys, TypeScript, offline checks and locked Rust tests. No proof or node-admission claim. |
-| **Reference proof and localnet** | Manual dispatch only | Complete fresh reference keys, the keyed SDK assembly test, deployment-artefact checks, native-prover controls, a proof-verified grant-authenticated resolver on an in-memory ledger, and a three-process JubJub recovery journey on a fresh localnet. This is a bounded integration tier, not the full conformance matrix. |
+| **Reference proof and localnet** | Manual dispatch only | Fresh reference keys, keyed SDK assembly, deployment-artefact checks, native-prover controls, shielded withdrawal proofs, a proof-verified grant-authenticated resolver on an in-memory ledger, three-process JubJub recovery and signed bootstrap with a software P-256 passkey on a fresh localnet. |
 
 The fast workflow has no path or target-branch filter. This keeps its check
 available for stacked pull requests and the required-check policy on `main`.
@@ -113,20 +113,36 @@ verification. The helper then starts the node, waits for block production,
 starts the indexer, verifies a matching indexed block and captures service
 identities.
 The workflow allows 90 minutes for fresh keyed compilation and 210 minutes
-for the complete job, including 60 minutes for withdrawal proofs. Cleanup
-removes only this run's containers, network, volumes, and temporary private
-profiles. A fallback cleanup step also runs after failure or cancellation.
+for the complete job, including 60 minutes for withdrawal proofs and 45
+minutes for signed bootstrap. Cleanup removes only this run's containers,
+network, volumes and temporary private profiles. A fallback cleanup step
+also runs after failure or cancellation.
 
 The public localnet receipt contains the deployed address, genesis identity,
 all installed account verifier hashes with asserted byte equality, and ten
 selected journey transaction receipts. Each identifier, successful result, and
 node/indexer block hash is checked. Deployment, maintenance, and funding create
 additional transactions outside those ten retained journey receipts.
+The signed-bootstrap PASS receipt includes the throwaway account address,
+transaction IDs, proof key locations, timings and prover restart count.
+
+On child failure the runner saves any available checkpoint to
+`localnet-commands.json` before raising the command error. It filters data using the
+[fixture stage names](src/tests/localnet-stages.ts). Recovery reports the
+stage within provision, restore or finalise/spend and the cumulative number
+of confirmed journey receipts across phases (0–10, or `null` if malformed).
+Withdrawal, change qualification, inbox backfill and indexer confirmation
+have separate markers. The count can lag submission until confirmation.
+Bootstrap reports the stage and counts of proofs, settled transactions and
+prover restarts. If a kill interrupts the child before its final receipt,
+the runner uses the last complete progress snapshot when available. A stage
+records where execution stopped and cannot establish why it failed.
 
 Only public receipts, command status records, and the native-control log are
-published from the localnet run. Guardian shares, vault keys, private profiles,
-LevelDB, and raw fixture/service output are kept outside the upload directory
-and removed. The fixture uses public development funding and local software
+published from the localnet run. Failure notes, onboarding approvals, journals,
+guardian shares, vault keys, private profiles, LevelDB and raw fixture/service
+output stay outside the upload directory and are removed during cleanup.
+The fixture uses public development funding and local software
 guardian shares. External guardian authentication, real-browser
 compatibility, and the complete localnet suite remain outside this lane.
 
@@ -141,6 +157,7 @@ Run from `contract/`:
 ```sh
 export CI_EVIDENCE_DIR=/private/tmp/passport-reference-evidence
 node scripts/ci-evidence.mjs initial started
+node --test --test-reporter=tap scripts/ci-run.test.mjs scripts/ci-localnet-diagnostics.test.mjs
 npm ci --ignore-scripts --no-audit --no-fund
 npm run ci:compile
 npm run build
@@ -203,19 +220,17 @@ transaction. The local reproduction showed the prover using 15.84 GiB
 after nine bootstrap transactions even with a fresh pre-bootstrap server;
 the host Node process was using another 3.21 GiB. These sampled values
 support resetting retained prover keys between transactions but do not
-establish the hosted failure's cause. A successful receipt records the
-restart count. A failure receipt preserves only a fixed stage name and
-completion counts from the private bootstrap receipt. The raw error,
-onboarding approval, and transaction identifiers remain private. A new
-hosted run is required to verify the complete bootstrap journey.
+establish the hosted failure's cause. After each restart the bootstrap
+fixture checks the prover version observed by the runner at startup.
+
 In a focused replay of the merged schema-10 main, activation generated its
 proof in 49.5 seconds but the node rejected the transaction with code 228
 (`IntentTtlExpired`). The reference wallet's default 60-second intent TTL
 starts before proving, leaving too little time for fee balancing and node
-admission. The CI node journeys now select a five-minute TTL and record it
-in their public command receipts. This does not change
-the reference wallet's default or the ledger's separate dismissal budget.
-The exact-source hosted rerun remains the resolution gate.
+admission. CI sets `TX_TTL_MS=300000` for recovery and signed bootstrap
+and records it in each command receipt. The shorter reference default
+limits how long unsettled transactions can reserve inputs. The ledger's
+fee dismissal budget is separate.
 
 On [run 51126462017](https://github.com/midnightntwrk/passport/actions/runs/51126462017),
 the complete keyed build, 24 shielded proofs, grant registry, viewing
@@ -224,10 +239,16 @@ after 119 seconds, without a timeout or reported prover OOM kill. The runner
 discarded its private failure receipt, so this run cannot identify the
 failing internal operation. The same three-process recovery journey passed
 locally at that exact source revision with the default 60-second TTL.
-The CI runner now applies the five-minute TTL to recovery as well as signed
-bootstrap, and exports only a fixed stage and settled-transaction count if
-a recovery process fails. A new hosted run must validate the outcome; the
-run above never reached signed bootstrap.
+That hosted run never reached signed bootstrap.
+
+[Hosted run 51165887085](https://github.com/midnightntwrk/passport/actions/runs/51165887085)
+at [`4699fb21`](https://github.com/midnightntwrk/passport/commit/4699fb210deb5cf55a561a0b4268a912b9228b1c)
+passed all 37 localnet commands, including 24 shielded proofs, the grant
+registry, all 10 recovery transactions and all 14 bootstrap transactions.
+Bootstrap completed 13 proofs and 15 prover restarts. Activation proving
+alone took 92,094 ms. The entire bootstrap took 1,577,762 ms of the former
+30-minute limit. The 45-minute limit and progress fallback were added
+after this run.
 
 ## Merge enforcement
 
