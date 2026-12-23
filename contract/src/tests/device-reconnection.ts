@@ -665,7 +665,7 @@ test('removeUnknownDevices removes only the planned IDs and reports one enrolled
   for (const id of [0n, tablet.deviceId, later.deviceId]) assert.equal(sim.ledger().devices.member(id), true);
 });
 
-test('a cancelled signature reports the completed removals and the interrupted ID', async () => {
+test('a cancelled signature reports the completed removals, and the same plan resumes', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(48n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const account = simulationClient(sim);
   const laptop = await account.addDevice(sim.device, new JubjubDevice(49n));
@@ -685,6 +685,10 @@ test('a cancelled signature reports the completed removals and the interrupted I
   });
   assert.equal(sim.ledger().devices.member(laptop.deviceId), false);
   assert.equal(sim.ledger().devices.member(plant.deviceId), true);
+  assert.deepEqual(await account.removeUnknownDevices(owner, plan), {
+    removed: [{ txId: 'simulated-4', deviceId: plant.deviceId }], remaining: [],
+  });
+  assert.equal(sim.ledger().device_count, 1n);
 });
 
 // Recovery restores the same signer at ID 0, then two new devices take IDs 1 and 2.
