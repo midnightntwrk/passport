@@ -79,11 +79,11 @@ All seven schema-4 constructor inputs are available before creating the passkey.
 
 | Input | Required source before passkey registration |
 |---|---|
-| `initial_device_boot` | Commitment to the independent temporary public key and predetermined RP/origin profile, defined below. |
+| `initial_device_boot` | Commitment to the independent temporary public key, predetermined RP/origin profile, and birth recovery settings, defined below. |
 | `encryption_key` | Independently generated viewing/encryption keypair; retain its private half securely. |
-| `initial_recovery_pk` | Independent retained birth recovery configuration, not derived from the future passkey. |
+| `initial_recovery_key_hash` | Hash of an independent retained birth recovery key, not derived from the future passkey. The bearer's client generates the key. |
 | `initial_recovery_wrap` | The existing 64-byte recovery wrap prepared from that configuration and viewing material. |
-| `veto_window_seconds` | Explicit recovery policy. |
+| `veto_window_seconds` | Explicit recovery policy, chosen by the bearer's client. |
 | `initial_bootstrap_mode`, `initial_bootstrap_network` | Profile selection and verified network configuration. |
 
 A later passkey PRF may protect a copy of viewing material, but MUST NOT be
@@ -112,10 +112,14 @@ or device-entry encoding is silently rewritten.
 | Symbol | Exact tag | Compact type |
 |---|---|---|
 | `D_NET` | `mip-0013:boot:net[v1]` | `Bytes<21>` |
-| `D_KEY` | `mip-0013:boot:key[v1]` | `Bytes<21>` |
+| `D_KEY` | `mip-0013:boot:key[v2]` | `Bytes<21>` |
 | `D_ACT` | `mip-0013:boot:activate[v1]` | `Bytes<26>` |
 | `D_SIG` | `mip-0013:boot:sig[v1]` | `Bytes<21>` |
 | `D_POP` | `mip-0013:boot:pop[v1]` | `Bytes<21>` |
+
+`D_KEY` is `[v2]` because the commitment now includes the birth recovery
+settings. A `[v1]` commitment does not open under this recipe. The bootstrap
+format `v` stays 1: the intent and both signatures keep their structure.
 
 ### 3.1 Network context
 
@@ -175,9 +179,17 @@ stable cross-account key commitment. The final passkey key is absent:
 
 ```text
 B = H<[Bytes<21>, Uint<16>, Bytes<32>, JubjubPoint,
-       Uint<8>, Uint<16>, WebAuthnPolicy]>(
-  [D_KEY, v, N, Q, scheme, profile, policy])
+       Uint<8>, Uint<16>, WebAuthnPolicy,
+       Bytes<32>, Bytes<64>, Uint<64>]>(
+  [D_KEY, v, N, Q, scheme, profile, policy,
+   recovery_key_hash, recovery_wrap, veto_window])
 ```
+
+`recovery_key_hash`, `recovery_wrap` and `veto_window` are the constructor's
+birth recovery inputs. `I` includes `B`, so both signatures approve them. A
+deployer that substitutes its own recovery key or shortens the veto window can
+keep `B`, which then does not open, or store another `B`, which neither
+signature covers.
 
 Store `B` as `boot`. `Q` and the policy remain undisclosed activation inputs;
 the prover can see them but they are not signing secrets. Knowledge of this
@@ -275,7 +287,8 @@ Format, scheme and profile are fixed constants for this entry point. It MUST:
 
 1. Require mode 1, `!booted`, nonzero `boot`, empty `devices`,
    `device_count = 0`, `device_epoch = 0`, and `auth_nonce = 0`.
-2. Validate points/scalars/policy; recompute `B` using sealed `N` and
+2. Validate points/scalars/policy; recompute `B` using sealed `N` and the
+   ledger's `recovery_key_hash`, `recovery_wrap` and `veto_window`, and
    require equality to stored `boot`; recompute `I` from the actual inputs
    and ledger state; verify both signatures as in §3.
 3. Recompute the existing r1:v2 device entry in-circuit from
@@ -314,6 +327,14 @@ commitment, profile, and deployed verifier roster against trusted artefacts.
 Incomplete verifier-wave deployment is not a ready account. A retained
 maintenance authority can replace verifiers; disclose that separate trust
 assumption or retire it according to the deployment policy before approval.
+
+The bearer's client MUST generate the birth recovery key, wrap and veto window,
+or obtain them from the bearer, before deployment. It MUST NOT accept them from
+a deployer: a hash cannot show who holds the key. The client MUST compare the
+account's recovery settings with its own values before it shares the address,
+registers a passkey, or signs. This comparison protects the account while it is
+dormant, when the holder of the birth recovery secret can already recover it.
+The commitment in §3.2 enforces the same values at activation.
 
 Protect `b` separately from the serialisable onboarding record. Keep it out
 of logs, network services, and proving inputs. Before first submission, persist
@@ -392,7 +413,7 @@ and captured inputs, see the [reproduction instructions][receipts].
 |---|---|---|
 | B01 | Deploy without a final passkey; register it with raw address bytes as `user.id`; verify both signatures and install exactly its epoch-0/counter-0 entry. | The [session helper] passes `this.addressBytes` to the adapter. The [mock transport] calls the adapter directly and checks that its 32-byte fixture reaches `publicKey.user.id`. The [session registration test] calls the helper, but its browser mock ignores the creation options. No merged test asserts the browser receives the deployed address through the session helper. The [historical node harness][local-node flow] checked `session.userId` against the deployed address, then bypassed browser registration with `retainCredential` and verified the installed software key. |
 | B02 | Wrong temporary key/signature, changed `R` or grinding nonce, and identity/off-curve/torsion/noncanonical inputs fail at the documented enforcing layer. Include `s + r_J` and an out-of-range challenge, rather than testing only honest grinding. Exercise raw invalid witnesses at the proof/constraint boundary where host validation can be bypassed; host-only refusal is not evidence against a malicious prover. Record untested backend boundaries. | The [activation circuit] explicitly rejects identity for `Q` and `R` and checks scalar bounds. The [runtime cases] reject an oversized challenge. The [native report] rejects unchecked `s + r_J` in full activation constraints. Native preprocessing rejected identity inputs for both `Q` and `R`. The assignment constraints accepted both. Constraint-level rejection by the explicit `require_bootstrap_jubjub_point` assertion in the full circuit remains untested. |
-| B03 | Substituting the target key, RP hash, origin, profile/scheme or any intent field rejects; a prover-supplied opaque entry/digest cannot bypass recomputation. | The [activation circuit] recomputes the intent, commitment, and entry. The [runtime cases] mutate the target and context. The [client tests] reject altered imported approvals. |
+| B03 | Substituting the target key, RP hash, origin, profile/scheme, a birth recovery setting or any intent field rejects; a prover-supplied opaque entry/digest cannot bypass recomputation. | The [activation circuit] recomputes the intent, commitment, and entry. The [runtime cases] mutate the target and context. The [client tests] reject altered imported approvals. The [recovery binding cases] reject a substitution of each birth recovery setting at runtime only. |
 | B04 | Missing/invalid passkey assertion, wrong challenge/RP/origin, absent UP/UV, invalid flags/lengths/JSON and wrong GREASE selection reject. Both allowed shapes and high/low-S forms are covered. | [WebAuthn verifier], [activation circuit], [local signer], and [runtime cases]. Coverage includes both supported JSON forms, high/low-S, wrong flags, lengths, and signatures. The reference client restricts the RP ID to the exact origin hostname. |
 | B05 | Different accounts, configured network domains, instance anchors, and operation domains reject replay. Client tests reject chain/configuration mismatch; document identical-context clone limitations separately. | [Local signer], [account client], [activation circuit], [client tests], and [runtime cases]. Identical-state clones with the same configured domain require external chain identification. |
 | B06 | Mode-0/mode-1 crossover and unknown constructor modes reject. Commitments/challenges encoded with unsupported versions/profiles do not match the fixed entry-point constants; clients reject unsupported artefacts. Do not add a runtime profile selector just for this test. Legacy vectors stay unchanged in the supported artefact. | [Constructor and legacy entry points][account contract], [activation circuit], [runtime cases], and [deployment-wave tests]. Existing schema-3 accounts use their original ABI and keys. |
@@ -417,6 +438,8 @@ The historical harness registered the software device with the client before
 subsequent account operations. Use of the resumed session's assertion provider,
 confirmation after a missing transaction ID, and lookup in contract-action
 history after later device use were exercised only by subsequent offline tests.
+The historical run used the `[v1]` commitment. A local node accepted a `[v2]`
+activation on 2026/12/23 (`k=18`, 231,100 rows); that receipt is not committed.
 The historical run did not exercise physical or synced-authenticator
 registration or every recovery-finalisation ordering on-node. [Harness at merge (not re-run)] · [Resume tests] · [Evidence guide][receipts]
 
@@ -460,6 +483,7 @@ conformance vectors before submitting the revised specification upstream.
 [account client]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/wallet/account.ts
 [local signer]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/wallet/signed-bootstrap.ts
 [runtime cases]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-offline.ts
+[recovery binding cases]: ../../../contract/src/tests/signed-bootstrap-offline.ts
 [client tests]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-client.ts
 [local-node flow]: https://github.com/midnightntwrk/passport/blob/9e14998e68f4d09ef9298a66925f89c0c20e6ae3/contract/src/tests/signed-bootstrap-conformance.ts
 [registration tests]: https://github.com/midnightntwrk/passport/blob/941b1b383bb069866607ef528894edb1b9823e3c/contract/src/tests/signed-bootstrap-registration.ts

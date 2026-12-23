@@ -7,9 +7,10 @@ reference contract, client, and validation evidence in [#216](https://github.com
 upstream standardisation. [SDK #140](https://github.com/midnightntwrk/midnight-passport-sdk/issues/140)
 tracks production SDK integration.
 
-The constructor needs the temporary public key's commitment, network domain,
-WebAuthn policy, independent viewing key, and birth-recovery configuration.
-It does not need the final passkey. After deployment, registration uses the
+The constructor needs the independent viewing key, the birth recovery settings,
+the network domain, and a commitment to the temporary public key, WebAuthn
+policy, network domain and birth recovery settings. It does not need the final
+passkey. After deployment, registration uses the
 raw 32-byte contract address as WebAuthn `user.id`. Both signing operations
 happen locally: first a supported WebAuthn assertion, then a temporary Jubjub
 signature approving that exact installation. Proving receives those approvals.
@@ -29,6 +30,10 @@ schema 10. It provides no in-place migration or mode reset.
 1, P-256 scheme 2, and WebAuthn profile 1. Its exact-length MIP-0021 tags and typed
 hashes bind the network, account address, constructor commitment, temporary
 public key, final passkey, RP/origin policy, epoch, and the fixed initial nonce of zero.
+The constructor commitment covers the recovery key hash, recovery wrap and
+veto window. Activation recomputes it from the ledger's recovery cells, so
+approvals made for one set of recovery settings cannot activate an account
+deployed with another.
 The passkey challenge and Jubjub signature challenge have separate tags.
 The circuit recomputes the intent and final device entry; callers cannot
 substitute an opaque digest or entry.
@@ -52,7 +57,9 @@ replace the new device. Neither path resets bootstrap.
 
 [`signed-bootstrap.ts`](src/wallet/signed-bootstrap.ts) separates temporary
 signing material from the serialisable onboarding record. The record retains
-the deployment context, credential metadata, and complete validated approvals.
+the deployment context, birth recovery settings, credential metadata, and
+complete validated approvals. It is version 2. Version 1 records commit to no
+recovery settings and are refused.
 `CustodyAccount.deployPasskeyDormant` deploys mode 1 without a passkey; the
 resulting session exposes `userId` and a browser-registration helper. The
 caller supplies trusted chain observation, deployment verification, and durable
@@ -105,6 +112,17 @@ retention also verifies the network, deployment, and dormant state before
 accepting metadata. Integrators
 must also atomically reserve onboarding per account in durable storage when
 multiple tabs, processes, or separately deserialised records can operate on it.
+
+Before registration, approval, and activation, the session compares the
+account's recovery key hash, wrap, and veto window with the record. `inspect()`
+makes the same comparison while the account is dormant. Whoever holds the birth
+recovery secret can take over a dormant account without activating it. The
+comparison therefore has to pass before the address is shared or funded.
+
+The ledger shows only the recovery key hash. It cannot show who generated the
+key or whether the secret was discarded. The user's own client must generate
+the recovery settings, or receive them from the user, and build the record from
+them. A record supplied by the deployer proves nothing about recovery.
 
 A submission error triggers another trusted state check before a retry. If
 the intended activation already landed, the session completes without another
