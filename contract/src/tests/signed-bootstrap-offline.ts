@@ -13,7 +13,8 @@ import { pureCircuits as c, type JubjubPoint } from '../wallet/contract.js';
 import { deviceAtId, JubjubDevice, K256Device, JUBJUB_R, bytesToBigIntLE, authArgs } from '../wallet/signer.js';
 import { p256Challenges } from '../wallet/signer-p256.js';
 import { assertionMaterial, parseES256Signature, webauthnPolicy, type WebAuthnPolicy } from '../wallet/webauthn.js';
-import { AccountSim } from './sim.js';
+import type { BirthRecoverySettings } from '../wallet/signed-bootstrap.js';
+import { AccountSim, birthRecoveryOf, type SimOptions } from './sim.js';
 import { softwarePasskey, sha256, TEST_ORIGIN } from './p256-fixtures.js';
 
 // Tests do not refresh committed captures. Native witness work can opt in with
@@ -52,8 +53,9 @@ const id = 'midnight:undeployed';
 const id41 = new Uint8Array(41); id41.set(ascii(id));
 const genesis = new Uint8Array(32).fill(17), anchor = new Uint8Array(32).fill(19);
 const network = hash(ascii('mip-0013:boot:net[v1]'), le(BigInt(id.length), 1), id41, genesis, le(123n, 8), anchor);
-const bootHash = (N: Uint8Array, Q: JubjubPoint, p = policy, version = 1n, scheme = 2n, profile = 1n) =>
-  hash(ascii('mip-0013:boot:key[v1]'), le(version, 2), N, ...point(Q), le(scheme, 1), le(profile, 2), p.rp_id_hash, p.origin);
+const bootHash = (N: Uint8Array, Q: JubjubPoint, birth: BirthRecoverySettings, p = policy, version = 1n, scheme = 2n, profile = 1n) =>
+  hash(ascii('mip-0013:boot:key[v2]'), le(version, 2), N, ...point(Q), le(scheme, 1), le(profile, 2), p.rp_id_hash, p.origin,
+    birth.keyHash, birth.wrap, le(birth.vetoWindowSeconds, 8));
 const intentHash = (N: Uint8Array, address: Uint8Array, boot: Uint8Array, pk: { x: bigint; y: bigint },
   p = policy, epoch = 0n, nonce = 0n, version = 1n, scheme = 2n, profile = 1n) =>
   hash(ascii('mip-0013:boot:activate[v1]'), le(version, 2), N, address, boot, le(scheme, 1), le(profile, 2),
@@ -62,15 +64,18 @@ const popHash = (intent: Uint8Array) => hash(ascii('mip-0013:boot:pop[v1]'), int
 const signatureHash = (R: JubjubPoint, Q: JubjubPoint, intent: Uint8Array, grind: bigint) =>
   hash(ascii('mip-0013:boot:sig[v1]'), ...point(R), ...point(Q), intent, le(grind, 8));
 
-async function dormant(options: { mode?: bigint; network?: Uint8Array; boot?: Uint8Array; key?: JubjubDevice } = {}) {
+/** `deployed` replaces recovery inputs after the temporary key has committed to the originals. */
+async function dormant(options: { mode?: bigint; network?: Uint8Array; boot?: (birth: BirthRecoverySettings) => Uint8Array; key?: JubjubDevice;
+  vetoWindowSeconds?: bigint; deployed?: Partial<Pick<SimOptions, 'initialRecoveryPk' | 'initialWrap' | 'vetoWindowSeconds'>> } = {}) {
   const temporary = options.key ?? JubjubDevice.generate();
   const recovery = JubjubDevice.generate(), nextRecovery = JubjubDevice.generate(), successor = JubjubDevice.generate();
   const N = options.network ?? network;
-  const boot = options.boot ?? bootHash(N, temporary.pk);
+  const chosen = { initialRecoveryPk: recovery.pk, initialWrap: bytes(64), vetoWindowSeconds: options.vetoWindowSeconds ?? 10n };
+  const birth = birthRecoveryOf(chosen);
+  const boot = options.boot?.(birth) ?? bootHash(N, temporary.pk, birth);
   // No target key or target assertion exists when the constructor executes.
-  const sim = await AccountSim.createDormant({ initialRecoveryPk: recovery.pk, initialWrap: bytes(64),
-    vetoWindowSeconds: 10n, bootstrapMode: options.mode ?? 1n, bootstrapNetwork: N }, boot);
-  return { sim, temporary: deviceAtId(temporary, 0n), recovery, nextRecovery, successor: deviceAtId(successor, 0n), boot, network: N };
+  const sim = await AccountSim.createDormant({ ...chosen, ...options.deployed, bootstrapMode: options.mode ?? 1n, bootstrapNetwork: N }, boot);
+  return { sim, temporary: deviceAtId(temporary, 0n), recovery, nextRecovery, successor: deviceAtId(successor, 0n), birth, boot, network: N };
 }
 type Fixture = Awaited<ReturnType<typeof dormant>>;
 type Passkey = ReturnType<typeof softwarePasskey>;
@@ -107,9 +112,14 @@ const snapshotPreserved = (sim: AccountSim) => {
 test('B12: independent unpadded typed-hash recipes match every generated helper and r1:v2 entry', async () => {
   const Q = new JubjubDevice(5n).pk, R = new JubjubDevice(7n).pk;
   const pk = { ...p256.Point.BASE.toAffine(), identity: false }, A = new Uint8Array(32).fill(23);
-  const B = bootHash(network, Q), I = intentHash(network, A, B, pk, policy, 3n, 9n);
+  const birth: BirthRecoverySettings = { keyHash: new Uint8Array(32).fill(29), wrap: new Uint8Array(64).fill(31), vetoWindowSeconds: 259_200n };
+  const commitment = (b: BirthRecoverySettings) => c.derive_signed_boot_commitment(network, Q, policy, b.keyHash, b.wrap, b.vetoWindowSeconds);
+  const B = bootHash(network, Q, birth), I = intentHash(network, A, B, pk, policy, 3n, 9n);
   assert.deepEqual(c.derive_bootstrap_network(BigInt(id.length), id41, genesis, 123n, anchor), network);
-  assert.deepEqual(c.derive_signed_boot_commitment(network, Q, policy), B);
+  assert.deepEqual(commitment(birth), B);
+  for (const vetoWindowSeconds of [0n, 1n, (1n << 64n) - 1n]) {
+    assert.deepEqual(commitment({ ...birth, vetoWindowSeconds }), bootHash(network, Q, { ...birth, vetoWindowSeconds }));
+  }
   assert.deepEqual(c.derive_signed_boot_intent(network, { bytes: A }, B, pk, policy, 3n, 9n), I);
   assert.deepEqual(c.challenge_signed_boot_passkey(I), popHash(I));
   assert.deepEqual(c.challenge_signed_boot_jubjub(R, Q, I, 11n), signatureHash(R, Q, I, 11n));
@@ -129,7 +139,7 @@ test('B12: independent unpadded typed-hash recipes match every generated helper 
     description: 'Public deterministic test scalars only; generated helpers checked against independent SHA-256 byte encodings',
     sourceRevision: sourceRevision(), sourceHashes,
     compiler: '0.37.0', runtime: '0.22.0',
-    inputs: { caip2Id: id, id41, genesis, anchorHeight: 123n, anchorHash: anchor, address: A, Q, R, pk, policy, epoch: 3n, nonce: 9n },
+    inputs: { caip2Id: id, id41, genesis, anchorHeight: 123n, anchorHash: anchor, address: A, Q, R, pk, policy, birthRecovery: birth, epoch: 3n, nonce: 9n },
     outputs: { network, boot: B, intent: I, passkeyChallenge: popHash(I),
       challengeAt11: signatureHash(R, Q, I, 11n), canonicalSignature: { R, s, grindNonce: g, challenge },
       noncanonicalResponseAlias: s + JUBJUB_R,
@@ -224,9 +234,53 @@ test('B03/B05/B06: account/network/epoch/nonce/format/scheme/profile and operati
   const otherNetwork = hash(ascii('mip-0013:boot:net[v1]'), le(BigInt(id.length), 1), id41, genesis, le(123n, 8), changedAnchor);
   await refuses(await dormant({ key: f.temporary, network: otherNetwork }), a.args);
   for (const [version, scheme, profile] of [[2n, 2n, 1n], [1n, 1n, 1n], [1n, 2n, 2n]]) {
-    const unsupported = await dormant({ key: f.temporary, boot: bootHash(network, f.temporary.pk, policy, version, scheme, profile) });
+    const unsupported = await dormant({ key: f.temporary, boot: birth => bootHash(network, f.temporary.pk, birth, policy, version, scheme, profile) });
     await refuses(unsupported, (await approve(unsupported)).args);
   }
+});
+
+const otherRecovery = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: bytes(64), vetoWindowSeconds: 0n };
+for (const [name, deployed] of [
+  ['recovery key', { initialRecoveryPk: otherRecovery.initialRecoveryPk }],
+  ['recovery wrap', { initialWrap: otherRecovery.initialWrap }],
+  ['veto window', { vetoWindowSeconds: otherRecovery.vetoWindowSeconds }],
+  ['recovery key, wrap and veto window', otherRecovery],
+] as const) test(`activation refuses an account deployed with a ${name} the temporary key did not commit to`, async () => {
+  const f = await dormant({ deployed });
+  assert.deepEqual(f.sim.ledger().boot, f.boot, 'the deployer kept the approved commitment');
+  await refuses(f, (await approve(f)).args, /boot commitment mismatch/);
+});
+
+test('approvals over the chosen settings fail when the deployer recommits boot to its own', async () => {
+  const key = JubjubDevice.generate(), passkey = softwarePasskey();
+  const f = await dormant({ key, deployed: otherRecovery, boot: () => bootHash(network, key.pk, birthRecoveryOf(otherRecovery)) });
+  const intent = intentHash(network, f.sim.address, bootHash(network, key.pk, f.birth), passkey.pk);
+  await refuses(f, (await approve(f, passkey, intent)).args, /bootstrap challenge is not a canonical scalar|invalid bootstrap signature/);
+  await activate(f, await approve(f, passkey));
+});
+
+test('activation refuses a commitment that omits the recovery settings', async () => {
+  const key = JubjubDevice.generate();
+  const f = await dormant({ key, boot: () => hash(ascii('mip-0013:boot:key[v1]'), le(1n, 2), network, ...point(key.pk),
+    le(2n, 1), le(1n, 2), policy.rp_id_hash, policy.origin) });
+  await refuses(f, (await approve(f)).args, /boot commitment mismatch/);
+});
+
+for (const vetoWindowSeconds of [0n, (1n << 64n) - 1n]) test(`activation accepts a committed veto window of ${vetoWindowSeconds}`, async () => {
+  const f = await dormant({ vetoWindowSeconds });
+  await activate(f, await approve(f));
+  assert.equal(f.sim.ledger().booted, true);
+  assert.equal(f.sim.ledger().veto_window, vetoWindowSeconds);
+});
+
+test('only the committed recovery key can recover an activated account', async () => {
+  const f = await dormant(), attacker = JubjubDevice.generate();
+  await activate(f, await approve(f));
+  const submit = (key: JubjubDevice) => f.sim.recoverSubmit(key, f.successor, f.nextRecovery.pk, BigInt(f.sim.now));
+  await assert.rejects(submit(attacker), /recovery key mismatch/);
+  await submit(f.recovery);
+  await assert.rejects(() => f.sim.call('recover_finalise'), /veto window still open/);
+  assert.equal(f.sim.ledger().devices.size(), 1n);
 });
 
 test('B04: genuine signatures over unsupported assertion envelopes are rejected by activation', async () => {
@@ -279,7 +333,7 @@ test('B06: constructor rejects unknown modes and incompatible network/boot confi
   await assert.rejects(() => dormant({ mode: 2n }));
   await assert.rejects(() => dormant({ mode: 0n }));
   await assert.rejects(() => dormant({ network: zero }));
-  await assert.rejects(() => dormant({ boot: zero }));
+  await assert.rejects(() => dormant({ boot: () => zero }));
   const f = await dormant(), a = await approve(f);
   const legacy = await dormant({ mode: 0n, network: zero });
   await refuses(legacy, a.args, /mode/);

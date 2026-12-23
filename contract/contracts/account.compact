@@ -229,10 +229,11 @@ export sealed ledger bootstrap_mode: Uint<8>;
 export sealed ledger bootstrap_network: Bytes<32>;
 // Deploy-time bootstrap (MIP-0013 §3 and the temporary-Jubjub amendment).
 // Mode 0 keeps the salted fixed-key commitment and per-arm activation.
-// Mode 1 commits an independent temporary key, network domain, and WebAuthn
-// policy; after deployment, that key signs the address-bound passkey intent
-// and the passkey proves possession. The final passkey is absent from every
-// constructor input, so registration can use the deployed address as user.id.
+// Mode 1 commits an independent temporary key, network domain, WebAuthn
+// policy, and the birth recovery settings; after deployment, that key signs
+// the address-bound passkey intent and the passkey proves possession. The
+// final passkey is absent from every constructor input, so registration can
+// use the deployed address as user.id.
 // Both paths install one real address-bound entry and burn boot. The sealed
 // configuration cannot switch mode or reopen bootstrap after deployment.
 

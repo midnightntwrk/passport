@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 export async function accountFixtures(contract, captureCalls, runtime) {
-  const { AccountSim } = await import(path.join(contract, 'src/tests/sim.ts'));
+  const { AccountSim, birthRecoveryOf } = await import(path.join(contract, 'src/tests/sim.ts'));
   const { softwarePasskey, TEST_ORIGIN } = await import(path.join(contract, 'src/tests/p256-fixtures.ts'));
   const {
     deviceAtId, deviceEnrolmentEntry, JubjubDevice, K256Device, JubjubGrantee, K256Grantee,
@@ -17,20 +17,19 @@ export async function accountFixtures(contract, captureCalls, runtime) {
   const { signAuthenticationIssue, signAuthenticationUse } = await import(path.join(contract, 'src/wallet/authentication-grant.ts'));
   const {
     TemporaryBootstrapKey, createSignedBootstrapRecord, retainBootstrapCredential,
-    prepareSignedBootstrapActivation, signedBootstrapActivationArgs,
+    prepareSignedBootstrapActivation, signedBootCommitment, signedBootstrapActivationArgs,
   } = await import(path.join(contract, 'src/wallet/signed-bootstrap.ts'));
   const { generateEncKeyPair } = await import(path.join(contract, 'src/wallet/inbox.ts'));
 
   const bytes = (n = 32) => new Uint8Array(randomBytes(n));
   // Signed passkey activation needs its own dormant account and temporary key.
   const bootstrap = softwarePasskey(), key = TemporaryBootstrapKey.generate(), network = bytes();
-  const boot = pureCircuits.derive_signed_boot_commitment(network, key.Q, bootstrap.policy);
-  const dormant = await AccountSim.createDormant({
-    initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: bytes(64), vetoWindowSeconds: 60n,
-    bootstrapMode: 1n, bootstrapNetwork: network,
-  }, boot);
+  const recovery = { initialRecoveryPk: JubjubDevice.generate().pk, initialWrap: bytes(64), vetoWindowSeconds: 60n };
+  const birthRecovery = birthRecoveryOf(recovery);
+  const boot = signedBootCommitment(network, key.Q, bootstrap.policy, birthRecovery);
+  const dormant = await AccountSim.createDormant({ ...recovery, bootstrapMode: 1n, bootstrapNetwork: network }, boot);
   captureCalls(dormant.impure);
-  const record = createSignedBootstrapRecord(network, dormant.address, boot, key.Q, bootstrap.policy);
+  const record = createSignedBootstrapRecord(network, dormant.address, boot, key.Q, bootstrap.policy, birthRecovery);
   retainBootstrapCredential(record, { credentialId: bytes(), pk: bootstrap.pk });
   const approval = await prepareSignedBootstrapActivation(record, key, bootstrap.assertion);
   await dormant.call('activate_initial_passkey', ...signedBootstrapActivationArgs(approval));

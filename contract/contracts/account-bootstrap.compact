@@ -12,14 +12,18 @@ export pure circuit derive_bootstrap_network(
   ]);
 }
 
+// Binds the constructor's recovery inputs, so the approvals over boot do not
+// activate an account deployed with a different recovery key, wrap or veto window.
 export pure circuit derive_signed_boot_commitment(
-  network: Bytes<32>, temporary_pk: JubjubPoint, policy: WebAuthnPolicy
+  network: Bytes<32>, temporary_pk: JubjubPoint, policy: WebAuthnPolicy,
+  birth_recovery_key_hash: Bytes<32>, birth_recovery_wrap: Bytes<64>, birth_veto_window: Uint<64>
 ): Bytes<32> {
   // Exact-length tags have no NUL suffix. Version 1 fixes scheme 2 (P-256)
   // and profile 1 (wa-json134-or-chrome243); callers cannot select fallbacks.
-  return persistentHash<[Bytes<21>, Uint<16>, Bytes<32>, JubjubPoint, Uint<8>, Uint<16>, WebAuthnPolicy]>([
-    pad(21, "mip-0013:boot:key[v1]"), 1 as Uint<16>, network, temporary_pk,
-    2 as Uint<8>, 1 as Uint<16>, policy
+  return persistentHash<[Bytes<21>, Uint<16>, Bytes<32>, JubjubPoint, Uint<8>, Uint<16>, WebAuthnPolicy, Bytes<32>, Bytes<64>, Uint<64>]>([
+    pad(21, "mip-0013:boot:key[v2]"), 1 as Uint<16>, network, temporary_pk,
+    2 as Uint<8>, 1 as Uint<16>, policy,
+    birth_recovery_key_hash, birth_recovery_wrap, birth_veto_window
   ]);
 }
 
@@ -85,8 +89,11 @@ export circuit activate_initial_passkey(
   assert(device_nonces.isEmpty(), "bootstrap requires an empty nonce map");
   require_bootstrap_jubjub_point(temporary_pk);
   require_bootstrap_jubjub_point(sig_r);
-  assert(derive_signed_boot_commitment(bootstrap_network, temporary_pk, policy) == boot,
-         "boot commitment mismatch");
+  // Dormant accounts still hold their constructor recovery settings: changing
+  // them takes a device, or a finalised recovery that sets booted.
+  assert(derive_signed_boot_commitment(
+    bootstrap_network, temporary_pk, policy, recovery_key_hash, recovery_wrap, veto_window
+  ) == boot, "boot commitment mismatch");
   const intent = derive_signed_boot_intent(
     bootstrap_network, kernel.self(), boot, pk, policy, device_epoch, 0
   );

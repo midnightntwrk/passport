@@ -52,7 +52,8 @@ import {
   verifiedFixedAccountNetwork, assertBootstrapNetwork, assertBootstrapRegistrationAllowed, createSignedBootstrapRecord,
   deriveBootstrapNetwork, readStoredBootstrapNetwork, storeBootstrapNetwork, type StoredBootstrapNetwork,
   prepareSignedBootstrapActivation, retainBootstrapCredential, signedBootstrapActivationArgs,
-  signedBootstrapPolicy, validateRetainedApproval, type BootstrapCredential, type BootstrapNetworkConfig,
+  signedBootCommitment, signedBootstrapPolicy, validateRetainedApproval,
+  type BirthRecoverySettings, type BootstrapCredential, type BootstrapNetworkConfig,
   type RetainedSignedBootstrapApproval, type SignedBootstrapRecord, type TemporaryBootstrapKey,
 } from './signed-bootstrap.js';
 import {
@@ -200,7 +201,7 @@ export interface RecoveryBirth {
   vetoWindowSeconds: bigint;
 }
 
-function recoveryAtBirth(recovery?: RecoveryBirth) {
+function recoveryAtBirth(recovery?: RecoveryBirth): BirthRecoverySettings {
   // Without caller-supplied recovery, discard a fresh secret. Recovery then
   // requires a live device to publish a session after deployment.
   const { recoveryPk, wrap, vetoWindowSeconds } = recovery ?? {
@@ -212,6 +213,11 @@ function recoveryAtBirth(recovery?: RecoveryBirth) {
   // locally, before either deployment can submit its first wave.
   const point = checkedJubjubPoint(recoveryPk, 'birth recovery key');
   return { keyHash: recoveryKeyHash(point.toAffine()), wrap, vetoWindowSeconds };
+}
+
+function hasBirthRecovery(state: Ledger, birth: BirthRecoverySettings): boolean {
+  return equalBytes(state.recovery_key_hash, birth.keyHash) && equalBytes(state.recovery_wrap, birth.wrap) &&
+    state.veto_window === birth.vetoWindowSeconds;
 }
 
 export interface DeployOptions {
@@ -261,6 +267,8 @@ export interface SignedBootstrapSession {
    * an existing approval is reused without requesting another assertion. */
   approve(provider?: AssertionProvider): Promise<RetainedSignedBootstrapApproval>;
   activate(): Promise<CustodyAccount>;
+  /** Resolves false while the account is dormant and matches the record.
+   * Check this before sharing the address of an account someone else deployed. */
   inspect(): Promise<boolean>;
 }
 
@@ -630,7 +638,7 @@ export class CustodyAccount {
     const policy = signedBootstrapPolicy(options.rpId, options.origin);
     const configuration = structuredClone(options.network);
     const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
-    const boot = pureCircuits.derive_signed_boot_commitment(network, temporaryKey.Q, policy);
+    const boot = signedBootCommitment(network, temporaryKey.Q, policy, birth);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const initialPrivateState = { ...emptyCoinStore(encKeys.secretKey), deploymentNetwork: storeBootstrapNetwork(configuration) };
@@ -639,7 +647,7 @@ export class CustodyAccount {
         firstArm: 'p256', args: [boot, encKeys.publicKey, birth.keyHash, birth.wrap, birth.vetoWindowSeconds, 1n, network, network],
         privateStateId, initialPrivateState, retireAuthority: options.retireAuthority,
         onPrepared: async checkpoint => {
-          record = createSignedBootstrapRecord(network, addressToBytes(checkpoint.address), boot, temporaryKey.Q, policy);
+          record = createSignedBootstrapRecord(network, addressToBytes(checkpoint.address), boot, temporaryKey.Q, policy, birth);
           record.deployment = checkpoint;
           await options.persist(record);
         },
@@ -664,10 +672,11 @@ export class CustodyAccount {
     const configuration = structuredClone(options.network);
     const network = assertBootstrapNetwork(configuration, await options.observeNetwork());
     if (!equalBytes(network, record.network)) throw new Error('bootstrap record network mismatch');
-    createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
+    createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy, record.birthRecovery);
     const birth = readAccountLedger(ContractState.deserialize(record.deployment.initialState).data);
     accountExecutable(compiledContract);
     if (birth.bootstrap_mode !== 1n || !equalBytes(birth.bootstrap_network, network) || !equalBytes(birth.boot, record.boot) ||
+        !hasBirthRecovery(birth, record.birthRecovery) ||
         birth.booted || birth.device_count !== 0n || birth.devices.size() !== 0n || birth.device_epoch !== 0n || !birth.device_nonces.isEmpty()) {
       throw new Error('bootstrap record does not match deployment constructor state');
     }
@@ -712,6 +721,7 @@ export class CustodyAccount {
           state.device_count !== 0n || state.device_epoch !== 0n || !state.device_nonces.isEmpty() || state.devices.size() !== 0n) {
         throw new Error('account is no longer the expected dormant bootstrap');
       }
+      if (!hasBirthRecovery(state, record.birthRecovery)) throw new Error('account recovery settings do not match the onboarding record');
     };
     const complete = async (state: Ledger, recheck = check,
       onObservationFailure?: (error: unknown) => never): Promise<boolean> => {
@@ -877,7 +887,11 @@ export class CustodyAccount {
         if (!await complete(await check())) throw new Error('activation not yet confirmed; retain approval and inspect state before retry');
         return this;
       },
-      inspect: async () => complete(await check()),
+      inspect: async () => {
+        const state = await check();
+        if (!state.booted) dormant(state);
+        return complete(state);
+      },
     };
   }
 

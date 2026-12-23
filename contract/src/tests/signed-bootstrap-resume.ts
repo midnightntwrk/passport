@@ -19,21 +19,21 @@ import { emptyCoinStore } from '../wallet/witnesses.js';
 import {
   TemporaryBootstrapKey, createSignedBootstrapRecord, deriveBootstrapNetwork,
   retainBootstrapCredential, prepareSignedBootstrapActivation, signedBootstrapActivationArgs,
-  serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord,
+  serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, signedBootCommitment,
 } from '../wallet/signed-bootstrap.js';
-import { AccountSim } from './sim.js';
+import { AccountSim, birthRecoveryOf, type SimOptions } from './sim.js';
 import { softwarePasskey, TEST_RP, TEST_ORIGIN } from './p256-fixtures.js';
 
 const bytes = (n = 32) => new Uint8Array(randomBytes(n));
-async function fixture() {
+async function fixture(deployed: Partial<Pick<SimOptions, 'initialRecoveryPk' | 'initialWrap' | 'vetoWindowSeconds'>> = {}) {
   const credential = softwarePasskey(), temporary = TemporaryBootstrapKey.generate(), recovery = JubjubDevice.generate();
   const passkey = { ...credential, device: deviceAtId(credential.device, 0n) };
   const config = { caip2Id: 'midnight:undeployed', genesisHash: bytes(), anchorHeight: 1n, anchorHash: bytes() };
   const network = deriveBootstrapNetwork(config);
-  const boot = pureCircuits.derive_signed_boot_commitment(network, temporary.Q, passkey.policy);
-  const sim = await AccountSim.createDormant({ bootstrapMode: 1n, bootstrapNetwork: network,
-    initialRecoveryPk: recovery.pk, initialWrap: bytes(64), vetoWindowSeconds: 1n }, boot);
-  const record = createSignedBootstrapRecord(network, sim.address, boot, temporary.Q, passkey.policy);
+  const chosen = { initialRecoveryPk: recovery.pk, initialWrap: bytes(64), vetoWindowSeconds: 1n }, birth = birthRecoveryOf(chosen);
+  const boot = signedBootCommitment(network, temporary.Q, passkey.policy, birth);
+  const sim = await AccountSim.createDormant({ bootstrapMode: 1n, bootstrapNetwork: network, ...chosen, ...deployed }, boot);
+  const record = createSignedBootstrapRecord(network, sim.address, boot, temporary.Q, passkey.policy, birth);
   retainBootstrapCredential(record, { credentialId: bytes(), pk: passkey.pk });
   const approval = await prepareSignedBootstrapActivation(record, temporary, passkey.assertion);
   const savedBeforeSubmission = serializeSignedBootstrapRecord(record);
@@ -42,7 +42,7 @@ async function fixture() {
   const activate = () => call('activate_initial_passkey', ...signedBootstrapActivationArgs(approval));
   const activateDifferentTarget = async () => {
     const other = softwarePasskey();
-    const alternative = createSignedBootstrapRecord(network, sim.address, boot, temporary.Q, passkey.policy);
+    const alternative = createSignedBootstrapRecord(network, sim.address, boot, temporary.Q, passkey.policy, birth);
     retainBootstrapCredential(alternative, { credentialId: bytes(), pk: other.pk });
     const competing = await prepareSignedBootstrapActivation(alternative, temporary, other.assertion);
     await call('activate_initial_passkey', ...signedBootstrapActivationArgs(competing)); return other;
@@ -60,6 +60,11 @@ async function fixture() {
     await call('deposit_unshielded', color, 10n);
     const auth = await passkey.device.sign(p256Challenges.withdrawUnshielded(sim.callContext(), passkey.pk, color, 1n, recipient), useCounter++);
     await call('withdraw_unshielded_with_p256', color, 1n, { bytes: recipient }, ...authArgs(auth));
+  };
+  const publishRecovery = async () => {
+    const next = JubjubDevice.generate().pk, session = bytes(), phi: [bigint, bigint, bigint, bigint] = [1n, 0n, 0n, 0n], wrap = bytes(64);
+    const auth = await passkey.device.sign(p256Challenges.publishRecoverySession(sim.callContext(), passkey.pk, next, session, phi, 1n, wrap), useCounter++);
+    await call('publish_recovery_session_with_p256', next, session, ...phi, 1n, wrap, ...authArgs(auth));
   };
   const recover = async () => {
     await sim.recoverSubmit(recovery, JubjubDevice.generate(), JubjubDevice.generate().pk, BigInt(sim.now));
@@ -98,7 +103,7 @@ async function fixture() {
       persist: async r => { seen.persisted++; await persist?.(r); } };
     return { record, seen, account, options, session: account.signedBootstrapSession(record, options) };
   };
-  return { sim, passkey, temporary, history, call, activate, activateDifferentTarget, addDevice, withdraw, recover, resume };
+  return { sim, passkey, temporary, recovery, history, call, activate, activateDifferentTarget, addDevice, withdraw, publishRecovery, recover, resume };
 }
 
 for (const [name, reply, expectedId] of [
@@ -439,6 +444,46 @@ for (const failure of ['network', 'deployment', 'activation', 'recovery'] as con
     assert.equal(r.record.credential, undefined); assert.equal(r.seen.persisted, 0);
   });
 }
+
+for (const [name, deployed] of [
+  ['recovery key', { initialRecoveryPk: JubjubDevice.generate().pk }],
+  ['recovery wrap', { initialWrap: bytes(64) }],
+  ['veto window', { vetoWindowSeconds: 0n }],
+] as const) {
+  test(`onboarding stops at an account deployed with another ${name}`, async () => {
+    const f = await fixture(deployed), mismatch = /account recovery settings do not match the onboarding record/;
+    let assertions = 0;
+    const r = f.resume(undefined, undefined, async challenge => { assertions++; return f.passkey.assertion(challenge); });
+    await assert.rejects(() => r.session.inspect(), mismatch);
+    await assert.rejects(() => r.session.activate(), mismatch);
+    await assert.rejects(() => r.session.approve(), mismatch);
+    const credential = r.record.credential!;
+    delete r.record.credential; delete r.record.approval;
+    await assert.rejects(() => r.session.registerBrowserCredential('test'), mismatch);
+    await assert.rejects(() => r.session.retainCredential(credential), mismatch);
+    assert.equal(r.record.credential, undefined); assert.equal(assertions, 0);
+    assert.deepEqual(r.seen, { histories: 0, registered: 0, persisted: 0, submitted: 0, erased: 0 });
+  });
+}
+
+test('inspection resolves false for a matching dormant account and rejects a replaced boot commitment', async () => {
+  const f = await fixture(), r = f.resume();
+  assert.equal(await r.session.inspect(), false);
+  await f.sim.recoverSubmit(f.recovery, JubjubDevice.generate(), JubjubDevice.generate().pk, BigInt(f.sim.now));
+  assert.equal(await r.session.inspect(), false, 'a pending recovery leaves the birth settings in place');
+  assert.equal(r.seen.persisted, 0); assert.equal(r.record.retired, undefined);
+  r.account.ledgerState = async () => ({ ...f.sim.ledger(), boot: bytes() });
+  await assert.rejects(() => r.session.inspect(), /no longer the expected dormant bootstrap/);
+});
+
+test('completion survives a recovery session published after activation', async () => {
+  const f = await fixture(); await f.activate(); await f.publishRecovery();
+  const r = f.resume();
+  assert.notDeepEqual(f.sim.ledger().recovery_key_hash, r.record.birthRecovery.keyHash);
+  assert.equal(await r.session.inspect(), true);
+  assert.equal(await r.session.activate(), r.account);
+  assert.equal(r.record.retired, true); assert.equal(r.seen.submitted, 0);
+});
 
 test('external credential retention verifies the dormant deployment before persisting', async () => {
   const f = await fixture(), r = f.resume(), credential = r.record.credential!;

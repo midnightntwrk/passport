@@ -38,6 +38,7 @@ import {
 } from '../wallet/witnesses.js';
 import { authArgs, deviceCallContext, deviceAtId, JubjubDevice, jubjubChallenges, type CallContext, type ChallengeBuilder, type EnrolledDevice } from '../wallet/signer.js';
 import { hexToBytes } from '../wallet/hex.js';
+import type { BirthRecoverySettings } from '../wallet/signed-bootstrap.js';
 import { readAccountLedger } from '../wallet/account-ledger.js';
 
 export interface SimOptions {
@@ -49,6 +50,11 @@ export interface SimOptions {
   bootstrapMode?: bigint;
   bootstrapNetwork?: Uint8Array;
   networkContext?: Uint8Array;
+}
+
+/** The recovery inputs createDormant passes to the constructor. */
+export function birthRecoveryOf(opts: Pick<SimOptions, 'initialRecoveryPk' | 'initialWrap' | 'vetoWindowSeconds'>): BirthRecoverySettings {
+  return { keyHash: recoveryKeyHash(opts.initialRecoveryPk), wrap: opts.initialWrap, vetoWindowSeconds: opts.vetoWindowSeconds };
 }
 
 export class AccountSim {

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { Contract, pureCircuits as c } from '../wallet/contract.js';
+import { Contract } from '../wallet/contract.js';
 import { makeWitnesses } from '../wallet/witnesses.js';
 import { allCircuits, planWaves, VERIFIER_BYTE_BUDGET } from '../wallet/wave-deploy.js';
 import { CustodyAccount } from '../wallet/account.js';
@@ -14,7 +14,8 @@ import {
   TemporaryBootstrapKey, deriveBootstrapNetwork, assertBootstrapNetwork, fixedAccountNetwork,
   createSignedBootstrapRecord, retainBootstrapCredential, assertBootstrapRegistrationAllowed,
   discardUnapprovedBootstrapCredential, prepareSignedBootstrapActivation, signedBootstrapActivationArgs,
-  serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, validateRetainedApproval,
+  serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, signedBootCommitment, validateRetainedApproval,
+  type BirthRecoverySettings,
 } from '../wallet/signed-bootstrap.js';
 import { createBrowserCredential } from '../wallet/webauthn.js';
 import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
@@ -23,9 +24,10 @@ const bytes = (n = 32) => new Uint8Array(randomBytes(n));
 const config = { caip2Id: 'midnight:undeployed', genesisHash: bytes(), anchorHeight: 17n, anchorHash: bytes() };
 function fixture() {
   const key = TemporaryBootstrapKey.generate(), passkey = softwarePasskey(), N = deriveBootstrapNetwork(config);
-  const boot = c.derive_signed_boot_commitment(N, key.Q, passkey.policy);
-  const record = createSignedBootstrapRecord(N, bytes(), boot, key.Q, passkey.policy);
-  return { key, passkey, record };
+  const birthRecovery = { keyHash: bytes(), wrap: bytes(64), vetoWindowSeconds: 259_200n };
+  const boot = signedBootCommitment(N, key.Q, passkey.policy, birthRecovery);
+  const record = createSignedBootstrapRecord(N, bytes(), boot, key.Q, passkey.policy, birthRecovery);
+  return { key, passkey, record, birthRecovery };
 }
 const retain = (f: ReturnType<typeof fixture>) => retainBootstrapCredential(f.record, { credentialId: bytes(41), pk: f.passkey.pk });
 
@@ -69,7 +71,7 @@ test('bootstrap records reject invalid temporary keys before checking their comm
     { x: 0n, y: 1n }, { x: 0n, y: FQ - 1n },
     { x: FQ - record.Q.x, y: FQ - record.Q.y }, { x: 1n, y: 1n },
   ]) {
-    assert.throws(() => createSignedBootstrapRecord(record.network, record.address, record.boot, Q, record.policy),
+    assert.throws(() => createSignedBootstrapRecord(record.network, record.address, record.boot, Q, record.policy, record.birthRecovery),
       /invalid temporary Jubjub point/);
   }
 });
@@ -232,6 +234,7 @@ test('B10: serializer whitelists public metadata and drops injected secret prope
   await prepareSignedBootstrapActivation(f.record, f.key, f.passkey.assertion);
   const marker = 'secret-value-must-not-be-persisted';
   Object.assign(f.record, { secret: marker });
+  Object.assign(f.record.birthRecovery, { recoverySecret: marker });
   Object.assign(f.record.credential!, { privateKey: marker });
   Object.assign(f.record.approval!, { privateKey: marker });
   Object.assign(f.record.approval!.assertion, { privateKey: marker });
@@ -257,7 +260,66 @@ test('B03/B06/B10: imported records reject altered context, target and noncanoni
     assert.throws(() => validateRetainedApproval(changed));
     assert.throws(() => serializeSignedBootstrapRecord(changed));
   }
-  assert.throws(() => deserializeSignedBootstrapRecord(valid.replace('"version":1', '"version":2')), /version/);
+  for (const version of [1, 3]) {
+    assert.throws(() => deserializeSignedBootstrapRecord(valid.replace('"version":2', `"version":${version}`)), /version/);
+  }
+});
+
+test('bootstrap records keep their own copy of the birth recovery settings across serialization', () => {
+  const { record, birthRecovery } = fixture(), chosen = structuredClone(birthRecovery);
+  birthRecovery.keyHash[0] ^= 1; birthRecovery.wrap[0] ^= 1; birthRecovery.vetoWindowSeconds = 0n;
+  assert.deepEqual(record.birthRecovery, chosen);
+  assert.deepEqual(deserializeSignedBootstrapRecord(serializeSignedBootstrapRecord(record)).birthRecovery, chosen);
+});
+
+for (const [field, change] of Object.entries({
+  keyHash: b => { b.keyHash[0] ^= 1; },
+  wrap: b => { b.wrap[63] ^= 1; },
+  vetoWindowSeconds: b => { b.vetoWindowSeconds = 0n; },
+} satisfies Record<string, (b: BirthRecoverySettings) => void>)) {
+  test(`a changed birth ${field} invalidates the record and its retained approval`, async () => {
+    const f = fixture(); retain(f);
+    await prepareSignedBootstrapActivation(f.record, f.key, f.passkey.assertion);
+    const saved = serializeSignedBootstrapRecord(f.record);
+    const json = JSON.parse(saved), imported = deserializeSignedBootstrapRecord(saved);
+    change(imported.birthRecovery);
+    assert.throws(() => validateRetainedApproval(imported), /bootstrap commitment mismatch/);
+    assert.throws(() => serializeSignedBootstrapRecord(imported), /bootstrap commitment mismatch/);
+    json.birthRecovery[field] = field === 'vetoWindowSeconds' ? { bigint: '0' }
+      : { bytes: Buffer.from(imported.birthRecovery[field as 'keyHash' | 'wrap']).toString('hex') };
+    assert.throws(() => deserializeSignedBootstrapRecord(JSON.stringify(json)), /bootstrap commitment mismatch/);
+    delete json.birthRecovery[field];
+    assert.throws(() => deserializeSignedBootstrapRecord(JSON.stringify(json)), /birth recovery (key hash|wrap) must contain|birth veto window is outside Uint64/);
+  });
+
+  test(`a birth ${field} changed during the assertion is never approved`, async () => {
+    const f = fixture(); retain(f);
+    let approvals = 0;
+    const original = f.key.approve.bind(f.key);
+    f.key.approve = (...args) => { approvals++; return original(...args); };
+    await assert.rejects(() => prepareSignedBootstrapActivation(f.record, f.key, async challenge => {
+      change(f.record.birthRecovery);
+      return f.passkey.assertion(challenge);
+    }), /bootstrap commitment mismatch/);
+    assert.equal(approvals, 0); assert.equal(f.record.approval, undefined);
+  });
+}
+
+test('bootstrap records reject missing or malformed birth recovery settings', () => {
+  const { record } = fixture(), { birthRecovery: birth } = record;
+  for (const [invalid, message] of [
+    [undefined, /birth recovery key hash must contain 32 bytes/],
+    [{ ...birth, keyHash: bytes(31) }, /birth recovery key hash must contain 32 bytes/],
+    [{ ...birth, wrap: bytes(63) }, /birth recovery wrap must contain 64 bytes/],
+    [{ ...birth, vetoWindowSeconds: -1n }, /birth veto window is outside Uint64/],
+    [{ ...birth, vetoWindowSeconds: 1n << 64n }, /birth veto window is outside Uint64/],
+    [{ ...birth, vetoWindowSeconds: 60 as unknown as bigint }, /birth veto window is outside Uint64/],
+  ] as const) {
+    assert.throws(() => createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy, invalid as BirthRecoverySettings), message);
+  }
+  const json = JSON.parse(serializeSignedBootstrapRecord(record));
+  delete json.birthRecovery;
+  assert.throws(() => deserializeSignedBootstrapRecord(JSON.stringify(json)), /birth recovery key hash must contain 32 bytes/);
 });
 
 test('B01/B11: browser transport uses raw address user.id and passes known IDs as exclusions', async () => {

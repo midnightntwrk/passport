@@ -24,7 +24,10 @@ import { recoveryKeyHash } from '../wallet/recovery-gate.js';
 import { readAccountLedger } from '../wallet/account-ledger.js';
 import { k256DeviceEnvelopeError as deviceEnvelopeError, k256DeviceReportingEnvelope } from './k256-fixtures.js';
 import { TEST_RP, TEST_ORIGIN } from './p256-fixtures.js';
-import { TemporaryBootstrapKey } from '../wallet/signed-bootstrap.js';
+import {
+  TemporaryBootstrapKey, createSignedBootstrapRecord, deriveBootstrapNetwork, deserializeSignedBootstrapRecord,
+  serializeSignedBootstrapRecord, signedBootCommitment, signedBootstrapPolicy,
+} from '../wallet/signed-bootstrap.js';
 import { JubjubDevice, K256Device } from '../wallet/signer.js';
 
 const immediate = { observationTimeoutMs: 0, pollIntervalMs: 1 };
@@ -272,12 +275,13 @@ for (const mode of ['fixed', 'passkey'] as const) for (const supplied of [true, 
     const recovery = supplied ? { recoveryPk: new JubjubDevice(23n).pk, wrap: new Uint8Array(64).fill(5), vetoWindowSeconds: 77n } : undefined;
     const enc = generateEncKeyPair();
     const f = transport();
+    const saved: string[] = [];
     f.setSubmit(async () => { throw new Error('captured deployment'); });
     const deploy = mode === 'fixed'
       ? CustodyAccount.deployDormant(f.providers, compiled, JubjubDevice.generate(), enc, { recovery })
       : CustodyAccount.deployPasskeyDormant(f.providers, compiled, TemporaryBootstrapKey.generate(), enc, {
         recovery, network, rpId: TEST_RP, origin: TEST_ORIGIN, observeNetwork: async () => network,
-        verifyDeployment: async () => {}, persist: async () => {},
+        verifyDeployment: async () => {}, persist: async record => { saved.push(serializeSignedBootstrapRecord(record)); },
       });
     await assert.rejects(deploy, error => error instanceof ProviderFailedError &&
       error.method === 'submitTx' && String(error.cause).includes('captured deployment'));
@@ -292,6 +296,12 @@ for (const mode of ['fixed', 'passkey'] as const) for (const supplied of [true, 
     assert.deepEqual(birth.recovery_wrap, recovery?.wrap ?? new Uint8Array(64));
     assert.equal(birth.recovery_key_hash.length, 32);
     assert.ok(birth.recovery_key_hash.some(byte => byte !== 0));
+    assert.equal(saved.length, mode === 'passkey' ? 1 : 0);
+    if (mode === 'passkey') {
+      const record = deserializeSignedBootstrapRecord(saved[0]);
+      assert.deepEqual(record.birthRecovery, { keyHash: birth.recovery_key_hash, wrap: birth.recovery_wrap, vetoWindowSeconds: birth.veto_window });
+      assert.deepEqual(record.boot, birth.boot);
+    }
     if (recovery) {
       const { recoveryPk } = recovery;
       const digest = recoveryKeyHash(recoveryPk);
@@ -303,6 +313,31 @@ for (const mode of ['fixed', 'passkey'] as const) for (const supplied of [true, 
     }
   });
 }
+
+for (const [name, change] of [
+  ['matching recovery settings', {}],
+  ['another recovery key hash', { keyHash: new Uint8Array(32).fill(41) }],
+  ['another recovery wrap', { wrap: new Uint8Array(64).fill(43) }],
+  ['another veto window', { vetoWindowSeconds: 0n }],
+] as const) test(`B11: passkey deployment resume checks a checkpoint with ${name} before contacting providers`, async () => {
+  const chosen = { keyHash: new Uint8Array(32).fill(3), wrap: new Uint8Array(64).fill(5), vetoWindowSeconds: 60n };
+  const deployed = { ...chosen, ...change };
+  const genesis = new Uint8Array(32).fill(1), config = { caip2Id: 'midnight:undeployed', genesisHash: genesis, anchorHeight: 0n, anchorHash: genesis };
+  const key = TemporaryBootstrapKey.generate(), policy = signedBootstrapPolicy(TEST_RP, TEST_ORIGIN), network = deriveBootstrapNetwork(config);
+  const boot = signedBootCommitment(network, key.Q, policy, chosen);
+  const birth = await new Contract(makeWitnesses()).initialState(createConstructorContext(emptyCoinStore(), { bytes: new Uint8Array(32) }),
+    boot, new Uint8Array(32), deployed.keyHash, deployed.wrap, deployed.vetoWindowSeconds, 1n, network, network);
+  const address = '07'.repeat(32);
+  const record = createSignedBootstrapRecord(network, new Uint8Array(32).fill(7), boot, key.Q, policy, chosen);
+  record.deployment = { version: 1, address, initialState: birth.currentContractState.serialize(), deploymentIntent: new Uint8Array(),
+    privateStateId: 'birth-recovery-test', firstArm: 'p256', retireAuthority: true };
+  const reached = new Error('reached the deployment intent');
+  const providers = { get config() { throw reached; }, privateStateProvider: {} };
+  await assert.rejects(CustodyAccount.resumePasskeyDeployment(providers, compiledAccount, record, {
+    network: config, rpId: TEST_RP, origin: TEST_ORIGIN, observeNetwork: async () => config,
+    verifyDeployment: async () => {}, persist: async () => {},
+  }, key), name === 'matching recovery settings' ? error => error === reached : /does not match deployment constructor state/);
+});
 
 const compiledAccount = CompiledContract.make('account', Contract).pipe(CompiledContract.withWitnesses(makeWitnesses()),
   CompiledContract.withCompiledFileAssets(fileURLToPath(new URL('../../contracts/managed/account/', import.meta.url))));
