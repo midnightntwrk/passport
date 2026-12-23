@@ -107,6 +107,8 @@ append to the inbox can still conflict.
   authority. Replacing a coin, successor, time bound or signed revision
   requires a fresh approval. The high-level methods may ask for a new
   signature. They do not generally retry budget failures automatically.
+  `recoverCancel` is the exception: see
+  [rebuilding a recovery veto](#rebuilding-a-recovery-veto).
 * Resolve unknown outcomes by transaction ID before resubmission. Check
   final status, charged fees and resulting balances and nonces. In particular,
   monitor the pending revision and deadline until a veto is confirmed.
@@ -118,6 +120,147 @@ in a transaction, and use finalised block, transaction and call positions
 for order. Read the revisions directly. [Design and regression evidence](DEPOSIT-FRESHNESS.md)
 and [MIP compatibility](../docs/deposit-freshness-mip.md) describe the
 schema change and remaining limitations.
+
+### Rebuilding a recovery veto
+
+`recoverCancel` signs once. After an attempt the node recorded as
+`FailEntirely` or `FailFallible`, it reads the ledger at that receipt's
+block, because the indexer's latest read can lag behind it. If nothing
+the approval was signed over has moved, it builds, proves and submits
+the cancel again with the same approval. A record with any other status
+is an unknown outcome and is rethrown.
+
+- It rebuilds up to 8 times by default (`maxRebuilds`). A recorded
+  failure is charged ([node evidence](DEPOSIT-FRESHNESS.md#transcript-and-node-evidence)),
+  so up to 9 attempts can each cost a fee. A higher cap is opt-in.
+- The cap limits charged attempts. It does not bound what a depositor
+  can force. The most rebuilds of one pending call in any offline
+  campaign was 6 on accounts whose stored 32-byte cells do not end in
+  a zero byte, and 7 on a fresh account where one cell is forced to
+  ([gas campaigns](#gas-campaigns-offline)). No ceiling is shown: in
+  the long campaign of 4,000 shielded deposits followed by 4,000 of
+  new colors, the sixth rebuild came at deposit 4,007 of 8,000, and
+  nothing shows it was the last.
+- A recorded failure carries no reason, so the wallet cannot tell a gas
+  failure from a read conflict. It rebuilds after either.
+- It rethrows a refused or dropped submission, a timeout and a
+  connection error unchanged, without a rebuild. Midnight JS passes a
+  node refusal on as a plain error whose only signal is its message text.
+- Each attempt runs inside the DUST retry. A refusal classed as a DUST
+  race is retried within that attempt, so one attempt can build and
+  submit the cancel more than once.
+- In the [node run](DEPOSIT-FRESHNESS.md#transcript-and-node-evidence),
+  a cancel was recorded as `FailFallible` and charged. A local replay of
+  the same proof ran out of gas budget. So the cancel runs in the
+  fallible segment.
+- Every other high-level method makes one attempt, apart from the DUST
+  retry.
+
+| Error | Thrown when | What the caller does |
+|---|---|---|
+| `CallRebuildExhausted` | Every attempt up to the cap was recorded as failed. At the last failed attempt's block the device's epoch, nonce and entry and the recovery revision were unchanged, so the approval is unconsumed. | Call `recoverCancel` again, which reads the ledger and asks the device to sign again, or pass a higher `maxRebuilds`. |
+| `CallApprovalConsumed` | After a recorded failure, something the approval was signed over moved. `change` names it. Nothing is resubmitted. | Act on `change` as listed below. |
+| `CallGuardFailed` | The ledger at the failed attempt's block could not be read: the read threw, or the receipt named no block. The error carries the failed attempt, the read error and the transaction IDs so far. | Call `recoverCancel` again once the indexer answers. |
+
+`change` is checked in this order:
+
+- `'epoch'`: a recovery was finalised and the device set replaced.
+  This device is no longer enrolled and cannot cancel.
+- `'removed'`: the device was removed. If `pending_recovery` is true,
+  cancel with a device that is still enrolled.
+- `'nonce'`: the device's nonce moved. This device's own landed cancel
+  reports `'nonce'`. Read `pending_recovery`. If it is true, a recovery
+  is pending now, so call `recoverCancel` again.
+- `'entry'`: the device's rolling entry changed. Read `pending_recovery`
+  and call `recoverCancel` again if it is true.
+- `'revision'`: the approval is unconsumed but `recovery_revision` moved
+  under it. Another device's veto landed, possibly followed by a new
+  publication or submission. Read `pending_recovery` and call
+  `recoverCancel` again if it is true.
+
+### Gas campaigns (offline)
+
+A deposit that grows the balance map or the inbox can move a pending
+call's storage cost outside the gas it declared. `test:deposit-gas`
+replays this over many deposits. Nothing below has run on a node.
+
+- Under its initial ledger parameters the installed ledger builder
+  declares 1.2× the measured read and compute time, truncated. It
+  declares the bytes written plus a fifth of any net growth (written
+  minus deleted, rounded up), and 95% of the bytes deleted (rounded
+  down). This is [`gas_heuristic`](https://github.com/midnightntwrk/midnight-ledger/blob/ledger-9.1.0.2/ledger/src/construct.rs#L889-L918)
+  at tag `ledger-9.1.0.2`. `test:deposit-gas` pins it.
+- The declared deletion is a credit. A credit above what the call
+  actually deletes is rejected (the test claims one byte more). So a
+  deposit can force a rebuild by lowering what a pending call deletes as
+  well as by raising what it writes. The tests below assert both.
+- A call that deletes at least as much as it writes gets no margin on
+  written bytes, so one extra written byte forces a rebuild. The test
+  asserts this on the first build of every campaign: the recovery cancel
+  on a fresh and on a seasoned account, and the owner withdrawal on a
+  fresh account.
+- `npm run test:deposit-gas`: on a fresh account, 300 deposits of new
+  colors force 1 rebuild of a pending recovery cancel (after deposit 1)
+  and 6 of a pending owner withdrawal (after deposits 1, 8, 9, 29, 133
+  and 245). 40 shielded deposits force 1 rebuild of a pending cancel
+  (after deposit 1). At the first rebuild of both fresh-account cancel
+  campaigns, the stale call's declared written bytes and its declared
+  deletion credit each fail on their own. On an account with four
+  colors and four inbox entries, a
+  pending cancel is rebuilt twice over 40 shielded deposits (3, 9) and
+  twice over 40 of new colors (2, 7). 80 alternating deposits force 4
+  (3, 14, 15, 17), and 40 shielded deposits followed by 40 of new
+  colors force 4 (3, 9, 45, 47). The default campaigns assert every
+  rebuild position.
+- A separate test, "a first non-zero inbox entry fails a fresh
+  account's pending cancel on its deletion credit alone", asserts that
+  after one non-zero inbox entry the cancel's full declared gas fails,
+  declared time with unbounded bytes lands, declared written bytes
+  alone land, and the declared deletion credit alone fails. The
+  campaigns' inbox entries are all zero. Which dimension fails depends
+  on the entry's content.
+- `npm run test:deposit-gas-long` (manual, outside CI) runs the default
+  tests, then each campaign of 4,000 or 8,000 deposits in a process of
+  its own, because the runtime's WASM memory grows across campaigns in
+  one process. One full run (20 tests in 8 processes) takes about half
+  an hour on a lightly loaded 8-core machine, with about 2 GB peak in
+  the largest process. On a fresh
+  account, 4,000 deposits force 1 rebuild of a pending cancel (after
+  deposit 1), whether new colors, new colors sharing a 30-byte prefix
+  or shielded. On the account with existing entries, 4,000 new colors
+  force 2 (2, 7), 4,000 shielded deposits force 4 (3, 9, 336, 3,992),
+  8,000 alternating deposits force 4 (3, 14, 15, 17), and 4,000
+  shielded deposits followed by 4,000 of new colors force 6 (3, 9, 336,
+  3,992, 4,005, 4,007). The long campaigns also assert every rebuild
+  position.
+- At every rebuild of every default and long campaign, the test
+  asserts that the stale call lands with its declared time and
+  unbounded bytes, and does not land with its declared bytes and
+  unbounded time. No rebuild in these campaigns was caused by read or
+  compute time.
+- A separate test asserts the recovery cancel's bytes at nine `round`
+  values from 9 to 65,536. On a fresh account the written and deleted
+  bytes each step by 2 as `round` grows (written 1,820 to 1,826). On
+  the account with existing entries the cancel writes and deletes 180
+  bytes at each of them.
+- The byte figures and rebuild positions above are for accounts whose
+  stored random 32-byte cells do not end in a zero byte: `enc_key`,
+  `recovery_key_hash`, the device's entry before and after the pending
+  call, and a pending recovery's `pending_entry` and
+  `pending_recovery_key_hash`. About 1 random cell in 256 ends in one.
+  The fixtures redraw until none does.
+- One such cell ending in one zero byte takes 4 bytes off what a fresh
+  account's recovery cancel writes, deletes or both. A test forces
+  each cell in turn, except `enc_key`, and asserts the bytes at
+  `round` 9: 1,816 written and 1,956 deleted for `recovery_key_hash`,
+  1,816 and 1,960 for the device entry the call stores, and 1,820 and
+  1,956 for the device entry it replaces, `pending_entry` and
+  `pending_recovery_key_hash`, against 1,820 and 1,960 with none.
+- With the device entry the call stores forced to end in one zero
+  byte, 300 deposits of new colors force 7 rebuilds of a fresh
+  account's pending owner withdrawal (after deposits 1, 8, 9, 29, 63,
+  133 and 245), one more than the 6 above. The effect on the long
+  campaigns is not measured.
 
 ## Unshielded contract payments
 
@@ -1247,6 +1390,9 @@ npm run test:input-validation
 npm run test:device-reconnection
 npm run test:grant-preflight
 npm run test:k256-device-envelope
+npm run test:deposit-concurrency
+npm run test:deposit-gas
+npm run test:rebuild-wallet
 npm run test:toolchain-offline
 npm run test:grants-offline
 npm run test:grants-capability-offline
@@ -1321,6 +1467,11 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:p256-grants`, `test:p256-grant-refusals` | Full-account spending and separate restricted refusal fixture from 23 October. |
 | `test:recovery-offline`, `test:recovery-sim`, `test:recovery` | Client scheme/codec, simulator and localnet recovery layers respectively; latest node evidence includes two finalisations and grant invalidation/reissue. |
 | `test:deposit-freshness`, `test:deposit-freshness-localnet` | [Prepared calls across deposits](DEPOSIT-FRESHNESS.md), including genuine conflicts and state-growth limits. |
+| `test:deposit-concurrency` | Transcript replay of calls built before deposits and settling after them. Extends `test:deposit-freshness` with the recovery cancel on each arm before 5 chained deposits, one of them a new color. Adds recovery session publication, viewing-key rotation, and unshielded deposits of different colors in either order. |
+| `test:deposit-gas` | [Gas campaigns](#gas-campaigns-offline) against a pending call under the gas the ledger builder declares. Offline, initial ledger parameters. |
+| `test:deposit-gas-long` | Manual, outside CI. The `test:deposit-gas` tests, then each 4,000- and 8,000-deposit campaign in a process of its own. About half an hour. |
+| `test:rebuild-wallet` | [`recoverCancel` rebuilding](#rebuilding-a-recovery-veto) after stubbed recorded failures on the JubJub, k256 and P-256 arms, each typed error, and rethrowing a refusal without a rebuild. Error shapes are hand-built from the installed SDK source. None was captured from a node. |
+| `test:gas-retry-localnet` | Manual, outside every CI lane, not run for this change. Tries to force a gas failure of a pending recovery cancel with deposits, then records the attempt's status, fee and segment, or the node's refusal, and whether the wallet rebuilt it. PASS needs the offline prediction of the fallible segment, a `FailFallible` record of the held cancel with its segment `SegmentFail`, the device nonce unchanged at that block, a `SucceedEntirely` receipt for the transaction the wallet returned, the device nonce moved once and no recovery pending at that receipt's block, and both receipts at or below the node's finalised height. Otherwise the verdict is PARTIAL with a reason (`failed-not-fallible`, `segment-missing`, `segment-not-failed`, `unpredicted-failure`, `refused-not-rebuilt`, `landing-unconfirmed`, `landing-state`, `not-final`) or FAIL. A run may end without a gas failure. It requires `EVIDENCE_DIR` and exits before any network access when it is unset. |
 | `test:device-recovery-localnet` | Check all schema 10 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
 | `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario fails if an ID planted by a removed device stays live. |
 

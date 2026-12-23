@@ -26,9 +26,11 @@ import { hasLiveGrantIssuer, readAccountLedger } from './account-ledger.js';
 import { checkAccountBundle } from './account-bundle.js';
 export { ContractPaymentFailed, ContractPaymentOutcomeUnknown, ContractPaymentStaleState } from './unshielded-contract-payment.js';
 import { isDustRace, isNodeRefusal, isSubmissionFailure, submitWithDustRetry } from './dust-retry.js';
+export { CallApprovalConsumed, CallGuardFailed, CallRebuildExhausted, type ApprovalChange, type RebuildOptions } from './rebuild.js';
+import { rebuildSettings, submitWithRebuild, type ApprovalChange, type FailedBlock, type RebuildOptions } from './rebuild.js';
 import { prepareContractPayment, requirePaymentOperation } from './unshielded-contract-payment.js';
 import { findDeployedContract } from '@midnightntwrk/midnight-js-contracts';
-import type { ContractStateRead, PositionedRecord } from '@midnightntwrk/midnight-js-types';
+import type { BlockHashConfig, ContractStateRead, PositionedRecord } from '@midnightntwrk/midnight-js-types';
 import { ContractState } from '@midnight-ntwrk/compact-runtime';
 import { catchError, defer, filter, firstValueFrom, map, timeout, type Observable } from 'rxjs';
 
@@ -303,6 +305,11 @@ export interface UnknownDeviceRemovalResult {
   removed: DeviceRemovalResult[];
   /** Live IDs enrolled after the plan's snapshot. */
   remaining: bigint[];
+}
+
+export interface RecoverCancelResult extends TxResult {
+  /** Failed attempts rebuilt before this one landed. */
+  rebuilds: number;
 }
 
 /** JSON-safe allocation observed before submission. It is not a receipt. */
@@ -959,9 +966,10 @@ export class CustodyAccount {
 
   // ── Ledger reads ──────────────────────────────────────────────────────────
 
-  async ledgerState(): Promise<Ledger> {
-    const state = await queryContractState(this.providers.publicDataProvider, this.address);
-    if (!state) throw new Error(`no contract state found at ${this.address}`);
+  /** The ledger at the indexer's latest block, or at `at`. */
+  async ledgerState(at?: BlockHashConfig): Promise<Ledger> {
+    const state = await queryContractState(this.providers.publicDataProvider, this.address, ...(at ? [at] : []));
+    if (!state) throw new Error(`no contract state found at ${this.address}${at ? ` in block ${at.blockHash}` : ''}`);
     return readAccountLedger(state.data);
   }
 
@@ -1599,8 +1607,7 @@ export class CustodyAccount {
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges)
         .withdrawUnshieldedToContract(ctx, device.pk, pay.color, amount, pay.recipient), counter);
     const result = await pay.submit(authArgs(auth), async current => {
-      if (current.device_epoch !== epoch || !current.device_nonces.member(deviceId) ||
-          current.device_nonces.lookup(deviceId) !== ctx.authNonce || !entryMatcher(current, deviceId)?.(entry)) {
+      if (deviceApprovalChange(current, deviceId, epoch, ctx.authNonce, entry)) {
         throw new Error('device authorisation changed before payment submission');
       }
     });
@@ -2080,18 +2087,42 @@ export class CustodyAccount {
     return { txId: txId(r) };
   }
 
-  /** Veto a pending recovery (recovery MIP section 6 step 5), device-gated
-   *  on any owner arm. */
-  async recoverCancel(device: EnrolledDevice): Promise<TxResult> {
+  /**
+   * Veto a pending recovery (recovery MIP section 6 step 5), device-gated on
+   * any owner arm. Signs once. After an attempt the node recorded as failed,
+   * rebuilds while the state the approval is signed over is unchanged, up to
+   * `maxRebuilds` times (default 8: a cap of 9 charged attempts, not a
+   * bound on what deposits can force). Each attempt runs inside the DUST
+   * retry, so it can build more than once. Other refusals and transport
+   * errors are rethrown unchanged. The local counter advances on success only.
+   * - CallRebuildExhausted: the approval is unconsumed; call again.
+   * - CallApprovalConsumed: `change` names what moved. After 'epoch' or
+   *   'removed' this device is no longer enrolled. After any other change,
+   *   call again if `pending_recovery` is true.
+   * - CallGuardFailed: the ledger at the failed attempt's block could not be
+   *   read; nothing was resubmitted.
+   */
+  async recoverCancel(device: EnrolledDevice, options: RebuildOptions = {}): Promise<RecoverCancelResult> {
+    const deviceId = checkedDeviceId(device.deviceId);
+    const settings = rebuildSettings(options, 8);
     const ctx = await this.callContext(device);
-    const { counter, epoch } = await this.requireUseCounter(device, {}, ctx.snapshot);
+    const { counter, epoch, entry } = await this.requireUseCounter(device, {}, ctx.snapshot);
     const auth = device.arm === 'jubjub'
       ? device.sign(jubjubChallenges.recoverCancel(ctx, device.pk), counter)
       : await device.sign((device.arm === 'p256' ? p256Challenges : k256Challenges).recoverCancel(ctx, device.pk), counter);
     const name = `recover_cancel_with_${auth.arm}`;
-    const r = await submitWithDustRetry(name, () => this.dispatch(name, ...authArgs(auth)));
+    const approvalChange = async ({ blockHash }: FailedBlock): Promise<ApprovalChange | undefined> => {
+      // At the failed receipt's block: the indexer's latest read can lag behind it.
+      const current = await this.ledgerState({ type: 'blockHash', blockHash });
+      // The challenge also binds the signing-time recovery revision. Checked
+      // after the device's own fields, so this device's landed cancel stays 'nonce'.
+      return deviceApprovalChange(current, deviceId, epoch, ctx.authNonce, entry)
+        ?? (current.recovery_revision !== ctx.snapshot.recovery_revision ? 'revision' : undefined);
+    };
+    const { result, rebuilds } = await submitWithRebuild(name, () => this.dispatch(name, ...authArgs(auth)),
+      approvalChange, { ...options, ...settings });
     this.advanceCounter(device, counter, epoch);
-    return { txId: txId(r) };
+    return { txId: txId(result), rebuilds };
   }
 
   /** Finalise a recovery whose veto window has closed (permissionless). */
@@ -2587,6 +2618,16 @@ function liveIds(state: Ledger): bigint[] {
   const ids: bigint[] = [];
   for (const [id] of state.devices) ids.push(id);
   return ids.sort((a, b) => Number(a - b));
+}
+
+/** The first device field a device approval is signed over that differs in `current`, or undefined. */
+export function deviceApprovalChange(current: Ledger, deviceId: bigint, epoch: bigint, authNonce: bigint,
+  entry: Uint8Array): Exclude<ApprovalChange, 'revision'> | undefined {
+  if (current.device_epoch !== epoch) return 'epoch';
+  const matches = entryMatcher(current, deviceId);
+  if (!matches || !current.device_nonces.member(deviceId)) return 'removed';
+  if (current.device_nonces.lookup(deviceId) !== authNonce) return 'nonce';
+  return matches(entry) ? undefined : 'entry';
 }
 
 function deviceIdForEntry(state: Ledger, entry: Uint8Array): bigint {

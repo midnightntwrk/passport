@@ -17,6 +17,7 @@ import {
   CompactTypeUnsignedInteger,
   type EncodedZswapLocalState,
   StateValue,
+  type CallProofData,
   createConstructorContext,
   createCircuitContext,
   sampleContractAddress,
@@ -49,6 +50,13 @@ export interface SimOptions {
   bootstrapMode?: bigint;
   bootstrapNetwork?: Uint8Array;
   networkContext?: Uint8Array;
+}
+
+export interface Prepared {
+  circuit: string;
+  /** The state the call was built on. */
+  snapshot: ChargedState;
+  frame: CallProofData;
 }
 
 export class AccountSim {
@@ -143,6 +151,37 @@ export class AccountSim {
       this.privateState = r.context.callContext.currentPrivateState;
     }
     return r.result;
+  }
+
+  /** Build a call on the current state without applying it. See replay.ts. */
+  async prepare(circuit: string, ...args: unknown[]): Promise<Prepared> {
+    const r = await this.impure[circuit](createCircuitContext<CoinStorePrivateState>({
+      circuitId: circuit,
+      contractAddress: this.addressHex,
+      coinPublicKeyOrZswapState: this.coinPk,
+      contractState: this.state,
+      privateState: this.privateState,
+      time: this.now,
+    }), ...args);
+    const trace = r.context.callProofDataTrace;
+    if (trace.length !== 1) throw new Error(`${circuit} produced ${trace.length} call frames`);
+    return { circuit, snapshot: this.state, frame: trace[0] };
+  }
+
+  /** Sign as the initial device and build a seam-gated JubJub call without applying it. */
+  async prepareApproval(
+    circuit: string,
+    build: (ctx: CallContext, device: JubjubDevice) => ChallengeBuilder,
+    args: unknown[],
+  ): Promise<Prepared> {
+    const device = this.device;
+    const auth = device.sign(build(this.callContext(device), device), this.counters.get(device) ?? 0n);
+    return this.prepare(`${circuit}_with_jubjub`, ...args, ...authArgs(auth));
+  }
+
+  /** Take a replayed state as the account's state. */
+  adopt(state: ChargedState): void {
+    this.state = state;
   }
 
   ledger(): Ledger {
