@@ -42,11 +42,11 @@ sequenceDiagram
 
     Bearer->>Client: Create account
     Client->>Client: Verify network configuration, generate temporary b and Q
-    Note over Client: Prepare viewing/recovery inputs independently of passkey<br/>Commit Q, network and predetermined policy into B<br/>Protect onboarding record locally
+    Note over Client: Prepare viewing/recovery inputs independently of passkey<br/>Commit Q, network, predetermined policy and recovery settings into B<br/>Protect onboarding record locally
     Client->>Client: Run constructor locally (no constructor ZK proof)
     Client->>Ledger: Fund and deploy, then finish verifier installation waves
     Ledger-->>Client: Confirm address A, initial state and verifier roster
-    Client->>Client: Check trusted artefacts, B, network, and maintenance posture
+    Client->>Client: Check trusted artefacts, B, recovery settings, network, and maintenance posture
     Client->>Auth: Create ES256 passkey with user.id = raw 32 bytes of A
     Auth-->>Bearer: Request approval
     Bearer-->>Auth: Approve
@@ -102,6 +102,13 @@ that assertion. The reference client sets the user handle during registration.
 Its later return helps locate the account. Possession of the handle grants no
 authority to activate the account or use a device.
 
+The stored commitment includes the birth recovery key hash, wrap and veto
+window. The circuit recomputes it from the account's recovery cells, so both
+signatures also approve the recovery settings. The client compares those cells
+with the values it generated before it shares the address. Until activation, the
+holder of the birth recovery secret can recover the account and anything sent
+to it, and the circuit cannot prevent that.
+
 Network configuration is checked by the client and bound by the circuit.
 The current kernel does not authenticate the chain identity to the contract;
 an identical-state clone with an identical configured domain remains outside
@@ -112,7 +119,7 @@ instance and the actual deployed verifier relations before approving.
 
 | Checkpoint | Persist / next action |
 |---|---|
-| Before deployment | Protect the temporary scalar `b` separately. The serialised onboarding record holds public `Q`, commitment, policy, network domain, and deployment context. Keep the maintenance key and viewing state in durable protected storage. |
+| Before deployment | Protect the temporary scalar `b` separately. The serialised onboarding record holds public `Q`, commitment, policy, birth recovery settings, network domain, and deployment context. Keep the maintenance key and viewing state in durable protected storage. |
 | Deployment prepared or submitted | Persist the exact randomised deployment intent before first submission. On resume, look up its address, verify installed keys against trusted artefacts, finish missing waves, and check the maintenance posture. Rebuilding the intent could yield a different address. |
 | Credential created | Persist credential ID and public key against this account and policy before the browser's trial assertion. Resume with that credential after interruption. Only an explicit discard of an unapproved candidate permits registration of a replacement. |
 | Activation assertion validated | Sign `I` only after checking the passkey assertion over its activation challenge. The browser registration trial checks profile compatibility on a separate random challenge. |

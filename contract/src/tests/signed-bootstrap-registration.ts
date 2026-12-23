@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPublicKey, randomBytes } from 'node:crypto';
 import { CustodyAccount, type SignedBootstrapClientOptions } from '../wallet/account.js';
-import { pureCircuits } from '../wallet/contract.js';
 import {
-  TemporaryBootstrapKey, createSignedBootstrapRecord, deriveBootstrapNetwork, retainBootstrapCredential, signedBootstrapPolicy,
+  TemporaryBootstrapKey, createSignedBootstrapRecord, deriveBootstrapNetwork, retainBootstrapCredential, signedBootCommitment, signedBootstrapPolicy,
 } from '../wallet/signed-bootstrap.js';
 import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
+
+const birthRecovery = { keyHash: new Uint8Array(randomBytes(32)), wrap: new Uint8Array(randomBytes(64)), vetoWindowSeconds: 259_200n };
 
 test('B01: signed bootstrap preflights exact-host RP and secure origins before deploying', async () => {
   assert.equal(signedBootstrapPolicy('passport.test', 'https://passport.test').origin.length, 21);
@@ -32,8 +33,8 @@ test('B11: sessions share a registration reservation and recheck metadata after 
   const networkConfig = { caip2Id: 'midnight:undeployed', genesisHash: new Uint8Array(randomBytes(32)),
     anchorHeight: 1n, anchorHash: new Uint8Array(randomBytes(32)) };
   const network = deriveBootstrapNetwork(networkConfig), address = new Uint8Array(randomBytes(32));
-  const boot = pureCircuits.derive_signed_boot_commitment(network, key.Q, passkey.policy);
-  const record = createSignedBootstrapRecord(network, address, boot, key.Q, passkey.policy);
+  const boot = signedBootCommitment(network, key.Q, passkey.policy, birthRecovery);
+  const record = createSignedBootstrapRecord(network, address, boot, key.Q, passkey.policy, birthRecovery);
   const credential = { credentialId: new Uint8Array(randomBytes(32)), pk: passkey.pk };
   let resumeObservation!: () => void, observationStarted!: () => void;
   const observation = new Promise<void>(resolve => { resumeObservation = resolve; });
@@ -43,7 +44,8 @@ test('B11: sessions share a registration reservation and recheck metadata after 
     verifyDeployment: async () => {}, persist: async () => {} };
   const account = { address: Buffer.from(address).toString('hex'), addressBytes: address,
     ledgerState: async () => ({ bootstrap_mode: 1n, bootstrap_network: network, boot, booted: false,
-      device_count: 0n, device_epoch: 0n, device_nonces: { isEmpty: () => true }, devices: { size: () => 0n } }) } as unknown as CustodyAccount;
+      device_count: 0n, device_epoch: 0n, device_nonces: { isEmpty: () => true }, devices: { size: () => 0n },
+      recovery_key_hash: birthRecovery.keyHash, recovery_wrap: birthRecovery.wrap, veto_window: birthRecovery.vetoWindowSeconds }) } as unknown as CustodyAccount;
   const first = CustodyAccount.prototype.signedBootstrapSession.call(account, record, options, key);
   const second = CustodyAccount.prototype.signedBootstrapSession.call(account, record, options, key);
   const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
@@ -80,14 +82,15 @@ function registrationFixture() {
   const networkConfig = { caip2Id: 'midnight:undeployed', genesisHash: new Uint8Array(randomBytes(32)),
     anchorHeight: 1n, anchorHash: new Uint8Array(randomBytes(32)) };
   const network = deriveBootstrapNetwork(networkConfig), address = new Uint8Array(randomBytes(32));
-  const boot = pureCircuits.derive_signed_boot_commitment(network, key.Q, passkey.policy);
-  const record = createSignedBootstrapRecord(network, address, boot, key.Q, passkey.policy);
+  const boot = signedBootCommitment(network, key.Q, passkey.policy, birthRecovery);
+  const record = createSignedBootstrapRecord(network, address, boot, key.Q, passkey.policy, birthRecovery);
   const credential = { credentialId: new Uint8Array(randomBytes(32)), pk: passkey.pk };
   const options: SignedBootstrapClientOptions = { network: networkConfig, rpId: TEST_RP, origin: TEST_ORIGIN,
     observeNetwork: async () => networkConfig, verifyDeployment: async () => {}, persist: async () => {} };
   const account = { address: Buffer.from(address).toString('hex'), addressBytes: address,
     ledgerState: async () => ({ bootstrap_mode: 1n, bootstrap_network: network, boot, booted: false,
-      device_count: 0n, device_epoch: 0n, device_nonces: { isEmpty: () => true }, devices: { size: () => 0n } }) } as unknown as CustodyAccount;
+      device_count: 0n, device_epoch: 0n, device_nonces: { isEmpty: () => true }, devices: { size: () => 0n },
+      recovery_key_hash: birthRecovery.keyHash, recovery_wrap: birthRecovery.wrap, veto_window: birthRecovery.vetoWindowSeconds }) } as unknown as CustodyAccount;
   const session = () => CustodyAccount.prototype.signedBootstrapSession.call(account, record, options, key);
   return { passkey, key, networkConfig, record, credential, options, session };
 }

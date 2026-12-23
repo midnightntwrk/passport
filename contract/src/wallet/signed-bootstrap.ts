@@ -158,6 +158,17 @@ export class TemporaryBootstrapKey {
   }
 }
 
+/** The constructor's recovery inputs, as the user's client chose them. */
+export interface BirthRecoverySettings {
+  keyHash: Uint8Array;
+  wrap: Uint8Array;
+  vetoWindowSeconds: bigint;
+}
+
+export function signedBootCommitment(network: Uint8Array, Q: JubjubPoint, policy: WebAuthnPolicy, birth: BirthRecoverySettings): Uint8Array {
+  return pureCircuits.derive_signed_boot_commitment(network, Q, policy, birth.keyHash, birth.wrap, birth.vetoWindowSeconds);
+}
+
 export interface BootstrapCredential { credentialId: Uint8Array; pk: P256PublicKey }
 export interface RetainedSignedBootstrapApproval {
   intent: Uint8Array;
@@ -173,12 +184,15 @@ export interface RetainedSignedBootstrapApproval {
   assertion: WebAuthnAssertion;
 }
 export interface SignedBootstrapRecord {
-  version: 1;
+  version: 2;
   network: Uint8Array;
   address: Uint8Array;
   boot: Uint8Array;
   Q: JubjubPoint;
   policy: WebAuthnPolicy;
+  /** Take these from the user's client. The ledger shows only the key hash,
+   * not who holds the recovery secret. */
+  birthRecovery: BirthRecoverySettings;
   credential?: BootstrapCredential;
   approval?: RetainedSignedBootstrapApproval;
   /** Retain before waiting for finality when the transaction adapter provides it. */
@@ -189,13 +203,16 @@ export interface SignedBootstrapRecord {
 }
 
 export function createSignedBootstrapRecord(network: Uint8Array, address: Uint8Array, boot: Uint8Array,
-  Q: JubjubPoint, policy: WebAuthnPolicy): SignedBootstrapRecord {
+  Q: JubjubPoint, policy: WebAuthnPolicy, birthRecovery: BirthRecoverySettings): SignedBootstrapRecord {
   bytes(network, 32, 'network'); bytes(address, 32, 'account address'); bytes(boot, 32, 'boot');
   bytes(policy.rp_id_hash, 32, 'RP hash'); bytes(policy.origin, 21, 'origin');
+  bytes(birthRecovery?.keyHash, 32, 'birth recovery key hash'); bytes(birthRecovery.wrap, 64, 'birth recovery wrap');
+  uint64(birthRecovery.vetoWindowSeconds, 'birth veto window');
   const checkedQ = point(Q).toAffine();
   if (network.every(b => b === 0) || boot.every(b => b === 0)) throw new Error('signed bootstrap requires nonzero network and boot');
-  if (!equalBytes(pureCircuits.derive_signed_boot_commitment(network, checkedQ, policy), boot)) throw new Error('bootstrap commitment mismatch');
-  return { version: 1, network: new Uint8Array(network), address: new Uint8Array(address), boot: new Uint8Array(boot), Q: checkedQ, policy: copyPolicy(policy) };
+  if (!equalBytes(signedBootCommitment(network, checkedQ, policy, birthRecovery), boot)) throw new Error('bootstrap commitment mismatch');
+  return { version: 2, network: new Uint8Array(network), address: new Uint8Array(address), boot: new Uint8Array(boot), Q: checkedQ, policy: copyPolicy(policy),
+    birthRecovery: { keyHash: new Uint8Array(birthRecovery.keyHash), wrap: new Uint8Array(birthRecovery.wrap), vetoWindowSeconds: birthRecovery.vetoWindowSeconds } };
 }
 
 /** Check before calling an authenticator, including a different authenticator.
@@ -229,7 +246,7 @@ export async function prepareSignedBootstrapActivation(record: SignedBootstrapRe
   if (approving.has(record)) throw new Error('bootstrap approval already in progress');
   approving.add(record);
   try {
-  createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
+  createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy, record.birthRecovery);
   if (key.Q.x !== record.Q.x || key.Q.y !== record.Q.y) throw new Error('temporary key does not match deployment');
   const intent = signedBootstrapIntent(record);
   const before = serializeSignedBootstrapRecord(record);
@@ -248,7 +265,7 @@ export async function prepareSignedBootstrapActivation(record: SignedBootstrapRe
 export function validateRetainedApproval(record: SignedBootstrapRecord): void {
   const a = record.approval;
   if (!a) throw new Error('no retained activation approval');
-  createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
+  createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy, record.birthRecovery);
   if (!equalBytes(a.intent, signedBootstrapIntent(record)) || !equalBytes(a.network, record.network) ||
       !equalBytes(a.address, record.address) || !equalBytes(a.boot, record.boot) ||
       a.Q.x !== record.Q.x || a.Q.y !== record.Q.y || a.pk.x !== record.credential!.pk.x || a.pk.y !== record.credential!.pk.y ||
@@ -287,7 +304,7 @@ function copyDeployment(d: WaveDeploymentCheckpoint, address: Uint8Array): WaveD
     firstArm: d.firstArm, retireAuthority: d.retireAuthority };
 }
 export function serializeSignedBootstrapRecord(record: SignedBootstrapRecord): string {
-  const clean = createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
+  const clean = createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy, record.birthRecovery);
   if (record.credential) retainBootstrapCredential(clean, record.credential);
   if (record.approval) { validateRetainedApproval(record); clean.approval = copyApproval(record.approval); }
   if (record.transactionId !== undefined) clean.transactionId = record.transactionId;
@@ -304,10 +321,10 @@ export function deserializeSignedBootstrapRecord(json: string): SignedBootstrapR
     }
     return value;
   }) as SignedBootstrapRecord;
-  if (record.version !== 1 || (record.retired !== undefined && typeof record.retired !== 'boolean') ||
+  if (record.version !== 2 || (record.retired !== undefined && typeof record.retired !== 'boolean') ||
       (record.transactionId !== undefined && typeof record.transactionId !== 'string')) throw new Error('invalid bootstrap record version/metadata');
   // Reconstruct the allowlisted schema, rejecting malformed imported material.
-  const clean = createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy);
+  const clean = createSignedBootstrapRecord(record.network, record.address, record.boot, record.Q, record.policy, record.birthRecovery);
   if (record.credential) retainBootstrapCredential(clean, record.credential);
   if (record.approval) { clean.approval = record.approval; validateRetainedApproval(clean); clean.approval = copyApproval(record.approval); }
   clean.transactionId = record.transactionId; clean.retired = record.retired;

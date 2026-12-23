@@ -32,6 +32,7 @@ validation status, and required handling of existing deployments.
 a temporary Jubjub key before creating their first passkey. Registration
 uses the resulting address as WebAuthn `user.id`, and
 activation requires both a temporary-key approval and the passkey's assertion.
+Both approvals also bind the account's birth recovery settings.
 The [implementation and validation notes](SIGNED-BOOTSTRAP.md) describe
 the reference flow merged in [#216](https://github.com/midnightntwrk/passport/pull/216).
 Canonical MIP-0013 still specifies fixed-key bootstrap. The Passport merge
@@ -63,9 +64,9 @@ A schema 10 account deployed from an earlier revision keeps its original
 verifier keys unless a live maintenance authority replaces them.
 `spec_version` is 10 in every such revision. Compare verifier keys to tell
 them apart. Against the revision that made the
-[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 22 of the 73
-verifier keys differ: the 17 k256 owner circuits, k256 activation, and the
-four k256 spend-grant circuits. The
+[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 23 of the 73
+verifier keys differ: the 17 k256 owner circuits, k256 activation, the
+four k256 spend-grant circuits, and signed passkey activation. The
 [current roster](evidence/k256-device-envelope/README.md) records all 73.
 `connect` refuses an account whose installed verifier key differs from the
 wallet's, before it writes private state
