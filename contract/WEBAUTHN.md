@@ -87,14 +87,15 @@ supply a public key/credential ID from their RP registration service.
 This is not an attestation-verification service.
 
 Deploying an account with a `P256Device` as its initial device requests
-one trial assertion over a fresh random challenge before any transaction
-is built. Deployment proceeds only if the assertion verifies against the
-device's public key, RP hash and exact origin under this profile. The boot
-commitment fixes all three and activation checks the commitment only, so a
-credential that cannot assert for its configured RP ID would otherwise
-leave the account with no usable device. The check applies to every
-initial `P256Device`, including one whose credential
-`createBrowserCredential` has already tested.
+one trial signature, as device 0 over a fresh random challenge, before any
+transaction is built. The wallet verifies the result itself against the
+public key, RP hash and exact origin the device reports under this
+profile, and deploys only if it verifies. The boot commitment fixes all
+three and activation checks the commitment only, so a credential that
+cannot assert for its configured RP ID would otherwise leave the account
+with no usable device. The check applies to every initial `P256Device`,
+including one whose credential `createBrowserCredential` has already
+tested and one built by another version of this library.
 
 ```ts
 const credential = await createBrowserCredential(

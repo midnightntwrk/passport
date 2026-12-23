@@ -1,7 +1,8 @@
+import { p256 } from '@noble/curves/nist.js';
 import { approvalDomain, checkedDeviceId } from './approval.js';
 import { pureCircuits } from './contract.js';
 import {
-  assertionMaterial, webauthnPolicy, validateP256Key,
+  assertionMaterial, clientDataJSON, clientDataJSONChromeGrease, webauthnPolicy, validateP256Key,
   type AssertionProvider, type P256PublicKey, type WebAuthnPolicy,
 } from './webauthn.js';
 import type { CallContext, DeviceBinding, EnrolledDevice, GrantContext } from './signer.js';
@@ -48,17 +49,25 @@ export class P256Device {
   bootCommitment(salt: Uint8Array): Uint8Array {
     return pureCircuits.derive_boot_commitment_with_p256(salt, this.pk, this.policy);
   }
-  /** Request one assertion over a fresh challenge and check it against this
-   * key and policy. A boot commitment fixes both, so deployment calls this
-   * before it commits a credential that could not sign for the account. */
-  async trialAssertion(): Promise<void> {
-    await this.credential.sign(globalThis.crypto.getRandomValues(new Uint8Array(32)));
-  }
   sign(this: EnrolledDevice, challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation>;
   async sign(challenge: Uint8Array, useCounter: bigint): Promise<P256Authorisation> {
     const id = checkedDeviceId(this.deviceId);
     return { ...await this.credential.sign(pureCircuits.bind_device_challenge(id, challenge)), use_counter: useCounter, device_id: id };
   }
+}
+
+/** Request one signature over a fresh challenge and verify it here against
+ * the key and policy the device reports. A boot commitment fixes both, and a
+ * device object from another build may not check its own assertions. */
+export async function requireUsableP256Device(device: EnrolledDevice<P256Device>): Promise<void> {
+  const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const auth = await device.sign(challenge, 0n);
+  const bound = pureCircuits.bind_device_challenge(checkedDeviceId(device.deviceId), challenge);
+  assertionMaterial(bound, device.policy, device.pk, {
+    authenticatorData: auth.authenticator_data,
+    clientDataJSON: (auth.chrome_grease ? clientDataJSONChromeGrease : clientDataJSON)(bound, device.policy.origin),
+    signature: new p256.Signature(auth.sig.r, auth.sig.s).toBytes('der'),
+  });
 }
 
 const addr = (c: CallContext | GrantContext) => ({ bytes: c.contractAddress });

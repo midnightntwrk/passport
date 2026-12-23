@@ -45,7 +45,7 @@ import {
   type GrantRecord,
 } from './contract.js';
 import { checkedJubjubPoint } from './jubjub.js';
-import { P256Device } from './signer-p256.js';
+import { P256Device, requireUsableP256Device } from './signer-p256.js';
 import {
   browserAssertionProvider, createBrowserCredential, equalBytes,
   type AssertionProvider, type BrowserCredentialMetadata, type CreateCredentialOptions,
@@ -582,8 +582,8 @@ export class CustodyAccount {
     if (initialDevice.arm === 'k256') requireK256DeviceEnvelope(initialDevice);
     const birth = recoveryAtBirth(opts?.recovery);
     // Activation checks the commitment only, never a signature. Refuse a
-    // passkey that cannot assert under its own policy before deploying.
-    if (initialDevice.arm === 'p256') await initialDevice.trialAssertion();
+    // passkey that cannot sign under the policy it reports before deploying.
+    if (initialDevice.arm === 'p256') await requireUsableP256Device(deviceAtId(initialDevice, 0n));
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const network = await verifiedFixedAccountNetwork(providers, opts?.network);

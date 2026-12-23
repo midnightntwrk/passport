@@ -17,7 +17,7 @@ import {
   discardUnapprovedBootstrapCredential, prepareSignedBootstrapActivation, signedBootstrapActivationArgs,
   serializeSignedBootstrapRecord, deserializeSignedBootstrapRecord, validateRetainedApproval,
 } from '../wallet/signed-bootstrap.js';
-import { createBrowserCredential } from '../wallet/webauthn.js';
+import { createBrowserCredential, parseES256Signature, webauthnPolicy, type AssertionProvider } from '../wallet/webauthn.js';
 import { softwarePasskey, sha256, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
 
 const bytes = (n = 32) => new Uint8Array(randomBytes(n));
@@ -64,7 +64,7 @@ for (const mode of ['fixed key', 'passkey'] as const) {
   });
 }
 
-test('legacy P-256 deployment requires a trial assertion under the committed policy before contacting providers', async () => {
+test('legacy P-256 deployment verifies a trial signature under the reported key and policy before contacting providers', async () => {
   const origin = 'https://demo.test.com', credentialRp = 'demo.test.com', f = softwarePasskey();
   const networkRead = new Error('reached network verification');
   let networkReads = 0;
@@ -82,24 +82,37 @@ test('legacy P-256 deployment requires a trial assertion under the committed pol
     });
   };
   const refuse = async (): Promise<never> => { throw new DOMException('RP ID is not valid for this origin', 'SecurityError'); };
-  for (const [name, device, expected] of [
-    ['browser refuses the RP ID', new P256Device(f.pk, 'com', origin, refuse), { name: 'SecurityError' }],
-    ['assertion carries another RP ID', new P256Device(f.pk, 'com', origin, assertFor(credentialRp)), /RP mismatch/],
-    ['assertion signed by another key', new P256Device(f.pk, credentialRp, origin, assertFor(credentialRp, softwarePasskey())), /invalid WebAuthn ES256 signature/],
+  const device = (rpId: string, assertion: AssertionProvider = refuse) => new P256Device(f.pk, rpId, origin, assertion);
+  // A device from another build: sign returns the authenticator's fields unchecked.
+  const unchecked = (reported: P256Device, assertion: AssertionProvider, bind = c.bind_device_challenge): P256Device =>
+    Object.create(reported, { sign: { async value(challenge: Uint8Array, use_counter: bigint) {
+      const a = await assertion(bind(0n, challenge));
+      return { arm: 'p256', pk: reported.pk, policy: reported.policy, authenticator_data: a.authenticatorData,
+        sig: parseES256Signature(a.signature), chrome_grease: false, use_counter, device_id: 0n };
+    } } });
+  const good = device(credentialRp, assertFor(credentialRp));
+  for (const [name, initial, expected] of [
+    ['browser refuses the RP ID', device('com'), { name: 'SecurityError' }],
+    ['adapter receives another RP ID', device('com', assertFor(credentialRp)), /RP mismatch/],
+    ['unchecked assertion carries another RP ID', unchecked(device('com'), assertFor(credentialRp)), /RP mismatch/],
+    ['unchecked assertion is signed by another key', unchecked(device(credentialRp), assertFor(credentialRp, softwarePasskey())), /invalid WebAuthn ES256 signature/],
+    ['unchecked assertion is over another challenge', unchecked(device(credentialRp), assertFor(credentialRp), () => bytes()), /invalid WebAuthn ES256 signature/],
+    ['device reports a policy its credential does not sign under', Object.create(good, { policy: { value: webauthnPolicy('com', origin) } }), /RP mismatch/],
   ] as const) {
     for (const deploy of [CustodyAccount.deploy, CustodyAccount.deployDormant]) {
-      await assert.rejects(deploy(providers, {}, deviceAtId(device, 0n), generateEncKeyPair()), expected, name);
+      await assert.rejects(deploy(providers, {}, deviceAtId(initial, 0n), generateEncKeyPair()), expected, name);
     }
   }
   assert.equal(networkReads, 0);
-  challenges.length = 0;
-  const usable = deviceAtId(new P256Device(f.pk, credentialRp, origin, assertFor(credentialRp)), 0n);
-  for (const deploy of [CustodyAccount.deploy, CustodyAccount.deployDormant]) {
-    await assert.rejects(deploy(providers, {}, usable, generateEncKeyPair()), error => error === networkRead);
+  for (const usable of [good, unchecked(device(credentialRp), assertFor(credentialRp))]) {
+    challenges.length = 0;
+    for (const deploy of [CustodyAccount.deploy, CustodyAccount.deployDormant]) {
+      await assert.rejects(deploy(providers, {}, deviceAtId(usable, 0n), generateEncKeyPair()), error => error === networkRead);
+    }
+    assert.deepEqual(challenges.map(challenge => challenge.length), [32, 32]);
+    assert.notDeepEqual(challenges[0], challenges[1]);
   }
-  assert.equal(networkReads, 2);
-  assert.deepEqual(challenges.map(challenge => challenge.length), [32, 32]);
-  assert.notDeepEqual(challenges[0], challenges[1]);
+  assert.equal(networkReads, 4);
 });
 
 test('bootstrap records reject invalid temporary keys before checking their commitment', () => {
