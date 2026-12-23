@@ -87,6 +87,7 @@ import {
   k256Challenges,
   p256Challenges,
   authArgs,
+  requireK256DeviceEnvelope,
   deviceAtId, deviceEnrolmentEntry, deviceInnerEntry, checkedDeviceId, type EnrolledDevice,
   jubjubGrantChallenges,
   k256GrantChallenges,
@@ -569,6 +570,9 @@ export class CustodyAccount {
     activate: (device: AnyDevice, salt: Uint8Array) => Promise<unknown>;
     finish: () => CustodyAccount;
   }> {
+    // The device derives its own boot commitment, and a device from another
+    // build may not check its envelope.
+    if (initialDevice.arm === 'k256') requireK256DeviceEnvelope(initialDevice);
     const birth = recoveryAtBirth(opts?.recovery);
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
@@ -1663,7 +1667,8 @@ export class CustodyAccount {
     return { ...result, device: enrolled };
   }
 
-  /** Cross-client enrolment takes the inner entry at the current epoch. */
+  /** Cross-client enrolment takes the inner entry at the current epoch.
+   *  The entry is opaque, so its envelope cannot be checked here. */
   async addDeviceEntry(device: EnrolledDevice, newEntry: Uint8Array,
     options?: DeviceEnrolmentOptions): Promise<DeviceEnrolmentResult> {
     return this.enrolDevice(device, new Uint8Array(newEntry), await this.ledgerState(), options);
@@ -1708,7 +1713,8 @@ export class CustodyAccount {
     return this.submitRotationProposal(device, entry, state, options);
   }
 
-  /** Cross-client handoff sends only the inner entry at the live epoch, counter zero. */
+  /** Cross-client handoff sends only the inner entry at the live epoch, counter zero.
+   *  The entry is opaque, so its envelope cannot be checked here. */
   async proposeRotationEntry(device: EnrolledDevice, entry: Uint8Array,
     options?: DeviceRotationOptions): Promise<DeviceEnrolmentResult> {
     const copy = new Uint8Array(entry);
@@ -2480,17 +2486,17 @@ export class CustodyAccount {
 }
 
 /**
- * The arm's activation arguments. The k256 activation takes the device's
- * envelope as a third argument, because the boot commitment and the entry it
- * derives both bind it (`derive_boot_commitment_with_k256(salt, pk,
- * envelope)`); the jubjub arm has no envelope. Passing only `(pk, salt)` on
- * the k256 arm fails before a transaction exists with
- * `activate_initial_device_with_k256: expected 4 arguments (as invoked from
- * Typescript), received 3`.
+ * The arm's activation arguments. The k256 activation takes the reserved
+ * envelope selector (0 for a device) as a third argument, because the boot
+ * commitment and the entry it derives both bind it
+ * (`derive_boot_commitment_with_k256(salt, pk, envelope)`); the jubjub arm
+ * has no envelope. Passing only `(pk, salt)` on the k256 arm fails before a
+ * transaction exists with `activate_initial_device_with_k256: expected 4
+ * arguments (as invoked from Typescript), received 3`.
  */
 function activationArgs(device: AnyDevice, salt: Uint8Array): unknown[] {
   if (device.arm === 'p256') return [device.pk, salt, device.policy];
-  return device.arm === 'k256' ? [device.pk, salt, device.envelope] : [device.pk, salt];
+  return device.arm === 'k256' ? [device.pk, salt, requireK256DeviceEnvelope(device)] : [device.pk, salt];
 }
 
 /* Read the slot once for an entire counter search. */

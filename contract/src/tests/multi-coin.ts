@@ -156,14 +156,14 @@ test('witness refuses an ambiguous store and a selected description changed afte
   assert.throws(() => makeWitnesses().held_coin({ privateState: changed } as any, colour), /changed|stale|match|selected/i);
 });
 
-type Profile = 'jubjub' | 'k256' | 'connector' | 'p256';
+type Profile = 'jubjub' | 'k256' | 'p256';
 type Mode = 'owner' | 'grant';
 type Twin = 'user' | 'contract';
 
 function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin = 'user') {
   const signer: any = mode === 'owner'
     ? deviceAtId(profile === 'jubjub' ? new JubjubDevice(31n) : profile === 'p256' ? softwarePasskey().device
-      : new K256Device(32n, profile === 'connector' ? 1n : 0n), 0n)
+      : new K256Device(32n), 0n)
     : profile === 'jubjub' ? new JubjubGrantee(33n) : profile === 'p256' ? softwarePasskey().grantee
       : new K256Grantee(34n);
   let state: CoinStorePrivateState = twoCoins();
@@ -252,7 +252,7 @@ function fixture(mode: Mode = 'owner', profile: Profile = 'jubjub', twin: Twin =
 }
 
 for (const mode of ['owner', 'grant'] as const) {
-  const profiles: Profile[] = mode === 'owner' ? ['jubjub', 'k256', 'connector', 'p256'] : ['jubjub', 'k256', 'p256'];
+  const profiles: Profile[] = ['jubjub', 'k256', 'p256'];
   for (const profile of profiles) for (const twin of ['user', 'contract'] as const) {
     test(`${mode} ${profile} ${twin}: explicit selection signs and consumes either same-colour coin`, async () => {
       for (const selected of [coin(1), coin(2, 20n)]) {

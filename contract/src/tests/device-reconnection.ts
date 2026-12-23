@@ -9,13 +9,14 @@ import {
   type DeviceCounterCursor, type DeviceCounterHint, type DeviceCounterSearchResult,
 } from '../wallet/account.js';
 import {
-  type AnyDevice, type EnrolledDevice, JubjubDevice, JubjubGrantee, K256Device, P256Device,
+  type EnrolledDevice, JubjubDevice, JubjubGrantee, K256Device, P256Device,
   authArgs, deviceAtId, deviceEnrolmentEntry, jubjubChallenges, openingOf, spendScope,
 } from '../wallet/signer.js';
 import { bytesToHex } from '../wallet/hex.js';
 import { pureCircuits } from '../wallet/contract.js';
 import { AccountSim } from './sim.js';
 import { emptyCoinStore } from '../wallet/witnesses.js';
+import { k256DeviceEnvelopeError as deviceEnvelopeError, k256DeviceReportingEnvelope } from './k256-fixtures.js';
 import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
 
 const MAX = (1n << 64n) - 1n;
@@ -103,30 +104,24 @@ test('a missing ID fails immediately and an unmatched live entry exhausts one se
   assert.equal(h.lookups(), 1);
 });
 
-test('full K256 envelopes and both P256 policy fields isolate cached counters', async () => {
+test('both P256 policy fields isolate cached counters', async () => {
   const passkey = softwarePasskey();
   const originVariant = new P256Device(passkey.pk, TEST_RP, 'http://localhost:8974', passkey.assertion);
   const rpVariant = new P256Device(passkey.pk, TEST_RP, TEST_ORIGIN, passkey.assertion);
   rpVariant.policy.rp_id_hash[0] ^= 1; // Entry derivation binds the complete opaque policy.
-  const groups: AnyDevice[][] = [
-    [new K256Device(13n, 0n), new K256Device(13n, 1n)],
-    [passkey.device, originVariant, rpVariant],
-  ];
-  for (const group of groups) {
-    const devices = group.map((device, i) => deviceAtId(device, BigInt(i)));
-    const h = membership();
-    devices.forEach((device, index) => h.put(device, BigInt(9 - index * 4)));
-    for (let turn = 0; turn < 2; turn++) {
-      for (const [index, device] of devices.entries()) {
-        const result = await h.account.discoverUseCounter(device);
-        assert.equal(result.status, 'found');
-        if (result.status === 'found') assert.equal(result.counter, BigInt(9 - index * 4));
-        if (turn) assert.equal(result.probes, 1);
-      }
+  const devices = [passkey.device, originVariant, rpVariant].map((device, i) => deviceAtId(device, BigInt(i)));
+  const h = membership();
+  devices.forEach((device, index) => h.put(device, BigInt(9 - index * 4)));
+  for (let turn = 0; turn < 2; turn++) {
+    for (const [index, device] of devices.entries()) {
+      const result = await h.account.discoverUseCounter(device);
+      assert.equal(result.status, 'found');
+      if (result.status === 'found') assert.equal(result.counter, BigInt(9 - index * 4));
+      if (turn) assert.equal(result.probes, 1);
     }
-    const hint = h.account.deviceCounterHint(devices[0])!;
-    await assert.rejects(() => h.account.discoverUseCounter(devices[1], { hint }), DeviceCounterCursorError);
   }
+  const hint = h.account.deviceCounterHint(devices[0])!;
+  await assert.rejects(() => h.account.discoverUseCounter(devices[1], { hint }), DeviceCounterCursorError);
 });
 
 test('stale high hints support both forward advancement and lower-counter resumption', async () => {
@@ -196,7 +191,7 @@ test('Uint64 end is bounded and never produces an overflowing cursor', async () 
 });
 
 test('legacy registration resets hints without assigning a signing profile', async () => {
-  const h = membership(), device = deviceAtId(new K256Device(18n, 1n), 0n);
+  const h = membership(), device = deviceAtId(softwarePasskey().device, 0n);
   const unrelated = deviceAtId(new JubjubDevice(25n), 1n);
   h.put(unrelated, 5000n);
   let found = await h.account.discoverUseCounter(unrelated);
@@ -381,10 +376,10 @@ test('lost ID discovery reports all copies, independent counters and retained is
   assert.deepEqual(recovered.matches, [{ deviceId: 0n, highestCounter: 0n, hasIssuedGrants: false }]);
 });
 
-test('lost ID discovery handles sparse IDs, counter limits and k256 envelopes', async () => {
+test('lost ID discovery handles sparse IDs and counter limits', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(44n).pk,
     initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
-  const account = simulationClient(sim), raw = K256Device.generateConnector();
+  const account = simulationClient(sim), raw = K256Device.generate();
   sim.setCounter('next_device_id', 65535n);
   const inner = deviceAtId(raw, 0n).entryAt(sim.address, 0n, MAX);
   await account.addDeviceEntry(sim.device, inner);
@@ -394,7 +389,6 @@ test('lost ID discovery handles sparse IDs, counter limits and k256 envelopes', 
   assert.equal(result.nextCounter, null);
   assert.deepEqual(result.matches, [{ deviceId: 65535n, highestCounter: MAX, hasIssuedGrants: false }]);
   assert.equal(await account.resolveUseCounter(deviceAtId(raw, 65535n), { maxProbes: 1 }), MAX);
-  assert.deepEqual((await account.findDeviceIds(new K256Device(raw.sk), options)).matches, []);
   for (const fromCounter of [-1n, MAX + 1n]) await assert.rejects(account.findDeviceIds(raw, { fromCounter }), /Uint64/);
   for (const maxCounters of [0, 1.5, 4097]) await assert.rejects(account.findDeviceIds(raw, { maxCounters }), /maxCounters/);
 });
@@ -439,7 +433,6 @@ test('rotation warns before either signature and cancellation never prompts for 
 const rotationProfiles = [
   ['Jubjub', JubjubDevice.generate],
   ['k256', K256Device.generate],
-  ['k256 connector', K256Device.generateConnector],
   ['P-256', () => softwarePasskey().device],
 ] as const;
 
@@ -639,4 +632,64 @@ test('local and external recovery reset a reused successor in the existing clien
     assert.deepEqual(sim.ledger().devices.lookup(0n), sim.device.entryAt(sim.address, 1n, 1n));
     assert.equal(account.deviceCounterHint(sim.device)?.epoch, '1');
   }
+});
+
+const reportingEnvelope1 = (secret: bigint) => k256DeviceReportingEnvelope(new K256Device(secret), 1n);
+const consent: DeviceRotationOptions = { confirm: () => true };
+
+for (const arm of ['jubjub', 'k256'] as const) {
+  test(`a ${arm} owner is not asked to sign for a k256 device that reports envelope 1`, async t => {
+    const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+    const account = simulationClient(sim);
+    const owner = arm === 'jubjub' ? sim.device : (await account.addDevice(sim.device, new K256Device(46n))).device;
+    const sign = t.mock.method(owner, 'sign'), before = sim.state.state.encode();
+    await assert.rejects(account.addDevice(owner, reportingEnvelope1(47n)), deviceEnvelopeError);
+    await assert.rejects(account.proposeRotation(owner, reportingEnvelope1(47n), consent), deviceEnvelopeError);
+    assert.equal(sign.mock.callCount(), 0);
+    assert.deepEqual(sim.state.state.encode(), before);
+
+    const { deviceId } = await account.addDevice(owner, new K256Device(47n));
+    await account.proposeRotation(owner, new K256Device(47n), consent);
+    assert.equal(sign.mock.callCount(), 2);
+    assert.equal(sim.ledger().devices.member(deviceId), true);
+    assert.equal(sim.ledger().pending_rotations.member(owner.deviceId), true);
+  });
+}
+
+test('a stored or pending k256 device that reports envelope 1 is not asked to sign', async t => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), key = new Uint8Array(32).fill(8);
+  const entry = pureCircuits.derive_device_entry_with_k256({ bytes: sim.address }, new K256Device(47n).pk, 1n, 0n, 0n);
+  const { deviceId } = await account.addDeviceEntry(sim.device, entry);
+  await account.proposeRotationEntry(sim.device, entry, consent);
+  const stored = deviceAtId(reportingEnvelope1(47n), deviceId), pending = deviceAtId(reportingEnvelope1(47n), 0n);
+  const signs = [stored, pending].map(device => t.mock.method(device, 'sign')), before = sim.state.state.encode();
+  await assert.rejects(account.rotateEncKey(stored, key), deviceEnvelopeError);
+  await assert.rejects(account.confirmRotation(pending, consent), deviceEnvelopeError);
+  assert.deepEqual(signs.map(sign => sign.mock.callCount()), [0, 0]);
+  assert.deepEqual(sim.state.state.encode(), before);
+
+  const replacement = deviceAtId(new K256Device(47n), 0n);
+  await account.proposeRotation(sim.device, replacement, consent);
+  await account.confirmRotation(replacement, consent);
+  await account.rotateEncKey(replacement, key);
+  assert.deepEqual(sim.ledger().enc_key, key);
+});
+
+test('a device search skips an entry stored under envelope 1, and a k256 owner removes it by ID', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(27n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim), key = new K256Device(47n), search = { maxCounters: 4 };
+  const { device: owner } = await account.addDevice(sim.device, new K256Device(46n));
+  const entry = pureCircuits.derive_device_entry_with_k256({ bytes: sim.address }, key.pk, 1n, 0n, 0n);
+  const { deviceId: dead } = await account.addDeviceEntry(owner, entry);
+  assert.deepEqual(sim.ledger().devices.lookup(dead), pureCircuits.bind_device_entry(dead, entry));
+  assert.deepEqual((await account.findDeviceIds(key, search)).matches, []);
+
+  // The same key enrolled by the wallet is found, so the empty result is not a blind search.
+  const { deviceId: usable } = await account.addDevice(owner, key);
+  assert.deepEqual((await account.findDeviceIds(key, search)).matches,
+    [{ deviceId: usable, highestCounter: 0n, hasIssuedGrants: false }]);
+  await account.removeDeviceById(owner, dead);
+  assert.equal(sim.ledger().devices.member(dead), false);
+  assert.deepEqual([...sim.ledger().devices].map(([id]) => id), [0n, owner.deviceId, usable]);
 });

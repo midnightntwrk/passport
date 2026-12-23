@@ -21,6 +21,11 @@ passed with a final balance of 95 test units. See the
 This validates the grant-key flow under the two-shape WebAuthn profile;
 live Ledger device-key operations remain separate.
 
+**Status 2026/12/22:** the reference contract admits a k256 owner device
+under envelope 0 only. Envelope 0 admits software, MPC, and HSM ECDSA
+signers that hold a dedicated key. A dApp-connector signer can only be a
+read-only grantee. See the [reference guide](../../../contract/README.md).
+
 
 ## Outcome
 
@@ -205,8 +210,8 @@ bounded reference profile. Profile/policy and admissibility review remain.
 
 **D — ECDSA-secp256k1 (interim k1 arm).** Co-resident with B in the
 reference contract. MIP-0030 preserves its signing bytes and sets no
-sunset policy. Its per-device signing envelope is what admits
-dApp-connector ECDSA signers today.
+sunset policy. Owner devices sign under envelope 0. A dApp-connector
+signer is not admitted as a device.
 
 **E: BIP-340 Schnorr over secp256k1.** **Deferred 2026/10/22.** Compact
 0.35 resolves the earlier point-operation blocker. The standalone verifier

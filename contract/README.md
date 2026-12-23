@@ -59,6 +59,19 @@ Use a new recovery secret. Hashing a previously published key cannot
 remove it from chain history. The wallet
 provides no migration of balances, grants or addresses.
 
+A schema 10 account deployed from an earlier revision keeps its original
+verifier keys unless a live maintenance authority replaces them.
+`spec_version` is 10 in every such revision. Compare verifier keys to tell
+them apart. Against the revision that made the
+[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 22 of the 73
+verifier keys differ: the 17 k256 owner circuits, k256 activation, and the
+four k256 spend-grant circuits. The
+[current roster](evidence/k256-device-envelope/README.md) records all 73.
+`connect` refuses an account whose installed verifier key differs from the
+wallet's, before it writes private state
+([test](src/tests/signed-bootstrap-checkpoint.ts)). Deployment resume aborts
+on such a key. Use the matching client for that account.
+
 See [withdrawing from an earlier account](#withdrawing-from-an-earlier-account)
 before retiring a funded deployment.
 
@@ -117,8 +130,8 @@ schema 10 and the recognised payment verifier keys on both sides. A matching
 deposit verifier alone cannot establish a supported ledger layout. Before
 requesting approval, the wallet checks that the accounts are distinct
 and that the payer's balance covers the amount in the selected color. K256 contract payments require envelope 0 whether the
-signer is the owner's device or a grantee. An enrolled K256 device can issue
-the grant with envelope 0 or 1.
+signer is the owner's device or a grantee. Every K256 device approval,
+including grant issuance, requires envelope 0.
 The grant pins the immediate payee by
 default when constructed with `spendScope({ withdrawUnshieldedToContract: true, recipient, ... })`.
 Issue it with `payer.issueGrant(device, { grantee, originHash, slot, confirm }, scope, scopeSalt)`.
@@ -209,8 +222,20 @@ document the payment inputs.
 | Arm | Signature and binding | Implementation boundary |
 |---|---|---|
 | `jubjub` | Schnorr over JubJub; per-operation SHA-256 challenge with grinding; rolling single-use device entries | Normative MIP-0013 profile. Approval supplies a signature, not the device secret, to proving. |
-| `k256` | ECDSA over secp256k1; enrolled envelope selects `SHA-256(challenge)` or `SHA-256("midnight_signed_message:32:" \|\| challenge)` | Envelope 0 is direct software/HSM/MPC-style signing; envelope 1 models the connector prefix. Reference signers are TypeScript and Rust software implementations. |
+| `k256` | ECDSA over secp256k1; `SHA-256(challenge)`, envelope 0 | Direct software, HSM, or MPC signing with a dedicated key. Devices and spend grants refuse the dApp-connector envelope (1, prefix `midnight_signed_message:32:`), which identifies read-only grantees. Reference signers are TypeScript and Rust software implementations. |
 | `p256` | P-256 ECDSA over the WebAuthn envelope; RP hash and exact origin bound to the credential | `wa-json134-or-chrome243`: canonical 134-byte JSON or its exact Chromium GREASE variant; 21-byte origin, 37-byte authenticator data, UP+UV required. This remains a bounded profile. |
+
+**A k256 device key must be dedicated.** A k256 owner approval is an ordinary
+ECDSA-SHA256 signature over a 32-byte challenge. Any interface that signs
+caller-chosen bytes or a caller-supplied digest with the same key can issue
+one. Do not enrol a wallet's unshielded ECDSA key, a dApp-connector key, or an
+HSM or MPC key shared with other applications. The contract cannot detect such
+a key.
+
+A k256 boot commitment must be derived under envelope 0. An account whose
+commitment uses another envelope cannot activate. Recovery reaches it only if
+`opts.recovery` was supplied at deployment, because the default deployment
+discards the generated birth secret.
 
 [WEBAUTHN.md](WEBAUTHN.md) specifies the exact P-256 profile and exclusions.
 The Ledger pilot adds a Boolean selector to the P-256 authorisation ABI;
@@ -297,6 +322,34 @@ verifies the keys during attachment.
 Direct account payments across these versions are unsupported. This procedure
 requires working authorisation and network support for the original deployment.
 Creating a new account cannot unlock an inaccessible one.
+
+**k256 devices under envelope 1.** A schema 10 account deployed from an earlier
+revision can hold a k256 device enrolled under envelope 1. That account accepts
+a dApp-connector signature from the device key as an owner approval, and the
+connector does not show the operation being approved. Device entries are opaque,
+so the ledger does not show their envelope. With the account's matching client:
+
+1. Add a replacement owner device under envelope 0 or another arm.
+2. From the replacement, remove the envelope-1 device by ID.
+3. Review the devices, pending rotations, grants, viewing key, and recovery
+   session it could have changed.
+
+Do this while the original verifier keys are installed. Where the maintenance
+authority is still live, replace the envelope-1 device before installing the
+current verifier keys. A dormant account whose boot commitment uses envelope 1
+must activate under the original keys first, then replace the device the same
+way. Under the current keys an envelope-1 device approves nothing, including
+its own replacement, and an account whose boot commitment uses envelope 1
+cannot activate.
+
+After that, only recovery reaches an account whose sole owner device is under
+envelope 1 or whose boot commitment uses envelope 1, and recovery needs prior
+setup: `opts.recovery` supplied at deployment, or a recovery session published
+while a device could still approve. The default deployment discards the
+generated birth secret, so without that setup the account is unreachable.
+
+Accounts on earlier schemas that admit envelope 1 have the same exposure.
+Withdraw from them as described at the start of this section.
 
 ### Device IDs
 
@@ -446,7 +499,7 @@ device. Specify 0 for the initial device. Both requests take
 at the same level as `device_id`. Grant management also takes
 `grant_generation`, `prior_issued_at` (zero when the ID has no issuance in
 that epoch and generation, retained on revocation), and `view_revision`.
-Apply the k256 envelope directly to the returned challenge. Jubjub returns
+On the k256 arm, sign SHA-256 of the returned challenge. Jubjub returns
 the signed approval. The grantee's `sign_grant` uses the grant's own nonce.
 
 See the [schema 8 signing inputs](../docs/mps-mip/mips/per-device-authorisation-amendment.md#schema-8-implementation-in-passport-300)
@@ -458,7 +511,7 @@ counter zero on enrolment and rotation proposals. The contract binds the assigne
 the stored commitment and the caller ID to device approvals. Every owner
 challenge commits to the network, account and epoch, including ID 0. For
 nonzero IDs, `bind_device_entry` and `bind_device_challenge` also wrap the
-entry and challenge with the ID before grinding or envelope processing.
+entry and challenge with the ID before grinding or k256 hashing.
 IDs are public and link activity across counter and key changes. They do not
 prove key uniqueness or hide a known candidate key. Under the
 [revocation scope agreed in #192](https://github.com/midnightntwrk/passport/issues/192),
@@ -794,7 +847,7 @@ search can miss a copy at a higher counter, even if it finds another copy.
 ### Device reconnection and counter discovery
 
 The high-level client's counter hints are scoped to the account, device epoch,
-enrolment ID, authorisation arm, public key, and signing profile. The k256 envelope and both
+enrolment ID, authorisation arm, public key, and signing profile. Both
 P-256 policy fields are part of that profile. Every hint is checked against
 current ledger membership before use. Successful calls advance the matching
 hint; recovery observed locally or through the ledger invalidates old epochs.
@@ -1145,6 +1198,8 @@ holder can replace an existing operation's verifier using a
 over an existing key is refused. The live/retired controls in
 [`auth-coinless`](src/tests/auth-coinless.ts) demonstrate this distinction;
 a live authority must therefore be included in the custody threat model.
+Before replacing the k256 verifiers of an account from an earlier revision,
+see [k256 devices under envelope 1](#withdrawing-from-an-earlier-account).
 A retired account needs migration to adopt changed verifier logic or new
 arms. Ledger-schema changes require a fresh deployment regardless.
 
@@ -1198,6 +1253,7 @@ npm run test:unit
 npm run test:input-validation
 npm run test:device-reconnection
 npm run test:grant-preflight
+npm run test:k256-device-envelope
 npm run test:toolchain-offline
 npm run test:grants-offline
 npm run test:grants-capability-offline
@@ -1260,6 +1316,7 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:input-validation` | Client secret-scalar, hexadecimal, X25519 key-length, and inbox coin-encoding boundaries; backend and all-zero agreement refusals, valid signatures, and inbox round trips. |
 | `test:device-reconnection` | Bounded resumable counter discovery, signing-profile isolation, persisted hints, and generated-runtime authorisation after reconnect, removal, and recovery. |
 | `test:grant-preflight` | Pre-sign liveness and expiry checks, explicit timing policy, post-sign state checks, and single-attempt high-level grant submission. |
+| `test:k256-device-envelope` | Envelope and connector-signature refusals on every k256 device circuit, activation, rotation, dead entries, and spend grants, with envelope-0 controls and compiled-circuit checks. |
 | `test:auth-coinless` | JubJub/k256 authorisation, cross-arm enrolment, self-removal and maintenance controls; [0.35 receipts](evidence/compact-0.35/auth-coinless-arms-auth-coinless.json). |
 | `test:auth`, `test:auth-lifecycle`, `test:auth-replay`, `test:auth-crossimpl` | Funded MIP-0013 suites; historical NIGHT-funding limitation applies. |
 | `test:custody-shielded`, `test:custody-discovery`, `test:custody-payments`, `test:leak-audit` | MIP-0012 Testing 1–5, 7–8; historical receipts in `evidence/cust-*.json`. |

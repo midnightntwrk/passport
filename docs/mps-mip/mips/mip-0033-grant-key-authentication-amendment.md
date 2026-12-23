@@ -532,7 +532,7 @@ the canonical coordinates of that same point. The circuit MUST bind those coordi
 the grant id and the signature verification. The verifier MUST reject out-of-range coordinates
 before any field reduction could turn them into a different accepted encoding.
 All supported wire formats for the same valid point yield the same K. Envelope, credential policy, rolling counter, origin, and slot are
-outside K. Removing a k256 device under envelope 1 therefore also blocks its envelope-0 grants.
+outside K. Removing a k256 device therefore also blocks grants held by the same key under either envelope.
 P-256 participates through ordinary WebAuthn spending grants. Action authentication supports
 Jubjub and k256. Each arm retains its existing key, signature, envelope, and origin requirements.
 [Private device registry proposal, credential identity](https://github.com/midnightntwrk/passport/blob/5e998bcfa531de63d76d44aa750f1d89dfb67327/docs/mps-mip/amendments/mip-0013-private-device-registry.md#L56-L81)

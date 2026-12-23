@@ -83,6 +83,12 @@ key/scalar admissibility mapping, cryptographic review, and explicit
 compatibility with MIP-0021. Existing bytes must not change silently.
 See [status](../STATUS.md) for evidence limits.
 
+**Status 2026/12/22:** the reference contract admits a k1 device under
+envelope 0 only. Envelope 1 keeps its bytes and identifies a read-only
+grantee. MIP-0030 §2 records both digests for the enrolled selector. The
+[per-device amendment](../../mps-mip/mips/per-device-authorisation-amendment.md)
+records the narrowing.
+
 
 ## Dependencies
 
@@ -214,7 +220,8 @@ particular biometric. Broader browser/profile conformance remains.
 
 **G — ECDSA over secp256k1 (k1 arm).** Co-resident with JubJub;
 MIP-0030 preserves its enrolled signing envelopes and adopts no retirement
-policy. Continued coexistence and any migration require consumer evidence.
+policy. The reference contract refuses envelope 1 for devices. Continued
+coexistence and any migration require consumer evidence.
 
 
 **H: BIP-340 Schnorr over secp256k1.** **Deferred 2026/10/22.** Compact
