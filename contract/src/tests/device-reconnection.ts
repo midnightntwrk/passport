@@ -607,7 +607,7 @@ test('removeUnknownDevices removes an ID planted before removal and keeps every 
     await account.callContext(plant.device), plant.device.pk, recoveryPk, session, phi, 2n, wrap), 0n);
 
   const plan = await account.planUnknownDeviceRemoval(owner, [tablet.deviceId]);
-  assert.deepEqual(plan, { nextDeviceId: 4n, targets: [laptop.deviceId, plant.deviceId] });
+  assert.deepEqual(plan, { epoch: 0n, nextDeviceId: 4n, targets: [laptop.deviceId, plant.deviceId] });
   assert.deepEqual(await account.removeUnknownDevices(owner, plan), {
     removed: [{ txId: 'simulated-4', deviceId: laptop.deviceId }, { txId: 'simulated-5', deviceId: plant.deviceId }],
     remaining: [],
@@ -629,10 +629,10 @@ test('removeUnknownDevices sends nothing when every live ID is known', async () 
   const tablet = await account.addDevice(sim.device, new JubjubDevice(36n));
   const before = sim.state;
   const plan = await account.planUnknownDeviceRemoval(sim.device, new Set([tablet.deviceId]));
-  assert.deepEqual(plan, { nextDeviceId: 2n, targets: [] });
+  assert.deepEqual(plan, { epoch: 0n, nextDeviceId: 2n, targets: [] });
   assert.deepEqual(await account.removeUnknownDevices(sim.device, plan), { removed: [], remaining: [] });
   await assert.rejects(account.planUnknownDeviceRemoval(sim.device, [0x10000n]), /Uint16/);
-  await assert.rejects(account.removeUnknownDevices(sim.device, { nextDeviceId: 2n, targets: [0n] }), /authorising device/);
+  await assert.rejects(account.removeUnknownDevices(sim.device, { epoch: 0n, nextDeviceId: 2n, targets: [0n] }), /authorising device/);
   assert.equal(sim.state, before);
 });
 
@@ -657,7 +657,7 @@ test('removeUnknownDevices removes only the planned IDs and reports one enrolled
   const tablet = await account.addDevice(sim.device, new JubjubDevice(45n));
   const laptop = await account.addDevice(sim.device, new JubjubDevice(46n));
   const plan = await account.planUnknownDeviceRemoval(sim.device, [0n, tablet.deviceId]);
-  assert.deepEqual(plan, { nextDeviceId: 3n, targets: [laptop.deviceId] });
+  assert.deepEqual(plan, { epoch: 0n, nextDeviceId: 3n, targets: [laptop.deviceId] });
   const later = await account.addDevice(tablet.device, new JubjubDevice(47n));
   assert.deepEqual(await account.removeUnknownDevices(sim.device, plan), {
     removed: [{ txId: 'simulated-4', deviceId: laptop.deviceId }], remaining: [later.deviceId],
@@ -687,22 +687,83 @@ test('a cancelled signature reports the completed removals and the interrupted I
   assert.equal(sim.ledger().devices.member(plant.deviceId), true);
 });
 
+// Recovery restores the same signer at ID 0, then two new devices take IDs 1 and 2.
+async function recoverAndReuseIds(sim: AccountSim, recovery: JubjubDevice, second: JubjubDevice) {
+  await sim.recoverSubmit(recovery, sim.device, new JubjubDevice(60n).pk, BigInt(sim.now + 1));
+  sim.advanceTime(3);
+  await sim.call('recover_finalise');
+  const account = simulationClient(sim);
+  await account.addDevice(sim.device, new JubjubDevice(61n));
+  await account.addDevice(sim.device, second);
+}
+
+// Runs `once` after this client's first transaction lands.
+function racingClient(sim: AccountSim, once: () => Promise<unknown>): CustodyAccount {
+  let pending: typeof once | undefined = once;
+  const callTx = new Proxy({}, { get: (_, name: string) => async (...args: unknown[]) => {
+    const result = await sim.call(name, ...args);
+    const run = pending;
+    pending = undefined;
+    await run?.();
+    return { public: { txId: name }, private: { result } };
+  } });
+  return client(sim.address, () => sim.ledger(), callTx);
+}
+
+function stoppedOnEpoch(removed: bigint[], deviceId: bigint | null) {
+  return (error: unknown) => {
+    assert.ok(error instanceof UnknownDeviceRemovalError);
+    assert.deepEqual(error.removed, removed.map(id => ({ txId: 'remove_device_with_jubjub', deviceId: id })));
+    assert.equal(error.deviceId, deviceId);
+    assert.match((error.cause as Error).message, /^device epoch changed since the removal plan$/);
+    return true;
+  };
+}
+
+test('removeUnknownDevices signs nothing for a plan from an earlier device epoch', async () => {
+  const recovery = new JubjubDevice(51n);
+  const sim = await AccountSim.create({ initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  await account.addDevice(sim.device, new JubjubDevice(52n));
+  await account.addDevice(sim.device, new JubjubDevice(53n));
+  const plan = await account.planUnknownDeviceRemoval(sim.device, []);
+  assert.deepEqual(plan, { epoch: 0n, nextDeviceId: 3n, targets: [1n, 2n] });
+  await recoverAndReuseIds(sim, recovery, new JubjubDevice(54n));
+  const before = sim.state;
+  await assert.rejects(account.removeUnknownDevices(sim.device, plan), stoppedOnEpoch([], 1n));
+  assert.equal(sim.state, before);
+});
+
+test('a recovery during the pass stops it before a reused ID is removed', async () => {
+  const recovery = new JubjubDevice(55n), reused = new JubjubDevice(56n);
+  const sim = await AccountSim.create({ initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  await account.addDevice(sim.device, new JubjubDevice(57n));
+  await account.addDevice(sim.device, new JubjubDevice(58n));
+  const racing = racingClient(sim, () => recoverAndReuseIds(sim, recovery, reused));
+  const plan = await racing.planUnknownDeviceRemoval(sim.device, []);
+  await assert.rejects(racing.removeUnknownDevices(sim.device, plan), stoppedOnEpoch([1n], 2n));
+  assert.deepEqual(sim.ledger().devices.lookup(2n), deviceAtId(reused, 2n).entryAt(sim.address, 1n, 0n));
+});
+
+test('a recovery after the last removal stops the pass instead of listing new-epoch IDs as remaining', async () => {
+  const recovery = new JubjubDevice(59n), reused = new JubjubDevice(62n);
+  const sim = await AccountSim.create({ initialRecoveryPk: recovery.pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  await simulationClient(sim).addDevice(sim.device, new JubjubDevice(63n));
+  const racing = racingClient(sim, () => recoverAndReuseIds(sim, recovery, reused));
+  const plan = await racing.planUnknownDeviceRemoval(sim.device, []);
+  assert.deepEqual(plan, { epoch: 0n, nextDeviceId: 2n, targets: [1n] });
+  await assert.rejects(racing.removeUnknownDevices(sim.device, plan), stoppedOnEpoch([1n], null));
+  assert.deepEqual(sim.ledger().devices.lookup(2n), deviceAtId(reused, 2n).entryAt(sim.address, 1n, 0n));
+});
+
 test('removeUnknownDevices reports an ID enrolled during the pass', async () => {
   const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(37n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
   const account = simulationClient(sim);
   const laptop = await account.addDevice(sim.device, new JubjubDevice(38n));
   const plant = await account.addDevice(laptop.device, new JubjubDevice(39n));
   // The planted ID enrols another one as soon as the first removal lands.
-  let replanted = false;
-  const callTx = new Proxy({}, { get: (_, name: string) => async (...args: unknown[]) => {
-    const result = await sim.call(name, ...args);
-    if (!replanted) {
-      replanted = true;
-      await account.addDevice(plant.device, new JubjubDevice(40n));
-    }
-    return { public: { txId: name }, private: { result } };
-  } });
-  const racing = client(sim.address, () => sim.ledger(), callTx);
+  const racing = racingClient(sim, () => account.addDevice(plant.device, new JubjubDevice(40n)));
   assert.deepEqual(await racing.removeUnknownDevices(sim.device, await racing.planUnknownDeviceRemoval(sim.device, [])), {
     removed: [{ txId: 'remove_device_with_jubjub', deviceId: laptop.deviceId }, { txId: 'remove_device_with_jubjub', deviceId: plant.deviceId }],
     remaining: [3n],

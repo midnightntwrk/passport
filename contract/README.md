@@ -428,7 +428,9 @@ removes only those IDs, one transaction each. Pass `knownIds` as an array or a
 `Set` from your own records. `remaining` reports IDs enrolled after the plan,
 so plan again until it is empty. A failure stops the pass with
 `UnknownDeviceRemovalError`, which carries the completed removals and the
-interrupted ID. A device that acts first can still remove the trusted owner.
+interrupted ID. A plan belongs to one device epoch: recovery restarts ID
+allocation, so the pass stops and `knownIds` must be rebuilt. A device that
+acts first can still remove the trusted owner.
 Afterwards publish a fresh recovery session, because one published by a
 removed device stays in place.
 
