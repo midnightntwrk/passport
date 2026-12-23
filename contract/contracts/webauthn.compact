@@ -11,7 +11,7 @@ module WebAuthn<#originLength> {
 
   export struct WebAuthnPolicy {
     rp_id_hash: Bytes<32>;
-    origin: Bytes<originLength>;
+    origin: Vector<originLength, Uint<8>>;
   }
 
   circuit byte_bits(b: Uint<8>): Vector<8, Boolean> {
@@ -69,14 +69,73 @@ module WebAuthn<#originLength> {
     ];
   }
 
+  export pure circuit webauthn_client_data_hash_double(
+    challenge: Bytes<32>, challenge_b64: Vector<43, Uint<8>>, origin: Vector<originLength, Uint<8>>, with_grease: Boolean
+  ): Bytes<32> {
+    for (const b of origin) {
+      assert(b >= 33 && b <= 126 && b != 34 && b != 92, "invalid origin bytes");
+    }
+    assert(verify_challenge(challenge, challenge_b64), "challenge mismatch");
+    return with_grease?
+      (
+        persistentHash<[Bytes<36>, Vector<43, Uint<8>>, Bytes<12>, Vector<originLength, Uint<8>>, Bytes<21>, Bytes<109>, Bytes<1>]>([
+          pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\""),
+          challenge_b64, pad(12, "\",\"origin\":\""),
+          origin, pad(21, "\",\"crossOrigin\":false"),
+          pad(109, ",\"other_keys_can_be_added_here\":\"do not compare clientDataJSON against a template. See https://goo.gl/yabPex\""),
+          pad(1, "}")
+        ])
+      ) : (
+        persistentHash<[Bytes<36>, Vector<43, Uint<8>>, Bytes<12>, Vector<originLength, Uint<8>>, Bytes<22>]>([
+          pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\""),
+          challenge_b64, pad(12, "\",\"origin\":\""),
+          origin, pad(22, "\",\"crossOrigin\":false}")
+        ])
+      );
+  }
+
+  circuit verify_challenge(challenge: Bytes<32>, challenge_b64: Vector<43, Uint<8>>): Boolean {
+    // Unpadded base64url characters to sextets.
+    const v = map((c: Uint<8>): Field => {
+      const f = c as Field;
+      assert(c >= 97 ? c <= 122
+        : c >= 65 ? (c <= 90 || c == 95)
+        : c >= 48 ? c <= 57 : c == 45, "invalid base64url character");
+      return c >= 97 ? f - 71
+        : c >= 65 ? (c == 95 ? 63 as Field : f - 65)
+        : c >= 48 ? f + 4 : 62 as Field;
+    }, challenge_b64);
+    // Four sextets make three bytes; Field -> Bytes is little-endian.
+    const g0 = (v[0] * 262144 + v[1] * 4096 + v[2] * 64 + v[3]) as Bytes<3>;
+    const g1 = (v[4] * 262144 + v[5] * 4096 + v[6] * 64 + v[7]) as Bytes<3>;
+    const g2 = (v[8] * 262144 + v[9] * 4096 + v[10] * 64 + v[11]) as Bytes<3>;
+    const g3 = (v[12] * 262144 + v[13] * 4096 + v[14] * 64 + v[15]) as Bytes<3>;
+    const g4 = (v[16] * 262144 + v[17] * 4096 + v[18] * 64 + v[19]) as Bytes<3>;
+    const g5 = (v[20] * 262144 + v[21] * 4096 + v[22] * 64 + v[23]) as Bytes<3>;
+    const g6 = (v[24] * 262144 + v[25] * 4096 + v[26] * 64 + v[27]) as Bytes<3>;
+    const g7 = (v[28] * 262144 + v[29] * 4096 + v[30] * 64 + v[31]) as Bytes<3>;
+    const g8 = (v[32] * 262144 + v[33] * 4096 + v[34] * 64 + v[35]) as Bytes<3>;
+    const g9 = (v[36] * 262144 + v[37] * 4096 + v[38] * 64 + v[39]) as Bytes<3>;
+    const g10 = (v[40] * 262144 + v[41] * 4096 + v[42] * 64) as Bytes<3>;
+    // 43 characters carry 258 bits: the last two must be zero.
+    assert(g10[0] == 0, "non-canonical base64url challenge");
+    const decoded = Bytes[
+      g0[2], g0[1], g0[0], g1[2], g1[1], g1[0], g2[2], g2[1], g2[0],
+      g3[2], g3[1], g3[0], g4[2], g4[1], g4[0], g5[2], g5[1], g5[0],
+      g6[2], g6[1], g6[0], g7[2], g7[1], g7[0], g8[2], g8[1], g8[0],
+      g9[2], g9[1], g9[0], g10[2], g10[1]
+    ];
+    return decoded == challenge;
+  }
+
   export pure circuit webauthn_client_data_hash(
-    challenge: Bytes<32>, origin: Bytes<originLength>
+    challenge: Bytes<32>, origin: Vector<originLength, Uint<8>>
   ): Bytes<32> {
     // An unescaped quote/backslash must never create another JSON member.
     for (const b of origin) {
       assert(b >= 33 && b <= 126 && b != 34 && b != 92, "invalid origin bytes");
     }
-    return persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Bytes<originLength>, Bytes<22>]>([
+    return persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Vector<originLength, Uint<8>>, Bytes<22>]>([
       pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\""),
       webauthn_challenge_base64(challenge), pad(12, "\",\"origin\":\""),
       origin, pad(22, "\",\"crossOrigin\":false}")
@@ -84,7 +143,7 @@ module WebAuthn<#originLength> {
   }
 
   export pure circuit webauthn_client_data_hash_chrome_grease(
-    challenge: Bytes<32>, origin: Bytes<originLength>
+    challenge: Bytes<32>, origin: Vector<originLength, Uint<8>>
   ): Bytes<32> {
     for (const b of origin) {
       assert(b >= 33 && b <= 126 && b != 34 && b != 92, "invalid origin bytes");
@@ -92,7 +151,7 @@ module WebAuthn<#originLength> {
     // Chromium sometimes appends exactly this member. Every byte, including
     // the extra member and closing brace, belongs to the signed JSON hash.
     // With a 21-byte origin the complete message is 243 bytes.
-    return persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Bytes<originLength>, Bytes<21>, Bytes<109>, Bytes<1>]>([
+    return persistentHash<[Bytes<36>, Bytes<43>, Bytes<12>, Vector<originLength, Uint<8>>, Bytes<21>, Bytes<109>, Bytes<1>]>([
       pad(36, "{\"type\":\"webauthn.get\",\"challenge\":\""),
       webauthn_challenge_base64(challenge), pad(12, "\",\"origin\":\""),
       origin, pad(21, "\",\"crossOrigin\":false"),
@@ -113,30 +172,30 @@ module WebAuthn<#originLength> {
   }
 
   export pure circuit webauthn_verify_profiled(
-    challenge: Bytes<32>, policy: WebAuthnPolicy,
-    authenticator_data: Bytes<37>, sig: Secp256r1EcdsaSignature,
+    challenge: Bytes<32>, challenge_b64: Vector<43, Uint<8>>, policy: WebAuthnPolicy,
+    authenticator_data: Vector<37, Uint<8>>, sig: Secp256r1EcdsaSignature,
     pk: Secp256r1Point, chrome_grease: Boolean
   ): Boolean {
-    assert(slice<32>(authenticator_data, 0) == policy.rp_id_hash, "WebAuthn RP mismatch");
+    // Slicing a Vector at a constant index only selects wires; it adds no rows.
+    const rp_id_hash = slice<32>(authenticator_data, 0) as Bytes<32>;
+    assert(rp_id_hash == policy.rp_id_hash, "WebAuthn RP mismatch");
     // UP + UV required for every operation. AT/ED and reserved bits are clear;
     // BS implies BE. Accept ordinary, backup-eligible, and backed-up passkeys.
     const flags = authenticator_data[32];
     assert(flags == 5 || flags == 13 || flags == 29, "WebAuthn flags require UP and UV");
     // signCount is signed but deliberately not an anti-replay counter: synced
     // passkeys may return zero. Device/grant nonces carry transaction freshness.
-    const client_hash = chrome_grease
-      ? webauthn_client_data_hash_chrome_grease(challenge, policy.origin)
-      : webauthn_client_data_hash(challenge, policy.origin);
-    const digest = persistentHash<[Bytes<37>, Bytes<32>]>([authenticator_data, client_hash]);
+    const client_hash = webauthn_client_data_hash_double(challenge, challenge_b64, policy.origin, chrome_grease);
+    const digest = persistentHash<[Vector<37, Uint<8>>, Bytes<32>]>([authenticator_data, client_hash]);
     return p256_verify_digest(digest, sig, pk);
   }
 
   // Keep the original fixed-profile helper for existing probes and vectors.
   export pure circuit webauthn_verify(
-    challenge: Bytes<32>, policy: WebAuthnPolicy,
-    authenticator_data: Bytes<37>, sig: Secp256r1EcdsaSignature,
+    challenge: Bytes<32>, challenge_b64: Vector<43, Uint<8>>, policy: WebAuthnPolicy,
+    authenticator_data: Vector<37, Uint<8>>, sig: Secp256r1EcdsaSignature,
     pk: Secp256r1Point
   ): Boolean {
-    return webauthn_verify_profiled(challenge, policy, authenticator_data, sig, pk, false);
+    return webauthn_verify_profiled(challenge, challenge_b64, policy, authenticator_data, sig, pk, false);
   }
 }

@@ -22,25 +22,25 @@ export pure circuit derive_auth_grant_scope_digest(
 
 export pure circuit challenge_issue_auth_grant_with_jubjub(
   account: ContractAddress, announcement: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>,
-  scope_digest: Bytes<32>, owner_nonce: Uint<64>, grind_nonce: Uint<64>
+  scope_digest: Bytes<32>, grant_generation: Uint<32>, device: DeviceRecord, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[
-    Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>
+    Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<32>, DeviceRecord, Uint<64>
   ]>([
     pad(32, "mip-0033:grant:issue-auth:jj[v1]"), account, announcement, pk, grant_id,
-    scope_digest, owner_nonce, grind_nonce
+    scope_digest, grant_generation, device, grind_nonce
   ]);
 }
 
 export pure circuit challenge_issue_auth_grant_with_k256(
   account: ContractAddress, pk: Secp256k1Point, grant_id: Bytes<32>, scope_digest: Bytes<32>,
-  owner_nonce: Uint<64>
+  grant_generation: Uint<32>, device: DeviceRecord
 ): Bytes<32> {
   return persistentHash<[
-    Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>
+    Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<32>, DeviceRecord
   ]>([
     pad(32, "mip-0033:grant:issue-auth:k1[v1]"), account, secp256k1PointX(pk) as Bytes<32>,
-    secp256k1PointY(pk) as Bytes<32>, grant_id, scope_digest, owner_nonce
+    secp256k1PointY(pk) as Bytes<32>, grant_id, scope_digest, grant_generation, device
   ]);
 }
 
@@ -86,11 +86,18 @@ circuit require_unoccupied_grant_id(id: Bytes<32>): [] {
   }
 }
 
-circuit do_issue_auth_grant(grant_id: Bytes<32>, expires_at: Uint<64>, policy: Bytes<32>): [] {
+// issued_at packs the issuing device's (id, nonce) as id·2³² + nonce: ids
+// are never reused and the seam advances the nonce on every use, so no two
+// issuances share it.
+circuit do_issue_auth_grant(
+  grant_id: Bytes<32>, expires_at: Uint<64>, policy: Bytes<32>, device: DeviceRecord
+): [] {
   const id = disclose(grant_id);
+  const d = disclose(device);
   require_unoccupied_grant_id(id);
   auth_grants.insert(id, AuthGrant {
-    epoch: device_epoch, gen: grant_generation, issued_at: auth_nonce, nonce: 0,
+    epoch: d.epoch, gen: grant_generation,
+    issued_at: ((d.id as Uint<64>) * 4294967296 + d.nonce) as Uint<64>, nonce: 0,
     active: true, expires_at: disclose(expires_at), policy: disclose(policy)
   });
 }
@@ -98,22 +105,23 @@ circuit do_issue_auth_grant(grant_id: Bytes<32>, expires_at: Uint<64>, policy: B
 export circuit issue_auth_grant_with_jubjub(
   grant_id: Bytes<32>, operation: Bytes<32>, count: Uint<8>, caller0: ContractAddress,
   caller1: ContractAddress, expires_at: Uint<64>, salt: Bytes<32>, pk: JubjubPoint,
-  use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+  device: DeviceRecord, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
   const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
   const challenge = challenge_issue_auth_grant_with_jubjub(
-    kernel.self(), sig_r, pk, grant_id, digest, auth_nonce, grind_nonce);
-  require_authorised_with_jubjub(pk, use_counter, sig_r, sig_s, challenge);
-  do_issue_auth_grant(grant_id, expires_at, policy);
+    kernel.self(), sig_r, pk, grant_id, digest, grant_generation, device, grind_nonce);
+  require_authorised_with_jubjub(pk, device, sig_r, sig_s, challenge);
+  do_issue_auth_grant(grant_id, expires_at, policy, device);
 }
 
 export circuit issue_auth_grant_with_k256(
   grant_id: Bytes<32>, operation: Bytes<32>, count: Uint<8>, caller0: ContractAddress,
   caller1: ContractAddress, expires_at: Uint<64>, salt: Bytes<32>, pk: Secp256k1Point,
-  use_counter: Uint<64>, sig: Secp256k1EcdsaSignature, envelope: Uint<8>
+  device: DeviceRecord, sig: Secp256k1EcdsaSignature, envelope: Uint<8>
 ): [] {
   const [policy, digest] = auth_grant_issue_digests(operation, count, caller0, caller1, expires_at, salt);
-  const challenge = challenge_issue_auth_grant_with_k256(kernel.self(), pk, grant_id, digest, auth_nonce);
-  require_authorised_with_k256(pk, use_counter, sig, challenge, envelope);
-  do_issue_auth_grant(grant_id, expires_at, policy);
+  const challenge = challenge_issue_auth_grant_with_k256(
+    kernel.self(), pk, grant_id, digest, grant_generation, device);
+  require_authorised_with_k256(pk, device, sig, challenge, envelope);
+  do_issue_auth_grant(grant_id, expires_at, policy, device);
 }

@@ -18,10 +18,10 @@ export circuit verify_ecdsa(
 }
 
 export circuit verify_webauthn(
-  challenge: Bytes<32>, policy: WebAuthnPolicy, authenticator_data: Bytes<37>,
-  sig: Secp256r1EcdsaSignature, pk: Secp256r1Point
+  challenge: Bytes<32>, policy: WebAuthnPolicy, authenticator_data: Vector<37, Uint<8>>,
+  sig: Secp256r1EcdsaSignature, pk: Secp256r1Point, challenge_b64: Vector<43, Uint<8>>
 ): [] {
-  assert(webauthn_verify(challenge, policy, authenticator_data, sig, pk), "invalid WebAuthn signature");
+  assert(webauthn_verify(challenge, challenge_b64, policy, authenticator_data, sig, pk), "invalid WebAuthn signature");
   accepted = disclose(challenge);
 }
 
@@ -29,10 +29,11 @@ export circuit verify_webauthn(
 // The selector changes the reconstructed signed bytes; it is not trusted
 // evidence of a browser decision and cannot make the wrong signature pass.
 export circuit verify_webauthn_profiled(
-  challenge: Bytes<32>, policy: WebAuthnPolicy, authenticator_data: Bytes<37>,
-  sig: Secp256r1EcdsaSignature, pk: Secp256r1Point, chrome_grease: Boolean
+  challenge: Bytes<32>, policy: WebAuthnPolicy, authenticator_data: Vector<37, Uint<8>>,
+  sig: Secp256r1EcdsaSignature, pk: Secp256r1Point, chrome_grease: Boolean,
+  challenge_b64: Vector<43, Uint<8>>
 ): [] {
-  assert(webauthn_verify_profiled(challenge, policy, authenticator_data, sig, pk, chrome_grease),
+  assert(webauthn_verify_profiled(challenge, challenge_b64, policy, authenticator_data, sig, pk, chrome_grease),
     "invalid profiled WebAuthn signature");
   accepted = disclose(challenge);
 }
