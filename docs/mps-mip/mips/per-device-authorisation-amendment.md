@@ -19,10 +19,10 @@ live even if its holder uses B's key or hardware. Every grant **issued by B**
 becomes unusable at removal, including grants B issued after A signed.
 
 The same rule protects a pending grant revocation. Suppose A approves
-revoking a grant B issued at round 75. B can rotate and the grantee can
+revoking grant issuance 75 by B. B can rotate and the grantee can
 spend before execution. A's approval still revokes issuance 75. If another
-owner has already revoked it and issued a replacement at round 81, A's
-approval cannot revoke issuance 81.
+owner has already revoked it and issued a replacement as issuance 81,
+A's approval cannot revoke issuance 81.
 
 ## Schema 8 implementation in Passport #300
 
@@ -142,6 +142,11 @@ set, and the recovery revision in its own nonce field. Bootstrap uses its
 own fixed initial nonce. Grant use still binds the real account address,
 the issuance round and the grant's own nonce.
 
+The current contract keeps these fields but no longer reads `round`.
+Issuance takes the next value of an account-wide issuance serial, and a
+revision update adds one to that revision
+([design](../../../contract/DEPOSIT-FRESHNESS.md#invariants-and-design-before-implementation)).
+
 The [runtime tests](../../../contract/src/tests/device-ids.ts) and
 [wallet test](../../../contract/src/tests/device-reconnection.ts) cover
 concurrent removal. A stale proof or transaction may still need rebuilding.
@@ -159,7 +164,7 @@ proposal only. Unchanged requirements carry over from the linked texts at
 
 | Accepted text | Proposed amendment |
 |---|---|
-| [MIP-0012 §§4, 7–8](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0012-native-asset-custody.md) | Distinguish signature freshness from ledger ordering. Preserve INV-7. |
+| [MIP-0012 §§3–4, 7–8](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0012-native-asset-custody.md) | Retype `round` as a `Counter` that no circuit reads. Distinguish signature freshness from ledger ordering. Preserve INV-7. |
 | [MIP-0013 §§1, 3–10](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0013-account-authorisation.md) | Replace the device set and shared `auth_nonce` with enrolments. Revise AUTH-2, AUTH-3, AUTH-7, AUTH-8 and AUTH-9. |
 | [MIP-0030 §§1–4](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0030-ecdsa-account-authorisation.md) | Use the same enrolment and nonce rules for k1 and r1. Replace the device signing preimages. Admit a k1 device under envelope 0 only. MIP-0030 §2 records both k1 digests for the enrolled envelope selector. Envelope 1 keeps its encoding and identifies read-only grantees. |
 | [MIP-0033 §§3–4, 6–7, 9–10, 12–14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/4aa830bf8105d6f0cfbaf70a95be265a55438989/mips/mip-0033-scoped-grants.md) | Separate issuer and holder, permit same-account key reuse, and distinguish successive issues of a grant. |
@@ -188,12 +193,30 @@ with the authorised action. Any failed check leaves the entire state unchanged.
 | First activation | The one-time boot commitment and the selected bootstrap mode's requirements | Consume the commitment. Install the first enrolment. |
 | Recovery finalisation | The verified pending record and elapsed veto window | Retire the old epoch. Install its authorised successor. |
 
-Every successful state-changing call also advances `round: Uint<64>` by
+Every successful state-changing call also advances `round: Counter` by
 exactly one, including each call within a composed transaction. This retains
-INV-7. Write `r'` for that call's post-increment round. It supplies unique
-record versions when needed. A signer MUST NOT predict `r'` or sign the
-current account round as a general condition. Unrelated activity would
-invalidate the approval again.
+INV-7. The advance MUST NOT read `round`, and no call reads it. Record
+versions come from the issuance serial and the revision counters. A
+signer MUST NOT sign the current account round as a general condition.
+Unrelated activity would invalidate the approval again.
+
+**MIP-0012 §§3 and 4.** The accepted text types `round` as `Uint<64>`
+and names it the replay anchor and the freshness element of the gate.
+Replace both statements:
+
+- §3 declares `round: Counter`. It is a consistency post-condition for
+  observers. It is not a replay anchor.
+- The freshness element of §4 is contract state that the gated call
+  reads and advances, and that no deposit or inbox append writes. The
+  table above lists it for each authority. `round` is not a freshness
+  element: an increment that does not read it pins nothing.
+
+A read-and-write increment of `round` pins the transaction to the
+value read, so any permissionless deposit invalidates every pending
+authorised transaction. A `Counter` occupies the same 64-bit cell as a
+`Uint<64>`, so the stored layout is unchanged. An implementation that
+increments `round` by reading it must change every such circuit, which
+changes their verifier keys.
 
 All counters use checked arithmetic. A counter MUST NOT wrap, saturate,
 or roll back within its lifetime. A new enrolment or grant issuance starts
@@ -429,8 +452,9 @@ remain distinct from owner operations.
    epoch and generation with a live issuer occupies the ID, even when
    expired. Refuse an occupied ID. Check the scope, retire any previous
    record of either kind, and atomically write one new record with the
-   caller's ID as issuer, the current epoch and generation, `issued_at = r'`,
-   and `nonce = 0`. A batch uses a separate call and round for each issue.
+   caller's ID as issuer, the current epoch and generation, `issued_at`
+   set to the next issuance serial, and `nonce = 0`. A batch uses a
+   separate call and serial value for each issue.
 2. **Use.** In addition to the existing signature, scope, caller, expiry,
    and accounting checks, require a current epoch and generation, an
    active record, and a live issuer ID in that epoch. Advance the grant's
@@ -485,20 +509,21 @@ erase previously supplied viewing material or end application sessions.
 ## 5. Recovery, viewing keys, and cancellation
 
 **MIP-0022 §§2, 5, 6 and 8–10, MIP-0013 §8.** Add two public
-`Uint<64>` values, both initially zero. `view_revision` records `r'` of
-the last encryption-key rotation. `recovery_revision` records `r'` of the
-last successful session publication, submission, cancellation, or finalisation.
-Compare signed revisions with the corresponding live fields. Operations
-outside those lists leave the revisions alone. The revisions can stay
+`Uint<64>` values, both initially zero. `view_revision` counts
+encryption-key rotations. `recovery_revision` counts successful session
+publications, submissions, cancellations and finalisations. Each such
+transition adds one to its revision, with checked arithmetic. Compare
+signed revisions with the corresponding live fields. Operations outside
+those lists leave the revisions alone. The revisions can stay
 unchanged while `round` advances many times.
 
 | Transition | Checks and effects in addition to the existing base rules |
 |---|---|
-| Rotate viewing key | Verify code 6 and the prior viewing revision. Store the new key and set `view_revision = r'`. |
-| Publish session | Require no pending recovery. Verify code 15 and both revisions. Retain the artefact validation rules. Set `recovery_revision = r'`. |
-| Submit recovery | Require no pending recovery. Verify the two signatures below, record the authorised successor and deadline, and set `recovery_revision = r'`. No device approval is required. |
-| Cancel | Require a pending attempt. Any active enrolment can use code 16 with that attempt's revision. Clear the pending record immediately and set `recovery_revision = r'`. Leave the epoch unchanged. |
-| Finalise | Require the pending record and elapsed veto window. Apply the complete reset below and set `recovery_revision = r'`. |
+| Rotate viewing key | Verify code 6 and the prior viewing revision. Store the new key and increment `view_revision`. |
+| Publish session | Require no pending recovery. Verify code 15 and both revisions. Retain the artefact validation rules. Increment `recovery_revision`. |
+| Submit recovery | Require no pending recovery. Require `recovery_revision < 2^64 - 2` before the increment, so the pending attempt can still be cancelled or finalised. Verify the two signatures below, record the authorised successor and deadline, and increment `recovery_revision`. No device approval is required. |
+| Cancel | Require a pending attempt. Any active enrolment can use code 16 with that attempt's revision. Clear the pending record immediately and increment `recovery_revision`. Leave the epoch unchanged. |
+| Finalise | Require the pending record and elapsed veto window. Apply the complete reset below and increment `recovery_revision`. |
 
 For §6 step 4 replace the submission challenge with the following bytes.
 `P` is the current recovery point, `Q` the successor device point and
@@ -513,10 +538,12 @@ h = H(D_REC || N || A || P || R_P || Q || R_Q || P' ||
 
 Require both signatures on the same ground challenge and retain the
 existing key checks, proof of successor possession, time bound, and veto
-window. A stale submission cannot be replayed after cancellation, even
-with the same recovery key and epoch. A cancellation for attempt X cannot
-veto a later attempt Y. Checking the revision never requires inspecting or
-validating the pending payload to cancel it.
+window. A cancellation advances the recovery revision by one, so the
+cancelled submission and any submission signed over the pending-time
+revision cannot land, even with the same recovery key and epoch. A
+cancellation for attempt X cannot veto a later attempt Y. Checking the
+revision never requires inspecting or validating the pending payload to
+cancel it.
 
 **Ordinary activity does not cancel recovery.** A co-signed submission remains
 usable through `now_upper` inclusive after spending, grant management, device
@@ -614,9 +641,86 @@ call. Previously signed approvals can remain usable until their own
 nonce or bound conditions change. An owner can invalidate an enrolment's
 pending approvals by retiring that enrolment. A live owner can still act
 first, including removing another owner. A valid signature does not
-guarantee inclusion. Concurrent writes to `round`, balances, coins, or
-maps can require new proofs and transactions. This proposal guarantees
-independence of approvals, with no bound on retries or transaction order.
+guarantee inclusion. A transaction is rebuilt and proven again when a
+cell it reads changes before it lands. This proposal guarantees
+independence of approvals, so the rebuild reuses the signature. It
+limits which cells a third party can use to force a rebuild. It does
+not bound the number of rebuilds or the transaction order.
+
+A deposit writes two cells that gated calls read. A color's unshielded
+balance forces a rebuild of a same-color withdrawal or payment on
+either account. `inbox_count` forces a rebuild of an inbox writer: a
+gated append, a grant shielded spend that returns change, and the
+receiving leg of a shielded payment to the account
+([residual contention](../../../contract/DEPOSIT-FRESHNESS.md#scope-and-residual-contention)).
+No circuit of the account contract reads `round`, which a static scan
+of its query programs in `test:deposit-freshness` asserts. Offline
+replays in `test:deposit-freshness` and `test:deposit-concurrency`
+show owner and grant withdrawals of another color, authentication
+grant issue and use, recovery session publication, submission,
+cancellation and finalisation, and viewing-key rotation settling after
+deposits. On a local node, an owner withdrawal, a grant withdrawal
+and a recovery cancellation settled after an other-color credit, and a
+cancellation settled after a shielded deposit. A same-color credit
+failed an owner withdrawal on its stale balance read
+([node evidence](../../../contract/DEPOSIT-FRESHNESS.md#transcript-and-node-evidence)).
+
+A deposit that changes the size of the balance map or the inbox can
+also move a pending call's storage cost outside the gas it declared.
+On the same node, a cancellation prepared on an account holding no
+unshielded balance was recorded as `FailFallible` after the account's
+first unshielded credit, and was charged. A local replay of the same
+proof ran out of gas budget. Rebuilt under the same approval, the
+cancellation settled. Under its initial ledger parameters, the
+installed ledger builder declares 1.2× the measured read and compute
+time, truncated. It declares the bytes
+written plus a fifth of any net growth (written minus deleted, rounded
+up), and 95% of the bytes deleted (rounded down), as in `gas_heuristic`
+in `ledger/src/construct.rs` at tag `ledger-9.1.0.2`. The declared
+deletion is a credit, and a credit above what the call actually
+deletes is rejected. So a deposit can force a rebuild by lowering what
+a pending call deletes as well as by raising what it writes. A call
+that deletes at least as much as it writes gets no margin on written
+bytes. `test:deposit-gas` asserts this of the recovery cancel and the
+owner withdrawal it replays. The cancel's recorded `FailFallible` on
+the node places it in the fallible segment. A wallet cannot tell a gas
+failure from a read conflict there. A recorded failure carries a failed
+status with no reason attached. Midnight JS passes a node refusal on as
+a plain error whose only signal is its message text.
+
+This proposal does not bound these rebuilds. The Passport reference
+wallet rebuilds a recovery cancel with the same approval after an
+attempt the node recorded with a failed status, by default up to
+eight times, while the device's epoch, nonce and entry and the
+recovery revision are unchanged at the failed receipt's block. If one
+of them moved, or that block cannot be read, it stops
+without resubmitting and reports which. After that, `pending_recovery`
+true means a recovery is pending now and needs a new cancel from an
+enrolled device. It rethrows a refused or dropped submission, a
+timeout or a connection error unchanged. Each attempt runs inside the
+wallet's DUST retry, so one attempt can be built and submitted more
+than once. Other calls make one attempt, apart from that DUST retry.
+The rebuild loop has run only offline.
+
+In offline replay under the builder's initial parameters, the most
+rebuilds of one pending call in any campaign was six on accounts whose
+stored 32-byte cells do not end in a zero byte. On a fresh account a
+cell that ends in one zero byte lowers the bytes a pending call writes
+or deletes by 4, and a campaign that forces one saw seven. In the long
+campaign of 4,000 shielded deposits followed by 4,000 of new colors,
+the sixth rebuild came at deposit 4,007 of 8,000, and nothing shows it
+was the last possible, so no ceiling is shown. At every rebuild the
+stale call's declared time fit, and no rebuild was caused by read or
+compute time.
+The campaigns and their counts are listed in the
+[reference implementation's README](../../../contract/README.md#gas-campaigns-offline).
+
+The default of eight caps what a caller pays for. A recorded failure
+is charged, so up to nine attempts can each cost a fee. It does
+not bound what a depositor can force. At the cap the wallet throws
+`CallRebuildExhausted` with the approval unconsumed. A new call reads
+the ledger and asks the device to sign again, and the caller can raise
+the cap with `maxRebuilds`.
 
 ## 7. Conformance and evidence
 
