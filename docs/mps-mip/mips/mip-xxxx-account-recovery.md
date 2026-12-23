@@ -89,8 +89,11 @@ encryption key invalidates the unsubmitted bundle.
 A schema 10 deployment whose `recover_submit` verifier matches account bundle
 `sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d`
 also requires `now_upper <= block_time + 3600`, which limits a bundle to the
-hour before its deadline. Schema 8, schema 9 and earlier schema 10
-deployments keep the unbounded check.
+hour before its deadline. The deadline is fixed when the recovery secret
+signs, so collecting shares and reconstructing the secret are not timed.
+Only the submission must land in that hour. A bundle that misses its
+deadline needs fresh signatures over a new one. Schema 8, schema 9 and
+earlier schema 10 deployments keep the unbounded check.
 
 After submission, monitor the pending record and explicitly veto an
 unwanted attempt from a live device. Confirm cancellation before

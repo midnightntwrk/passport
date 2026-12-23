@@ -584,6 +584,11 @@ the epoch, `recovery_revision` and `view_revision` independently of device
 nonces. The submission deadline is inclusive (`block_time <= now_upper`) and
 may run at most 3600 seconds ahead (`now_upper <= block_time + 3600`), so
 a bundle can only be submitted during the hour before its deadline.
+Collect shares and reconstruct the recovery secret first, then choose the
+deadline. It is fixed when the secret signs, so only the submission must
+land in that hour. A bundle that misses its deadline cannot be submitted,
+and a new attempt needs fresh signatures from the recovery secret and the
+successor device.
 
 **The one-hour limit depends on the deployed `recover_submit` verifier.**
 That verifier changed while the signing bytes, ledger layout and
