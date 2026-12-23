@@ -87,22 +87,30 @@ own withdrawal, and the legacy deposit receives and credits that amount. Direct 
 schema-4 payee retain its original zero-deposit behaviour. Both schemas advance the round on
 a funded deposit, as required by MIP-0012 §4 and §7 (INV-7). Each newly funded color can add a
 mirror entry. All receipts also write the payee's shared `round`, including receipts of
-different colors. Transactions prepared against the same round can therefore contend on inbound
-and outbound payments. The signed payment counters are `auth_nonce` and the grant nonce. A
+different colors. Schemas 4 and 5 read `round` to increment it, so there a receipt of any
+color can invalidate a payment prepared against the same round. From schema 10 a receipt
+increments `round` without reading it. There, among receipts, only one of the payment's
+color, at the payer or the payee, contends with a payment through a pinned read of that
+balance. The signed payment counters are `auth_nonce` and the grant nonce. A
 deposit advances neither.
 
 **Liveness.** This profile gives no finite bound in blocks or retries under sustained conflicting
 writes. A stale attempt must leave no partial payment. Before retrying, resolve the previous
 submission's settlement status, refresh the relevant state, and check the signed inputs.
-Before proving each attempt, the wallet checks both rounds and the payer’s mirrored
-balance for the signed color against the prepared state. If any differ, it MUST stop
-that attempt and require a fresh preparation. Once
+Before proving each attempt, the wallet reads both accounts at one block. If the signer's
+authorisation state (the device's epoch, nonce and entry, or the grant), the payer’s mirrored
+balance for the signed color or either verifier differs from the prepared state, it MUST stop
+that attempt and require a fresh preparation. Otherwise it rebuilds both calls against that
+block with the stored approval. Once
 conflicting writes cease, a still-valid payment rebuilt against the settled state should be able
 to settle under normal inclusion conditions. On node 2.1.0-rc.4, a funded deposit at the payee
 ahead of a prepared K256 device payment made that payment `FailFallible`. Both balances,
 mirrors, rounds, and payer authorisation state stayed at their post-deposit values. Rebuilding
-against the settled state succeeded. Concurrent payer cases remain open. Binding a callable
-handle would leave this shared write in place.
+against the settled state succeeded. On a later local node, a payment approved before a
+one-unit credit to the payee settled when both calls were rebuilt with the original approval
+([payment receipt](../../../contract/DEPOSIT-FRESHNESS.md#transcript-and-node-evidence)).
+Concurrent payer cases remain open. Binding a callable handle would leave these balance reads
+in place, and on schemas 4 and 5 the shared `round` write.
 [Finalised stale-payment failure](https://github.com/midnightntwrk/passport/blob/f757626077cac3bc975740be0ba78f4494a6090e/contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
 [Wallet stale-state check](../../../contract/evidence/unshielded-contract-payments/localnet-stale.json) ·
 [Schema-5 deposit circuit](https://github.com/midnightntwrk/passport/blob/6c55fc3bd6bb32783498b7db2f8669dc445be777/contract/contracts/account.compact#L1106-L1113) ·
