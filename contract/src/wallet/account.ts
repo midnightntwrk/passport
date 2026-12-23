@@ -1842,8 +1842,8 @@ export class CustodyAccount {
   }
 
   /** Capture every live ID outside `known`, without the caller, from one
-   *  snapshot. Supply `known` from the owner's own records: the wallet's
-   *  counter cache is not a device list. */
+   *  snapshot. An empty `known` targets every other device. Supply `known`
+   *  from the owner's own records: the wallet's counter cache is not a device list. */
   async planUnknownDeviceRemoval(device: Pick<EnrolledDevice, 'deviceId'>,
     known: readonly bigint[] | ReadonlySet<bigint>): Promise<UnknownDeviceRemovalPlan> {
     const keep = knownIds(known).add(checkedDeviceId(device.deviceId));
