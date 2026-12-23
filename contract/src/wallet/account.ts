@@ -289,9 +289,17 @@ export interface DeviceRemovalResult extends TxResult {
   deviceId: bigint;
 }
 
+/** Targets captured from one ledger snapshot. Pass it unchanged to removeUnknownDevices. */
+export interface UnknownDeviceRemovalPlan {
+  /** IDs at or above this did not exist at the snapshot. */
+  nextDeviceId: bigint;
+  /** Live IDs outside the known set, without the caller, in ascending order. */
+  targets: bigint[];
+}
+
 export interface UnknownDeviceRemovalResult {
   removed: DeviceRemovalResult[];
-  /** Live IDs outside the known set after the pass, such as one enrolled during it. */
+  /** Live IDs enrolled after the plan's snapshot. */
   remaining: bigint[];
 }
 
@@ -1819,24 +1827,28 @@ export class CustodyAccount {
     return this.removeTarget(device, target, state);
   }
 
-  /** Live IDs outside `known`, in ascending order. */
-  async unknownDeviceIds(known: Iterable<bigint>): Promise<bigint[]> {
-    return idsOutside(await this.ledgerState(), knownIds(known));
+  /** Capture every live ID outside `known`, without the caller, from one
+   *  snapshot. Supply `known` from the owner's own records: the wallet's
+   *  counter cache is not a device list. */
+  async planUnknownDeviceRemoval(device: Pick<EnrolledDevice, 'deviceId'>,
+    known: readonly bigint[] | ReadonlySet<bigint>): Promise<UnknownDeviceRemovalPlan> {
+    const keep = knownIds(known).add(checkedDeviceId(device.deviceId));
+    const state = await this.ledgerState();
+    return { nextDeviceId: state.next_device_id, targets: liveIds(state).filter(id => !keep.has(id)) };
   }
 
-  /** Remove every live ID outside `known`, in ascending order, with one signed
-   *  transaction each. The caller's ID is always kept. Supply `known` from the
-   *  owner's own records: the wallet's counter cache is not a device list. */
-  async removeUnknownDevices(device: EnrolledDevice, known: Iterable<bigint>): Promise<UnknownDeviceRemovalResult> {
-    const keep = knownIds(known).add(checkedDeviceId(device.deviceId));
+  /** Remove the plan's targets in order, one signed transaction each. IDs
+   *  enrolled after the plan are reported in `remaining` and stay live. */
+  async removeUnknownDevices(device: EnrolledDevice, plan: UnknownDeviceRemovalPlan): Promise<UnknownDeviceRemovalResult> {
+    const { nextDeviceId, targets } = checkedRemovalPlan(plan, checkedDeviceId(device.deviceId));
     const removed: DeviceRemovalResult[] = [];
-    for (const deviceId of idsOutside(await this.ledgerState(), keep)) {
+    for (const deviceId of targets) {
       // Each removal advances the caller's nonce, so sign against a fresh snapshot.
       const state = await this.ledgerState();
       if (!state.devices.member(deviceId)) continue;
       removed.push({ ...await this.removeTarget(device, deviceId, state), deviceId });
     }
-    return { removed, remaining: idsOutside(await this.ledgerState(), keep) };
+    return { removed, remaining: liveIds(await this.ledgerState()).filter(id => id >= nextDeviceId) };
   }
 
   private forgetDeviceId(id: bigint): void {
@@ -2526,15 +2538,26 @@ function entryMatcher(state: Ledger, id: bigint): ((candidate: Uint8Array) => bo
   return entry => equalBytes(current, entry);
 }
 
-function knownIds(known: Iterable<bigint>): Set<bigint> {
+function knownIds(known: readonly bigint[] | ReadonlySet<bigint>): Set<bigint> {
+  // A single-use iterator is empty on its second read, which would target every device.
+  if (!Array.isArray(known) && !(known instanceof Set)) throw new TypeError('known device IDs must be an array or a Set');
   const ids = new Set<bigint>();
   for (const id of known) ids.add(checkedDeviceId(id));
   return ids;
 }
 
-function idsOutside(state: Ledger, keep: ReadonlySet<bigint>): bigint[] {
+function checkedRemovalPlan(plan: UnknownDeviceRemovalPlan, callerId: bigint): UnknownDeviceRemovalPlan {
+  if (typeof plan?.nextDeviceId !== 'bigint' || !Array.isArray(plan.targets)) {
+    throw new TypeError('removal needs a plan from planUnknownDeviceRemoval');
+  }
+  const targets = plan.targets.map(checkedDeviceId);
+  if (targets.includes(callerId)) throw new Error('cannot remove the authorising device');
+  return { nextDeviceId: plan.nextDeviceId, targets };
+}
+
+function liveIds(state: Ledger): bigint[] {
   const ids: bigint[] = [];
-  for (const [id] of state.devices) if (!keep.has(id)) ids.push(id);
+  for (const [id] of state.devices) ids.push(id);
   return ids.sort((a, b) => Number(a - b));
 }
 

@@ -13,10 +13,11 @@ await runScenario('removal of a device and the ID it planted', async () => {
   await waitForLedger(() => account.ledgerState(), 'laptop added', l => l.devices.member(laptop.deviceId));
   const plant = await account.addDevice(laptop.device, JubjubDevice.generate());
   await waitForLedger(() => account.ledgerState(), 'planted ID added', l => l.devices.member(plant.deviceId));
-  assert.deepEqual(await account.unknownDeviceIds([owner.deviceId]), [laptop.deviceId, plant.deviceId]);
+  const plan = await account.planUnknownDeviceRemoval(owner, [owner.deviceId]);
+  assert.deepEqual(plan.targets, [laptop.deviceId, plant.deviceId]);
 
   step('remove every ID the owner does not know');
-  const { removed, remaining } = await account.removeUnknownDevices(owner, [owner.deviceId]);
+  const { removed, remaining } = await account.removeUnknownDevices(owner, plan);
   const after = await waitForLedger(() => account.ledgerState(), 'unknown IDs removed', l => l.device_count === 1n);
   assert.deepEqual(removed.map(r => r.deviceId), [laptop.deviceId, plant.deviceId]);
   assert.deepEqual(remaining, []);

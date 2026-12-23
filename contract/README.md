@@ -421,11 +421,13 @@ account recovery if configured. Handle viewing keys and existing sessions
 
 **Planted IDs.** An enrolled device can add further IDs under any key, and each
 keeps owner authority after the first is removed.
-`removeUnknownDevices(trusted, knownIds)` removes every live ID outside
-`knownIds`, one transaction each, and always keeps the caller.
-`unknownDeviceIds(knownIds)` lists them without signing. Keep `knownIds` in
-your own records. `remaining` reports IDs enrolled during the pass, so repeat
-until it is empty. A device that acts first can still remove the trusted owner.
+`planUnknownDeviceRemoval(trusted, knownIds)` captures every live ID outside
+`knownIds`, without the caller, from one snapshot. Show `targets` to the user,
+then pass the plan unchanged to `removeUnknownDevices(trusted, plan)`. It
+removes only those IDs, one transaction each. Pass `knownIds` as an array or a
+`Set` from your own records. `remaining` reports IDs enrolled after the plan,
+so plan again until it is empty. A device that acts first can still remove the
+trusted owner.
 Afterwards publish a fresh recovery session, because one published by a
 removed device stays in place.
 
