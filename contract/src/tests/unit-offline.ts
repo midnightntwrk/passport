@@ -63,7 +63,7 @@ import {
 } from '../wallet/signer.js';
 import { generateEncKeyPair, sealInboxEntry, openInboxEntry, ENTRY_SIZE } from '../wallet/inbox.js';
 import { bytesToHex } from '../wallet/hex.js';
-import { k256DeviceEntryFixture, k256GrantIdFixture, k256AddDeviceChallengeFixture } from './k256-fixtures.js';
+import { k256DeviceEntryFixture, k256GrantIdFixture, k256AddDeviceChallengeFixture, k256SignDataFixture } from './k256-fixtures.js';
 
 function assert(cond: boolean, label: string): void {
   if (!cond) throw new Error(`assertion failed: ${label}`);
@@ -384,47 +384,41 @@ await runScenario('unit-offline', async () => {
     '[k256] the high-S twin verifies too (accepted; replay-dead via AUTH-8/9)',
   );
 
-  step('[k256/connector] envelope 1: the connector signData digest; envelopes are enrolled, not chosen');
-  // A connector device: its key sits behind the connector's `signData`
-  // surface (the `ecdsa_secp256k1_sha256` scheme), which signs the
-  // mandatory envelope digest SHA-256("midnight_signed_message:32:" || data)
-  // and never the data itself.
-  const cDevice = deviceAtId(K256Device.generateConnector(), 0n);
-  const cH = k256Challenges.withdrawUnshielded(ctx, cDevice.pk, color, 100n, recipient);
-  const envelopePrefix = Buffer.from('midnight_signed_message:32:', 'utf8');
-  const envelopeByHand = createHash('sha256')
-    .update(Buffer.concat([envelopePrefix, Buffer.from(cH)]))
-    .digest();
+  step('[k256/connector] envelope 1: pinned digest recipe, refused for devices');
+  // The connector `signData` surface (the `ecdsa_secp256k1_sha256` scheme)
+  // signs SHA-256("midnight_signed_message:32:" || data), never the data
+  // itself. Only a read-only grantee uses this envelope.
+  const cSk = randomSecp256k1Scalar();
+  const cPk = pureCircuits.compute_public_point_with_k256(cSk);
+  const cH = k256Challenges.withdrawUnshielded(ctx, cPk, color, 100n, recipient);
+  const envelopeByHand = sha256(ascii('midnight_signed_message:32:'), cH);
   const envelopeViaCircuit = pureCircuits.envelope_digest(K256_ENVELOPE_CONNECTOR, cH);
   assert(
     Buffer.from(envelopeViaCircuit).equals(envelopeByHand),
     '[k256/connector] envelope_digest(1, h) == SHA-256(prefix || h), recomputed independently',
   );
-  const cAuth = cDevice.sign(cH, 0n);
-  assert(cAuth.envelope === K256_ENVELOPE_CONNECTOR, '[k256/connector] the authorisation carries envelope 1');
+  const cSig = k256SignDataFixture(cSk, cH);
   assert(
-    nobleVerify(cAuth.sig, envelopeViaCircuit, cDevice.pk),
-    '[k256/connector] the signature verifies over the connector envelope digest (independent stack)',
+    nobleVerify(cSig, envelopeViaCircuit, cPk),
+    '[k256/connector] a connector signature verifies over the envelope-1 digest (independent stack)',
   );
   assert(
-    !nobleVerify(cAuth.sig, pureCircuits.envelope_digest(K256_ENVELOPE_NONE, cH), cDevice.pk),
+    !nobleVerify(cSig, pureCircuits.envelope_digest(K256_ENVELOPE_NONE, cH), cPk),
     '[k256/connector] the same signature does NOT verify under envelope 0 (envelopes cannot alias)',
   );
-  // The envelope is part of the enrolled identity: the same key derives
-  // disjoint entries and boot commitments under each envelope, so a device
-  // can never be driven under an envelope it was not enrolled with.
-  const noneTwin = deviceAtId(new K256Device(cDevice.sk, K256_ENVELOPE_NONE), 0n);
+  // The envelope is part of the derivations: one key has disjoint entries and
+  // boot commitments under each envelope.
   const envAddr = new Uint8Array(randomBytes(32));
+  const entryUnder = (envelope: bigint) =>
+    Buffer.from(pureCircuits.derive_device_entry_with_k256({ bytes: envAddr }, cPk, envelope, 0n, 0n));
+  const bootUnder = (envelope: bigint) =>
+    Buffer.from(pureCircuits.derive_boot_commitment_with_k256(envAddr, cPk, envelope));
   assert(
-    !Buffer.from(cDevice.entryAt(envAddr, 0n, 0n)).equals(
-      Buffer.from(noneTwin.entryAt(envAddr, 0n, 0n)),
-    ),
+    !entryUnder(K256_ENVELOPE_CONNECTOR).equals(entryUnder(K256_ENVELOPE_NONE)),
     '[k256/connector] entries are disjoint across envelopes for the same key',
   );
   assert(
-    !Buffer.from(cDevice.bootCommitment(envAddr)).equals(
-      Buffer.from(noneTwin.bootCommitment(envAddr)),
-    ),
+    !bootUnder(K256_ENVELOPE_CONNECTOR).equals(bootUnder(K256_ENVELOPE_NONE)),
     '[k256/connector] boot commitments are envelope-marked too',
   );
   // Unknown envelope ids abort the pure circuit.

@@ -308,7 +308,7 @@ window.PASSPORT_DATA = {
         { label: 'D — FROST-Jubjub via partner-operated MPC committee with DKG', description: 'MVP model (managed signing). Same verification equation as A, so the contract cannot tell the difference; retired in favour of A for v1.0.' },
         { label: 'E — Threshold ECDSA', description: 'Rejected. ECDSA nonce generation has no non-interactive threshold analogue, and interactive nonce protocols are the failure class behind the published MPC-wallet key-extraction attacks. FROST over JubJub avoids that class by construction.' },
         { label: 'F — ECDSA over secp256r1 (WebAuthn passkey assertion)', description: 'The reference verifies a bounded WebAuthn profile with enrolled origin, RP and UP+UV. The current circuit accepts two client-data layouts. The Safari device and Ledger Flex grant records identify the exact operations and layouts exercised on localnet.' },
-        { label: 'G — ECDSA over secp256k1 (k1 arm)', description: 'Co-resident with the JubJub trunk in the reference contract, documented by MIP-0030 without an adopted sunset policy. A per-device signing envelope (none, or the dApp-connector prefix) admits MPC, HSM, and connector ECDSA signers with no upstream work.' },
+        { label: 'G — ECDSA over secp256k1 (k1 arm)', description: 'Co-resident with the JubJub trunk in the reference contract, documented by MIP-0030 without an adopted sunset policy. Owner devices sign under envelope 0 (no prefix), which admits MPC and HSM ECDSA signers with no upstream work. dApp-connector signers can only be read-only grantees.' },
         { label: 'H — BIP-340 Schnorr over secp256k1 (Midnight wallet key)', description: 'Named candidate. Every Midnight wallet key already signs an account challenge on every shipped surface, and verification is measured in-circuit at k=15 to k=16 on real wallet vectors. Blocked in Compact only on secp256k1 point operations.' },
       ],
       open_questions: [
@@ -1283,6 +1283,14 @@ window.PASSPORT_DATA = {
       components: ['C5', 'C6', 'C14'],
       evidence: ['pq-signature-sizes'],
     },
+    {
+      when: '2026/12/22',
+      kind: 'validated',
+      title: 'Reference contract refuses the connector envelope for k256 owner devices',
+      detail: 'The reference contract admits a k256 owner device under envelope 0 only, on every device circuit and at activation. Its regression suite checks each refusal on the generated runtime. No proof was generated. A dApp-connector signature is valid under envelope 1 and the connector does not show the call it approves, so envelope 1 identifies read-only grantees only. This is an open deviation from MIP-0030, which records both k1 digests for the enrolled envelope selector. No revision of MIP-0030 is decided.',
+      components: ['C1', 'C5'],
+      evidence: ['account-custody-reference'],
+    },
   ],
 
   // ---------------------------------------------------------------------------
@@ -1944,7 +1952,7 @@ window.PASSPORT_DATA = {
       name: 'Midnight wallet key as account authoriser (BIP-340)',
       summary: 'Every wallet signing surface (ledger WASM, SDK keystore, dApp connector) signs BIP-340 Schnorr over secp256k1 with an untagged SHA-256 pre-hash, characterised bit-exactly and cross-verified by two implementations. A midnight-zk relation verifies real wallet vectors at k=15 (SDK path) and k=16 (connector envelope) with the account\'s view as the only public input. Compact 0.35.0 added native group operations and a separate standalone verifier. Passport deferred adding BIP-340 to the account in October.',
       validates: ['C5', 'C23'],
-      status: 'ECDSA envelope supported in the reference account; BIP-340 integration deferred',
+      status: 'ECDSA connector envelope limited to read-only grantees in the reference account; BIP-340 integration deferred',
     },
   ],
 };

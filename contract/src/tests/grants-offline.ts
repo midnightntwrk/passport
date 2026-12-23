@@ -657,7 +657,7 @@ async function scenario(deviceArm: Arm, granteeArm: Arm): Promise<void> {
         await acc.call(
           'rotate_enc_key_with_k256',
           newKey,
-          ...authArgs({ arm: 'k256', pk: a.pk, device_id: 0n, use_counter: 0n, sig: a.sig, envelope: a.envelope }),
+          ...authArgs({ arm: 'k256', pk: a.pk, device_id: 0n, use_counter: 0n, sig: a.sig, envelope: K256_ENVELOPE_NONE }),
         );
       }
     },

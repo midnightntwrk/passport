@@ -193,6 +193,8 @@
         },
         {
           "envelope": 1,
+          "device_entry_envelope": 1,
+          "expected_circuit_result": "reject: envelope not admitted for a device",
           "verification_digest": "b708d5d3a954c4ce59890818738af886620a38765ef7f1abbff8139b02abe5a4",
           "signature_rs_be": "b63a67e55a17d2d6b93158e01e5af164e5b925abccb607237bfbe13133e3eab278d58703e2787c588355f7bcaddf4eb0bd871f012a6efd6bd349a44803bf2cc9"
         }

@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { ecAdd, ecMul, ecMulGenerator } from '@midnight-ntwrk/compact-runtime';
 import {
-  deviceAtId, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, P256Device,
-  JUBJUB_R, SECP256K1_N, K256_ENVELOPE_CONNECTOR,
+  authArgs, deviceAtId, deviceEnrolmentEntry, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, P256Device,
+  JUBJUB_R, SECP256K1_N, K256_ENVELOPE_NONE,
 } from '../wallet/signer.js';
+import {
+  k256DeviceEnvelopeError as deviceEnvelopeError, k256DeviceReportingEnvelope, k256PlainSignatureFixture, k256SignDataFixture,
+} from './k256-fixtures.js';
 import { softwarePasskey, TEST_ORIGIN, TEST_RP } from './p256-fixtures.js';
 
 const signingSecretError = /signing secret must be greater than zero and less than the curve order/;
@@ -36,7 +39,7 @@ test('device signing requires an ID before grinding, hashing or asking the authe
 
 test('an unbound key cannot compute a device entry even if ID 0 uses the same key', () => {
   const address = new Uint8Array(32).fill(1);
-  for (const key of [JubjubDevice.generate(), K256Device.generate(), K256Device.generateConnector(), softwarePasskey().device]) {
+  for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePasskey().device]) {
     const initial = deviceAtId(key, 0n), phone = deviceAtId(key, 3n);
     // @ts-expect-error raw credential shared by the two enrolments
     assert.throws(() => key.entryAt(address, 0n, 0n), missingId);
@@ -83,10 +86,10 @@ for (const Signer of [JubjubDevice, JubjubGrantee]) {
 for (const Signer of [K256Device, K256Grantee]) {
   for (const sk of [1n, SECP256K1_N - 1n]) {
     test(`${Signer.name} signs with valid boundary scalar ${sk === 1n ? '1' : 'order - 1'}`, () => {
-      const raw = new Signer(sk, K256_ENVELOPE_CONNECTOR);
+      const raw = new Signer(sk);
       const signer = raw instanceof K256Device ? deviceAtId(raw, 0n) : raw;
       assert.equal(signer.sk, sk);
-      assert.equal(signer.envelope, K256_ENVELOPE_CONNECTOR);
+      assert.equal(signer.envelope, K256_ENVELOPE_NONE);
       const expectedPk = secp256k1.Point.BASE.multiply(sk);
       assert.deepEqual(signer.pk, { ...expectedPk.toAffine(), identity: false });
       const challenge = new Uint8Array(32).fill(5);
@@ -98,3 +101,44 @@ for (const Signer of [K256Device, K256Grantee]) {
     });
   }
 }
+
+test('K256Device construction refuses every envelope but 0', () => {
+  // @ts-expect-error a connector key is not a device
+  assert.throws(() => new K256Device(17n, 1n), deviceEnvelopeError);
+  // @ts-expect-error unknown envelope
+  assert.throws(() => new K256Device(17n, 2n), deviceEnvelopeError);
+  assert.equal(new K256Device(17n, 0n).envelope, 0n);
+});
+
+test('a k256 device that reports another envelope derives nothing and never reads its signing secret', () => {
+  const reporting = (envelope: bigint, onSecret: () => void) => deviceAtId(Object.defineProperty(
+    k256DeviceReportingEnvelope(new K256Device(17n), envelope), 'sk', { get: () => { onSecret(); return 17n; } }), 0n);
+  const bytes = new Uint8Array(32).fill(5);
+  const uses: ((device: ReturnType<typeof reporting>) => unknown)[] = [
+    device => device.entryAt(bytes, 0n, 0n), device => device.bootCommitment(bytes),
+    device => deviceEnrolmentEntry(device, bytes, 0n), device => device.signedDigest(bytes), device => device.sign(bytes, 0n),
+  ];
+  for (const envelope of [1n, 2n]) {
+    const device = reporting(envelope, () => assert.fail('signing secret read'));
+    for (const use of uses) assert.throws(() => use(device), deviceEnvelopeError);
+  }
+  let reads = 0;
+  const device = reporting(0n, () => { reads++; });
+  for (const use of uses) use(device);
+  assert.equal(reads, 1);
+});
+
+test('authArgs refuses a k256 device authorisation that reports envelope 1', () => {
+  const auth = deviceAtId(new K256Device(17n), 3n).sign(new Uint8Array(32).fill(5), 7n);
+  assert.deepEqual(authArgs(auth), [auth.pk, 7n, auth.sig, 0n, 3n]);
+  // @ts-expect-error a connector signature is not a device authorisation
+  assert.throws(() => authArgs({ ...auth, envelope: 1n }), deviceEnvelopeError);
+});
+
+test('a k256 grantee signs under both envelopes', () => {
+  const challenge = new Uint8Array(32).fill(5);
+  for (const [envelope, sig] of [[0n, k256PlainSignatureFixture(17n, challenge)], [1n, k256SignDataFixture(17n, challenge)]] as const) {
+    const grantee = new K256Grantee(17n, envelope);
+    assert.deepEqual(grantee.sign(challenge), { arm: 'k256', pk: grantee.pk, envelope, sig });
+  }
+});

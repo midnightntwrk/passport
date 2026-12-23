@@ -16,7 +16,7 @@ settlement evidence belong to #224. Reconciliation and upstream submission belon
 |---|---|
 | [MIP-0012 §5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0012-native-asset-custody.md#5-unshielded-custody) | Require positive deposits and add the optional contract-recipient operation in §1 below. |
 | [MIP-0013 §§4–5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0013-account-authorisation.md#4-seam-instantiation) | Add a device gate and its operation-specific signing bytes (§2). |
-| [MIP-0030 §§2–3](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0030-ecdsa-account-authorisation.md#2-reference-signing-bytes) | Apply the K256 and P256 profiles to the new operation (§2). |
+| [MIP-0030 §§2–3](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0030-ecdsa-account-authorisation.md#2-reference-signing-bytes) | Apply the K256 and P256 profiles to the new operation (§2). A K256 device signs under envelope 0 only (§§2–3). MIP-0030 §2 records both K256 digests for the enrolled envelope selector. Envelope 1 keeps its encoding and identifies read-only grantees. |
 | [MIP-0033 §4](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#4-ledger-state-and-grant-identity), [§5](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#5-scope-semantics), [§6](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#6-the-grant-seam), [§9](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#9-grantrequest-and-the-redirect-binding), [§11](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#11-ecosystem-carriage), [§14](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/6c5d9f0a5a48067ae7c4fc88189b71c43e77e286/mips/mip-0033-scoped-grants.md#14-versioning) | Add an explicit permission, scope encoding, grant twin, and feature string (§3). |
 
 The Passport baseline in #222 is `110cdc9620641f7080156ae668a21ab41dec8bca`. It supplies the
@@ -195,7 +195,10 @@ network discriminator. Wallets must select and verify the intended network befor
 **Signing vectors.** The linked JSON contains one known-answer challenge and Schnorr or ECDSA
 signatures for all six payment routes and all three device arms of `issue_grant_v3`. The K256
 device payment vector includes a valid ECDSA signature under envelope 1 as a required
-circuit refusal. The K256 issuance vector covers both enrolled envelopes. The issuance rows are alternative ways to issue the
+circuit refusal. The K256 issuance vector covers both envelopes. Its envelope-1 signature is
+also a required circuit refusal, stated for a device entry stored under envelope 1
+(`device_entry_envelope`). A device enrolled under envelope 0 that presents envelope 1 is
+refused earlier, as an unknown device entry. The issuance rows are alternative ways to issue the
 same pinned P256 grant. They sign with `issue_auth_nonce = 6`, giving `issued_at = 7`. The
 payer's P256 device uses `payer.example` for both withdrawal and issuance. The grantee uses
 `payee.example`. These fixture origins identify signing credentials independently of the payment
@@ -329,7 +332,8 @@ permission to a K256 **grantee** with envelope 1, which is eligible only for rea
 under MIP-0033 §3.2. The envelope byte in the grant ID keeps the two credentials distinct.
 The issue circuit receives only the resulting ID and cannot inspect its envelope. Every
 K256 grant spend MUST therefore enforce envelope 0 even for a directly created record.
-A K256 **issuing device** may still sign under its own enrolled envelope 0 or 1.
+A K256 **issuing device** MUST use envelope 0. The wallet and the circuit refuse any other
+envelope.
 
 Issuance uses the existing liveness and replacement rules. It MUST store the payer account's
 post-increment `auth_nonce` as `issued_at`. For a signature over `n = 6`, the device gate

@@ -18,6 +18,7 @@
     "measure:grant-authentication": "node scripts/measure-grant-authentication.mjs",
     "test:input-validation": "tsx --test src/tests/input-validation.ts src/tests/signer-input-validation.ts",
     "test:device-reconnection": "node --import tsx --test src/tests/device-reconnection.ts src/tests/device-ids.ts",
+    "test:k256-device-envelope": "node --import tsx --test src/tests/k256-device-envelope.ts",
     "test:deposit-freshness-localnet": "node --import tsx src/tests/deposit-freshness-localnet.ts",
     "test:deposit-freshness": "node --import tsx --test src/tests/deposit-freshness.ts src/tests/round-reads.ts",
     "test:deposit-concurrency": "node --import tsx --test src/tests/deposit-concurrency.ts",

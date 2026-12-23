@@ -17,7 +17,7 @@ import {
 } from '../wallet/authentication-grant.js';
 import { ledger as generatedLedger, pureCircuits, type Ledger } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
-import { deviceAtId, bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR, spendScope } from '../wallet/signer.js';
+import { deviceAtId, bytesToBigIntLE, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, spendScope } from '../wallet/signer.js';
 
 function vector(name: string) {
   return JSON.parse(readFileSync(new URL(`../../../docs/mps-mip/mips/${name}.json`, import.meta.url), 'utf8'));
@@ -272,15 +272,15 @@ test('wallet discovery, consent, confirmed receipt and preparation through the a
   sim.setCounter('round', 8192n);
   assert.equal(sim.ledger().round, 8192n);
 
-  // A connector can be enrolled while consent is open. The owner can still
-  // issue to that key on the grant envelope, using the latest owner nonce.
-  const connector = new K256Device(37n, K256_ENVELOPE_CONNECTOR);
-  const connectorAsGrantee = new K256Grantee(37n);
+  // A device can be enrolled while consent is open. The owner can still issue
+  // to the same key as a grantee, using the latest owner nonce.
+  const added = new K256Device(37n);
+  const addedAsGrantee = new K256Grantee(37n);
   const sign = t.mock.method(sim.device, 'sign');
-  const held = await wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: connectorAsGrantee,
+  const held = await wallet.issueAuthenticationGrant(sim.device, { ...request, grantee: addedAsGrantee,
     confirm: async consent => {
       assert.match(consent.keyReuseWarning, /only invalidates grants it issued/);
-      await wallet.addDevice(sim.device, connector);
+      await wallet.addDevice(sim.device, added);
       return consent.scope;
     } }, trusted);
   assert.equal(sign.mock.callCount(), 2, 'the owner signed enrolment and issuance separately');

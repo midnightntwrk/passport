@@ -213,17 +213,15 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
   // signers need it); wrap so the keystore's `this` binding is preserved.
   const signFn = (payload: Uint8Array) => walletCtx.unshieldedKeystore.signDataAsync(payload);
 
+  const ttlMs = Number(process.env.TX_TTL_MS ?? '60000');
   // Midnight JS tags provider transactions by ledger era. The adapters reject
   // unsupported eras before handing a v9 transaction to this localnet wallet.
   const walletProvider = createLedger9WalletProvider({
     getCoinPublicKey: () => state.shielded.coinPublicKey.toHexString(),
     getEncryptionPublicKey: () => state.shielded.encryptionPublicKey.toHexString(),
     async balanceTx(tx, ttl) {
-      // Node 2.1.0 enforces a fee-model dismissal window far below the
-      // 30-minute TTL older stacks accepted (Malformed(FeeCalculation(
-      // OutsideTimeToDismiss))); a short TTL keeps the fee calculation
-      // inside the window. Balancing-to-submission is sub-second here.
-      const transactionTtl = ttl ?? new Date(Date.now() + Number(process.env.TX_TTL_MS ?? '60000'));
+      // Durable spends call balanceTx directly. Balancing cannot renew a call intent.
+      const transactionTtl = ttl ?? new Date(Date.now() + ttlMs);
       const handle = walletCtx.wallet.adoptTransaction(tx.serialize(), 'Unbound');
       await waitForDustFeeBudget(walletCtx, handle, transactionTtl);
       const recipe = await walletCtx.wallet.balanceUnboundTransaction(
@@ -254,7 +252,10 @@ export async function createProviders<K extends string = string>(walletCtx: Wall
   );
 
   return {
-    config: { networkId: CONFIG.networkId, ttlSeconds: Number(process.env.TX_TTL_MS ?? '60000') / 1000 },
+    // Midnight.js sets the call intent expiry before proving. Keep the default
+    // short to limit how long unresolved transactions can reserve inputs.
+    // Set TX_TTL_MS to cover proving, fee balancing and submission.
+    config: { networkId: CONFIG.networkId, ttlSeconds: ttlMs / 1000 },
     privateStateProvider: levelPrivateStateProvider({
       midnightDbName: `midnight-level-db`,
       privateStateStoreName: 'account-custody-reference',

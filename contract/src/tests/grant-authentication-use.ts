@@ -20,6 +20,7 @@ import {
   grantAuthArgs, openingOf, readOnlyScope, scopeArgs, scopeDigest, spendScope,
 } from '../wallet/signer.js';
 import { makeWitnesses, type GrantAuthenticationWitness } from '../wallet/witnesses.js';
+import { k256SignDataFixture } from './k256-fixtures.js';
 
 const vectors = JSON.parse(readFileSync(new URL('../../../docs/mps-mip/mips/grant-authentication-signing-vectors.json',
   import.meta.url), 'utf8'));
@@ -154,6 +155,12 @@ for (const grantee of [new JubjubGrantee(1n), new K256Grantee(1n)]) {
     const proof = { arm: 'k256' as const, opening, pk, sig };
     await check(proof);
     await check({ ...proof, sig: { r: sig.r, s: secp256k1.Point.Fn.ORDER - sig.s } });
+    // `check` commits nothing, so the two calls above are the control for the same challenge.
+    const signData = k256SignDataFixture(grantee.sk, c.challenge_auth_grant_use_with_k256(self, grantee.pk, ...args));
+    for (const s of [signData.s, secp256k1.Point.Fn.ORDER - signData.s]) {
+      await assert.rejects(async () => check({ ...proof, sig: { r: signData.r, s } }),
+        { message: 'failed assert: invalid authentication signature' }, 'connector signature');
+    }
     for (const v of vectors.k1_refusals) {
       if (v.field === 'pk') {
         const pk = { ...point(v.replacement_le), identity: v.identity };

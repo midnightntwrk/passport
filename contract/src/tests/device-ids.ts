@@ -7,7 +7,7 @@ import { createCallContext, createCircuitContext } from '@midnight-ntwrk/compact
 import { Contract, pureCircuits as c, type QualifiedCoin } from '../wallet/contract.js';
 import { bytesToHex, hexToBytes } from '../wallet/hex.js';
 import {
-  authArgs, deviceAtId, grantAuthArgs, JubjubDevice, JubjubGrantee, K256Device, K256Grantee, K256_ENVELOPE_CONNECTOR,
+  authArgs, deviceAtId, grantAuthArgs, JubjubDevice, JubjubGrantee, K256Device, K256Grantee,
   jubjubChallenges, k256Challenges, k256GrantChallenges, jubjubGrantChallenges, p256GrantChallenges,
   openingOf, originHash, type AnyGrantee, JUBJUB_R, bytesToBigIntLE,
   p256Challenges, scopeArgs, scopeDigest, spendScope, type AnyDevice, type EnrolledDevice,
@@ -552,8 +552,7 @@ function nextViewingDomain(sim: AccountSim) {
 function testSecondDevice<D extends AnyDevice>(operation: string, key: D,
   run: (sim: AccountSim, device: EnrolledDevice<D>, circuit: string) => Promise<void>, uses = 1n) {
   const name = `${operation}_with_${key.arm}`;
-  const envelope = key.arm === 'k256' && key.envelope === K256_ENVELOPE_CONNECTOR ? ' (connector)' : '';
-  test(`${name}${envelope} consumes only ID 1's entry and nonce`, async () => {
+  test(`${name} consumes only ID 1's entry and nonce`, async () => {
     const sim = await create(), device = await enrol(sim, key, 1n);
     const before = sim.ledger();
     assert.equal(before.device_nonces.lookup(0n), 1n);
@@ -567,8 +566,7 @@ function testSecondDevice<D extends AnyDevice>(operation: string, key: D,
   });
 }
 
-// Connector signatures are admitted for K256 devices, unlike spend grants.
-for (const key of [JubjubDevice.generate(), K256Device.generate(), K256Device.generateConnector(), softwarePasskey().device]) {
+for (const key of [JubjubDevice.generate(), K256Device.generate(), softwarePasskey().device]) {
   for (const toContract of [false, true]) {
     const operation = toContract ? 'withdraw_shielded_to_contract' : 'withdraw_shielded';
     const method = toContract ? 'withdrawShieldedToContract' : 'withdrawShielded';
@@ -586,9 +584,7 @@ for (const key of [JubjubDevice.generate(), K256Device.generate(), K256Device.ge
           : await device.sign((device.arm === 'k256' ? k256Challenges : p256Challenges)
             [method](ctx, device.pk, recipient, signedColor, amount, input), counter);
         await sim.call(name, { bytes: recipient }, signedColor, amount, ...authArgs(auth));
-        if (key.arm !== 'k256' || key.envelope !== K256_ENVELOPE_CONNECTOR) {
-          await proveWithdrawal(sim, name, input.value > amount);
-        }
+        await proveWithdrawal(sim, name, input.value > amount);
         assert.ok(sim.privateState.spentCoins?.[coinId(input)]);
         const zswap = sim.lastZswap;
         assert.ok(zswap);
@@ -867,7 +863,7 @@ test('recovery restarts IDs in a fresh epoch with no inherited issuer links', as
   await auth.authenticate();
 });
 
-for (const key of [K256Device.generate(), K256Device.generateConnector(), softwarePasskey().device]) {
+for (const key of [K256Device.generate(), softwarePasskey().device]) {
   const profile = key.arm === 'k256' ? `K256 envelope ${key.envelope}` : 'P256';
   test(`${profile} approval from ID 1 removes a rotated ID 0`, async () => {
     const sim = await create();
