@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
   CustodyAccount, DEVICE_ROTATION_WARNING, DeviceCounterCursorError, DeviceCounterSearchExhaustedError,
+  UnknownDeviceRemovalError,
   type DeviceRotationOptions, type PendingDeviceEnrolment,
   type DeviceCounterCursor, type DeviceCounterHint, type DeviceCounterSearchResult,
 } from '../wallet/account.js';
@@ -662,6 +663,28 @@ test('removeUnknownDevices removes only the planned IDs and reports one enrolled
     removed: [{ txId: 'simulated-4', deviceId: laptop.deviceId }], remaining: [later.deviceId],
   });
   for (const id of [0n, tablet.deviceId, later.deviceId]) assert.equal(sim.ledger().devices.member(id), true);
+});
+
+test('a cancelled signature reports the completed removals and the interrupted ID', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(48n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const account = simulationClient(sim);
+  const laptop = await account.addDevice(sim.device, new JubjubDevice(49n));
+  const plant = await account.addDevice(sim.device, new JubjubDevice(50n));
+  let prompts = 0;
+  const owner: typeof sim.device = Object.create(sim.device, { sign: { value: (...args: Parameters<typeof sim.device.sign>) => {
+    if (++prompts === 2) throw new Error('signature cancelled');
+    return sim.device.sign(...args);
+  } } });
+  const plan = await account.planUnknownDeviceRemoval(owner, []);
+  await assert.rejects(account.removeUnknownDevices(owner, plan), (error: unknown) => {
+    assert.ok(error instanceof UnknownDeviceRemovalError);
+    assert.deepEqual(error.removed, [{ txId: 'simulated-3', deviceId: laptop.deviceId }]);
+    assert.equal(error.deviceId, plant.deviceId);
+    assert.match((error.cause as Error).message, /^signature cancelled$/);
+    return true;
+  });
+  assert.equal(sim.ledger().devices.member(laptop.deviceId), false);
+  assert.equal(sim.ledger().devices.member(plant.deviceId), true);
 });
 
 test('removeUnknownDevices reports an ID enrolled during the pass', async () => {

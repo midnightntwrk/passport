@@ -441,6 +441,18 @@ export class DeviceCounterSearchExhaustedError extends Error {
   }
 }
 
+/** A removal pass that stopped early. `removed` holds the receipts of the
+ *  completed removals. `deviceId` is the interrupted target, or null when the
+ *  read after the last target failed. A failed submission may still have
+ *  removed that target. */
+export class UnknownDeviceRemovalError extends Error {
+  constructor(readonly removed: DeviceRemovalResult[], readonly deviceId: bigint | null, cause: unknown) {
+    super(`device removal stopped ${deviceId === null ? 'after its last target' : `at ID ${deviceId}`} with ${removed.length} removed: ${
+      cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'UnknownDeviceRemovalError';
+  }
+}
+
 export class DeviceCounterCursorError extends Error {
   constructor(message: string) {
     super(message);
@@ -1838,17 +1850,26 @@ export class CustodyAccount {
   }
 
   /** Remove the plan's targets in order, one signed transaction each. IDs
-   *  enrolled after the plan are reported in `remaining` and stay live. */
+   *  enrolled after the plan are reported in `remaining` and stay live. A
+   *  failure stops the pass with UnknownDeviceRemovalError. */
   async removeUnknownDevices(device: EnrolledDevice, plan: UnknownDeviceRemovalPlan): Promise<UnknownDeviceRemovalResult> {
     const { nextDeviceId, targets } = checkedRemovalPlan(plan, checkedDeviceId(device.deviceId));
     const removed: DeviceRemovalResult[] = [];
     for (const deviceId of targets) {
-      // Each removal advances the caller's nonce, so sign against a fresh snapshot.
-      const state = await this.ledgerState();
-      if (!state.devices.member(deviceId)) continue;
-      removed.push({ ...await this.removeTarget(device, deviceId, state), deviceId });
+      try {
+        // Each removal advances the caller's nonce, so sign against a fresh snapshot.
+        const state = await this.ledgerState();
+        if (!state.devices.member(deviceId)) continue;
+        removed.push({ ...await this.removeTarget(device, deviceId, state), deviceId });
+      } catch (cause) {
+        throw new UnknownDeviceRemovalError(removed, deviceId, cause);
+      }
     }
-    return { removed, remaining: liveIds(await this.ledgerState()).filter(id => id >= nextDeviceId) };
+    try {
+      return { removed, remaining: liveIds(await this.ledgerState()).filter(id => id >= nextDeviceId) };
+    } catch (cause) {
+      throw new UnknownDeviceRemovalError(removed, null, cause);
+    }
   }
 
   private forgetDeviceId(id: bigint): void {

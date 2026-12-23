@@ -45,7 +45,7 @@ export {
 } from './wallet/inbox.js';
 export type { EncKeyPair, PlainCoin } from './wallet/inbox.js';
 
-export { CustodyAccount, DEVICE_ROTATION_WARNING, GRANT_PROFILE } from './wallet/account.js';
+export { CustodyAccount, DEVICE_ROTATION_WARNING, GRANT_PROFILE, UnknownDeviceRemovalError } from './wallet/account.js';
 export {
   AUTHENTICATE, authenticationGrantProperties, readAuthenticationGrantElement, encodeAuthenticationReceipt,
   decodeAuthenticationReceipt, checkAuthenticationRequest, checkAuthenticationApproval, confirmAuthenticationGrant,
