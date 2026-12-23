@@ -209,13 +209,13 @@ function ownerPlan(sim: AccountSim, nextDeviceId: bigint, targets: bigint[]) {
     epoch: 0n, nextDeviceId, targets };
 }
 
-function simulationClient(sim: AccountSim): CustodyAccount {
+function simulationClient(sim: AccountSim, ledgerState: () => unknown = () => sim.ledger()): CustodyAccount {
   let calls = 0;
   const callTx = new Proxy({}, { get: (_, name: string) => async (...args: unknown[]) => {
     const result = await sim.call(name, ...args);
     return { public: { txId: `simulated-${++calls}` }, private: { result } };
   } });
-  return client(sim.address, () => sim.ledger(), callTx);
+  return client(sim.address, ledgerState, callTx);
 }
 
 test('fresh discovery authorises real simulated calls and resynchronises after another client acts', async () => {
@@ -696,6 +696,43 @@ test('a removal plan is refused for another account, authorising ID or network b
   });
   assert.equal(prompts, 0);
   assert.equal(b.state, before);
+});
+
+test('a ledger read older than the plan stops the pass instead of skipping its target', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(68n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const stale = sim.ledger();
+  const laptop = await simulationClient(sim).addDevice(sim.device, new JubjubDevice(69n));
+  let served = false;
+  const lagging = simulationClient(sim, () => {
+    if (served) return sim.ledger();
+    served = true;
+    return stale;
+  });
+  const plan = ownerPlan(sim, 2n, [laptop.deviceId]);
+  const before = sim.state;
+  await assert.rejects(lagging.removeUnknownDevices(sim.device, plan), (error: unknown) => {
+    assert.ok(error instanceof UnknownDeviceRemovalError);
+    assert.deepEqual(error.removed, []);
+    assert.equal(error.deviceId, laptop.deviceId);
+    assert.match((error.cause as Error).message, /^ledger snapshot is older than the removal plan$/);
+    return true;
+  });
+  assert.equal(sim.state, before);
+  assert.deepEqual(await lagging.removeUnknownDevices(sim.device, plan), {
+    removed: [{ txId: 'simulated-1', deviceId: laptop.deviceId }], remaining: [],
+  });
+});
+
+test('a planned target still live on the final read is reported as remaining', async () => {
+  const sim = await AccountSim.create({ initialRecoveryPk: new JubjubDevice(70n).pk, initialWrap: new Uint8Array(64), vetoWindowSeconds: 1n });
+  const laptop = await simulationClient(sim).addDevice(sim.device, new JubjubDevice(71n));
+  // The receipt arrives, but the removal never reaches the ledger.
+  const dropped = client(sim.address, () => sim.ledger(),
+    new Proxy({}, { get: (_, name: string) => async () => ({ public: { txId: name }, private: {} }) }));
+  const plan = await dropped.planUnknownDeviceRemoval(sim.device, []);
+  assert.deepEqual(await dropped.removeUnknownDevices(sim.device, plan), {
+    removed: [{ txId: 'remove_device_with_jubjub', deviceId: laptop.deviceId }], remaining: [laptop.deviceId],
+  });
 });
 
 test('a cancelled signature reports the completed removals, and the same plan resumes', async () => {

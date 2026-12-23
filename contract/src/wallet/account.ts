@@ -307,7 +307,7 @@ export interface UnknownDeviceRemovalPlan {
 
 export interface UnknownDeviceRemovalResult {
   removed: DeviceRemovalResult[];
-  /** Live IDs enrolled after the plan's snapshot. */
+  /** Planned targets still live on the final read, and IDs enrolled after the plan. */
   remaining: bigint[];
 }
 
@@ -1867,8 +1867,9 @@ export class CustodyAccount {
   }
 
   /** Remove the plan's targets in order, one signed transaction each. IDs
-   *  enrolled after the plan are reported in `remaining` and stay live. A
-   *  failure or a new device epoch stops the pass with UnknownDeviceRemovalError.
+   *  enrolled after the plan are reported in `remaining` and stay live, as is
+   *  a target the final read still shows. A failure, a new device epoch or a
+   *  snapshot older than the plan stops the pass with UnknownDeviceRemovalError.
    *  A plan made for another account, network or authorising ID is refused. */
   async removeUnknownDevices(device: EnrolledDevice, plan: UnknownDeviceRemovalPlan): Promise<UnknownDeviceRemovalResult> {
     const { networkContext, epoch, nextDeviceId, targets } = checkedRemovalPlan(plan, this.address, checkedDeviceId(device.deviceId));
@@ -1877,6 +1878,8 @@ export class CustodyAccount {
       const state = await this.ledgerState();
       if (bytesToHex(state.network_context) !== networkContext) throw new Error('removal plan belongs to another network');
       if (state.device_epoch !== epoch) throw new Error('device epoch changed since the removal plan');
+      // An older snapshot can lack a planned target, which would read as already removed.
+      if (state.next_device_id < nextDeviceId) throw new Error('ledger snapshot is older than the removal plan');
       return state;
     };
     for (const deviceId of targets) {
@@ -1890,7 +1893,7 @@ export class CustodyAccount {
       }
     }
     try {
-      return { removed, remaining: liveIds(await readInEpoch()).filter(id => id >= nextDeviceId) };
+      return { removed, remaining: liveIds(await readInEpoch()).filter(id => id >= nextDeviceId || targets.includes(id)) };
     } catch (cause) {
       throw new UnknownDeviceRemovalError(removed, null, cause);
     }

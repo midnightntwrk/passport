@@ -570,8 +570,8 @@ then pass the plan unchanged to `removeUnknownDevices(trusted, plan)`. It
 removes only those IDs, one transaction each. Pass `knownIds` as an array or a
 `Set` from your own records. An empty `knownIds` targets every other device,
 so ask the user for explicit confirmation before using an empty list.
-`remaining` reports IDs enrolled after the plan, so plan again until it is
-empty. A failure stops the pass with `UnknownDeviceRemovalError`, which
+`remaining` reports IDs enrolled after the plan and any target still live on
+the final read, so plan again until it is empty. A failure stops the pass with `UnknownDeviceRemovalError`, which
 carries the completed removals and the interrupted ID. A plan belongs to one account, network, authorising ID and
 device epoch, and is refused elsewhere. Recovery restarts ID allocation, so
 the pass stops and `knownIds` must be rebuilt. A device that
