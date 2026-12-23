@@ -611,8 +611,10 @@ have the limit enforced on chain.
 argument as the [grant methods](#grant-preflight-and-explicit-expiry). With it, the
 wallet refuses a deadline that runs further ahead than the contract accepts,
 or one too close to cover proving and admission, with a
-`RecoveryDeadlineError` before the recovery secret signs. Without it, the
-circuit's asserts are the only check.
+`RecoveryDeadlineError` before the recovery secret signs. The check runs
+after the ledger read and again before each dispatch attempt, so a deadline
+that lapses during a DUST retry is refused and not sent again. Without it,
+the circuit's asserts are the only check.
 
 - **Before submission**, publishing a new recovery session or rotating
   the account encryption key invalidates the old approval. Check that the

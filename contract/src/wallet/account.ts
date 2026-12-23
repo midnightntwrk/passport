@@ -1981,9 +1981,10 @@ export class CustodyAccount {
    *  veto window starts at that value. The contract accepts a deadline from
    *  block time up to `RECOVERY_SUBMIT_LEAD_SECONDS()` ahead of it. With
    *  `timing`, a deadline outside that range, or one too close to cover
-   *  proving and admission, is refused with `RecoveryDeadlineError` before
-   *  the recovery secret is used. Without `timing` the circuit's asserts
-   *  are the only check. */
+   *  proving and admission, is refused with `RecoveryDeadlineError`. The
+   *  check runs after the ledger read, before the recovery secret is used,
+   *  and again before each dispatch attempt. Without `timing` the circuit's
+   *  asserts are the only check. */
   async recoverSubmit(
     recoverySecret: bigint | Uint8Array,
     successor: JubjubDevice,
@@ -1992,8 +1993,12 @@ export class CustodyAccount {
     timing?: GrantPreflightOptions,
   ): Promise<TxResult> {
     const successorRecoveryPk = checkedJubjubPoint(successorRecoveryKey, 'successor recovery key').toAffine();
-    if (timing) await checkRecoveryDeadline(nowUpperSeconds, pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS(), timing);
+    const checkDeadline = async () => {
+      if (timing) await checkRecoveryDeadline(nowUpperSeconds, pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS(), timing);
+    };
     const l = await this.ledgerState();
+    // After the read, so its latency cannot age the check.
+    await checkDeadline();
     const recovery = recoveryKey(recoverySecret);
     if (!equalBytes(recoveryKeyHash(recovery.pk), l.recovery_key_hash)) {
       throw new Error('recovery key mismatch');
@@ -2015,8 +2020,11 @@ export class CustodyAccount {
         nowUpper: nowUpperSeconds,
       },
     );
-    const r = await submitWithDustRetry('recover_submit', () =>
-      this.dispatch('recover_submit', ...recoverSubmitArgs(auth)));
+    const r = await submitWithDustRetry('recover_submit', async () => {
+      // Signing and each DUST wait take time, so every attempt checks again.
+      await checkDeadline();
+      return this.dispatch('recover_submit', ...recoverSubmitArgs(auth));
+    });
     return { txId: txId(r) };
   }
 
