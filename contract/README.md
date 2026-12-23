@@ -572,8 +572,9 @@ removes only those IDs, one transaction each. Pass `knownIds` as an array or a
 so ask the user for explicit confirmation before using an empty list.
 `remaining` reports IDs enrolled after the plan, so plan again until it is
 empty. A failure stops the pass with `UnknownDeviceRemovalError`, which
-carries the completed removals and the interrupted ID. A plan belongs to one device epoch: recovery restarts ID
-allocation, so the pass stops and `knownIds` must be rebuilt. A device that
+carries the completed removals and the interrupted ID. A plan belongs to one account, network, authorising ID and
+device epoch, and is refused elsewhere. Recovery restarts ID allocation, so
+the pass stops and `knownIds` must be rebuilt. A device that
 acts first can still remove the trusted owner.
 Afterwards publish a fresh recovery session, because one published by a
 removed device stays in place.

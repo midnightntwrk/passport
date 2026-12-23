@@ -293,6 +293,10 @@ export interface DeviceRemovalResult extends TxResult {
 
 /** Targets captured from one ledger snapshot. Pass it unchanged to removeUnknownDevices. */
 export interface UnknownDeviceRemovalPlan {
+  /** The targets hold for this account, network and authorising ID only. */
+  account: string;
+  networkContext: string;
+  deviceId: bigint;
   /** Recovery restarts ID allocation, so the targets hold for this epoch only. */
   epoch: bigint;
   /** IDs at or above this did not exist at the snapshot. */
@@ -1853,19 +1857,25 @@ export class CustodyAccount {
    *  from the owner's own records: the wallet's counter cache is not a device list. */
   async planUnknownDeviceRemoval(device: Pick<EnrolledDevice, 'deviceId'>,
     known: readonly bigint[] | ReadonlySet<bigint>): Promise<UnknownDeviceRemovalPlan> {
-    const keep = knownIds(known).add(checkedDeviceId(device.deviceId));
+    const deviceId = checkedDeviceId(device.deviceId);
+    const keep = knownIds(known).add(deviceId);
     const state = await this.ledgerState();
-    return { epoch: state.device_epoch, nextDeviceId: state.next_device_id, targets: liveIds(state).filter(id => !keep.has(id)) };
+    return {
+      account: this.address, networkContext: bytesToHex(state.network_context), deviceId,
+      epoch: state.device_epoch, nextDeviceId: state.next_device_id, targets: liveIds(state).filter(id => !keep.has(id)),
+    };
   }
 
   /** Remove the plan's targets in order, one signed transaction each. IDs
    *  enrolled after the plan are reported in `remaining` and stay live. A
-   *  failure or a new device epoch stops the pass with UnknownDeviceRemovalError. */
+   *  failure or a new device epoch stops the pass with UnknownDeviceRemovalError.
+   *  A plan made for another account, network or authorising ID is refused. */
   async removeUnknownDevices(device: EnrolledDevice, plan: UnknownDeviceRemovalPlan): Promise<UnknownDeviceRemovalResult> {
-    const { epoch, nextDeviceId, targets } = checkedRemovalPlan(plan, checkedDeviceId(device.deviceId));
+    const { networkContext, epoch, nextDeviceId, targets } = checkedRemovalPlan(plan, this.address, checkedDeviceId(device.deviceId));
     const removed: DeviceRemovalResult[] = [];
     const readInEpoch = async () => {
       const state = await this.ledgerState();
+      if (bytesToHex(state.network_context) !== networkContext) throw new Error('removal plan belongs to another network');
       if (state.device_epoch !== epoch) throw new Error('device epoch changed since the removal plan');
       return state;
     };
@@ -2605,13 +2615,16 @@ function knownIds(known: readonly bigint[] | ReadonlySet<bigint>): Set<bigint> {
   return ids;
 }
 
-function checkedRemovalPlan(plan: UnknownDeviceRemovalPlan, callerId: bigint): UnknownDeviceRemovalPlan {
-  if (typeof plan?.epoch !== 'bigint' || typeof plan.nextDeviceId !== 'bigint' || !Array.isArray(plan.targets)) {
+function checkedRemovalPlan(plan: UnknownDeviceRemovalPlan, account: string, callerId: bigint): UnknownDeviceRemovalPlan {
+  if (typeof plan?.account !== 'string' || typeof plan.networkContext !== 'string' || typeof plan.deviceId !== 'bigint'
+    || typeof plan.epoch !== 'bigint' || typeof plan.nextDeviceId !== 'bigint' || !Array.isArray(plan.targets)) {
     throw new TypeError('removal needs a plan from planUnknownDeviceRemoval');
   }
+  if (plan.account !== account) throw new Error('removal plan belongs to another account');
+  if (plan.deviceId !== callerId) throw new Error('removal plan belongs to another authorising device');
   const targets = plan.targets.map(checkedDeviceId);
   if (targets.includes(callerId)) throw new Error('cannot remove the authorising device');
-  return { epoch: plan.epoch, nextDeviceId: plan.nextDeviceId, targets };
+  return { ...plan, targets };
 }
 
 function liveIds(state: Ledger): bigint[] {
