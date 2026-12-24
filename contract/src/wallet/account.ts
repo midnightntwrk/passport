@@ -45,7 +45,7 @@ import {
   type GrantRecord,
 } from './contract.js';
 import { checkedJubjubPoint } from './jubjub.js';
-import { P256Device } from './signer-p256.js';
+import { P256Device, requireUsableP256Device } from './signer-p256.js';
 import {
   browserAssertionProvider, createBrowserCredential, equalBytes,
   type AssertionProvider, type BrowserCredentialMetadata, type CreateCredentialOptions,
@@ -599,7 +599,9 @@ export class CustodyAccount {
    * handle. Split out so the bootstrap conformance probes (test 10) can
    * exercise the pre-activation faults. The initial device's arm selects
    * the boot commitment's DST, and thereby which arm's activation circuit
-   * can match it.
+   * can match it. A P-256 initial device is first asked for one trial
+   * signature. If none verifies under the key and policy the device reports,
+   * this throws `UnusableP256DeviceError` before contacting a provider.
    */
   static async deployDormant(
     providers: any,
@@ -617,6 +619,9 @@ export class CustodyAccount {
     // build may not check its envelope.
     if (initialDevice.arm === 'k256') requireK256DeviceEnvelope(initialDevice);
     const birth = recoveryAtBirth(opts?.recovery);
+    // Activation checks the commitment only, never a signature. Refuse a
+    // passkey that cannot sign under the policy it reports before deploying.
+    if (initialDevice.arm === 'p256') await requireUsableP256Device(deviceAtId(initialDevice, 0n));
     return withProviderLock(providers.privateStateProvider, async () => {
       const privateStateId = freshPrivateStateId();
       const network = await verifiedFixedAccountNetwork(providers, opts?.network);

@@ -86,6 +86,24 @@ assertion against this profile before returning it. Applications may also
 supply a public key/credential ID from their RP registration service.
 This is not an attestation-verification service.
 
+Deploying an account with a `P256Device` as its initial device requests
+one trial signature, as device 0 over a fresh random challenge, before any
+transaction is built. The wallet verifies the result itself against the
+public key, RP hash and exact origin the device reports under this
+profile, and deploys only if it verifies. The boot commitment fixes all
+three and activation checks the commitment only, so a credential that
+cannot assert for its configured RP ID would otherwise leave the account
+with no usable device. The check applies to every initial `P256Device`,
+including one whose credential `createBrowserCredential` has already
+tested and one built by another version of this library. A refusal throws
+`UnusableP256DeviceError` before any provider is contacted, with the
+adapter, browser or verification error as its `cause`.
+
+This check belongs to `CustodyAccount.deploy` and `deployDormant`, not to
+the contract. `activate_initial_device_with_p256` accepts any key and policy
+that open the boot commitment, so a client that deploys another way must
+make the same check.
+
 ```ts
 const credential = await createBrowserCredential(
   location.hostname, location.origin, 'My account',
@@ -178,8 +196,10 @@ ceremonies:
 1. **Create passkey**, then approve the adapter's profile-check assertion.
    Public credential metadata is retained in this origin's local storage;
    **Use saved test passkey** can reuse it on another run.
-2. Wait for a new passkey-first account to deploy and activate. The local
-   funding wallet pays fees; the account deployment uses ten waves.
+2. **Approve account change** once for the deployment check, a trial
+   assertion that submits nothing. Then wait for a new passkey-first account
+   to deploy and activate. The local funding wallet pays fees; the account
+   deployment uses ten waves.
 3. **Approve account change**. The browser signs the challenge for this
    account's encryption-key rotation, bound to its new key and fresh nonce.
    The runner checks changed-argument rejection, proves/submits the intended

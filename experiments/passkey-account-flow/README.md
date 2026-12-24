@@ -62,11 +62,12 @@ npm run test:p256-browser
 ```
 
 Open **http://localhost:8973**, click **Create passkey**, and complete both
-registration/profile-check prompts. Wait for account deployment, then click
-**Approve account change** and approve the fresh assertion. Finally click
-**Test cancellation** and cancel the system prompt. The page reports PASS
-after all checks. The original capture harness uses the same port, so run
-only one of them at a time.
+registration/profile-check prompts. Click **Approve account change** once for
+the deployment check, which submits nothing. Wait for account deployment,
+then click **Approve account change** again and approve the fresh assertion.
+Finally click **Test cancellation** and cancel the system prompt. The page
+reports PASS after all checks. The original capture harness uses the same
+port, so run only one of them at a time.
 
 For another run, **Use saved test passkey** reuses public credential metadata
 from browser local storage. `PASSKEY_CREDENTIAL_FILE` can also point to a
