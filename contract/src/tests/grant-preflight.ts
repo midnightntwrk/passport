@@ -437,6 +437,21 @@ test('schema 9 bundle IDs differ only in the twelve shielded withdrawal verifier
   ]).sort());
 });
 
+test('schema 10 bundle IDs differ only in recover_submit, which gained the deadline bound', () => {
+  const roster = (name: string): Record<string, string> =>
+    JSON.parse(readFileSync(new URL(`../../evidence/${name}/verifier-hashes.json`, import.meta.url), 'utf8'));
+  const before = roster('k256-device-envelope');
+  const after = roster('recovery-deadline');
+  assert.equal(accountBundleId(before), 'sha256:3a78dd63364b01eb695d9c47b3f07f123253585cd8b04493d82fca578dc2e5f4');
+  assert.equal(accountBundleId(after), 'sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d');
+  assert.equal(before.recover_submit, '159ae11a9edc1708f58178eb8098cc417d6ce6e9150f0dd212e280f2cdd36927');
+  assert.equal(after.recover_submit, '3822dfac7678d34f1aed141ac61eda99c3583b254bb2986ab5b62f3f43855c27');
+  const ids = Object.keys(after).sort();
+  assert.equal(ids.length, 73);
+  assert.deepEqual(ids, Object.keys(before).sort());
+  assert.deepEqual(ids.filter(id => before[id] !== after[id]), ['recover_submit']);
+});
+
 test('bundle IDs cover arbitrary operation names and require lowercase SHA-256 digests', () => {
   const hashes = { future_op: 'cd'.repeat(32), ['__proto__']: 'ab'.repeat(32) };
   const expected = 'sha256:2a826ad6f88d7eb2f2670cf429c39e2dafa073ed3537ad29655729b7d0c961b8';
@@ -530,6 +545,8 @@ test('connect identifies the deployed verifier bundle before accessing private s
   const partial = { ...local };
   for (const id of missingIds) delete partial[id];
   await checkDifference({ ...local, ...swapped }, [], [], [deposit, grant]);
+  // A deployment that predates the recover_submit deadline bound differs in that verifier alone.
+  await checkDifference({ ...local, recover_submit: second }, [], [], ['recover_submit']);
   await checkDifference(partial, missingIds, [], []);
   await checkDifference({ ...local, ...extra }, [], extraIds, []);
   await checkDifference({ ...partial, ...extra, ...swapped }, missingIds, extraIds, [deposit, grant]);

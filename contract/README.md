@@ -63,10 +63,10 @@ A schema 10 account deployed from an earlier revision keeps its original
 verifier keys unless a live maintenance authority replaces them.
 `spec_version` is 10 in every such revision. Compare verifier keys to tell
 them apart. Against the revision that made the
-[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 22 of the 73
-verifier keys differ: the 17 k256 owner circuits, k256 activation, and the
-four k256 spend-grant circuits. The
-[current roster](evidence/k256-device-envelope/README.md) records all 73.
+[schema 10 freshness change](DEPOSIT-FRESHNESS.md), 23 of the 73
+verifier keys differ: the 17 k256 owner circuits, k256 activation, the
+four k256 spend-grant circuits, and `recover_submit`. The
+[current roster](evidence/recovery-deadline/README.md) records all 73.
 `connect` refuses an account whose installed verifier key differs from the
 wallet's, before it writes private state
 ([test](src/tests/signed-bootstrap-checkpoint.ts)). Deployment resume aborts
@@ -741,7 +741,40 @@ curves and provide no end-to-end post-quantum guarantee.
 addition, removal or credential rotation. An enrolled owner can still
 invalidate an approval or veto a pending recovery. The account checks
 the epoch, `recovery_revision` and `view_revision` independently of device
-nonces. The submission deadline is inclusive (`block_time <= now_upper`).
+nonces. The submission deadline is inclusive (`block_time <= now_upper`) and
+may run at most 3600 seconds ahead (`now_upper <= block_time + 3600`), so
+a bundle can only be submitted during the hour before its deadline.
+Collect shares and reconstruct the recovery secret first, then choose the
+deadline. It is fixed when the secret signs, so only the submission must
+land in that hour. A bundle that misses its deadline cannot be submitted,
+and a new attempt needs fresh signatures from the recovery secret and the
+successor device.
+
+**The one-hour limit depends on the deployed `recover_submit` verifier.**
+That verifier changed while the signing bytes, ledger layout and
+`spec_version = 10` stayed the same. A deployment whose verifiers match
+account bundle `sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d`
+enforces the limit. Earlier schema 10 deployments, with bundle
+`sha256:7b245e015f58e536d9248c6a1a5fdedaf1785db70293028a30ee319b1b436c3c` or
+`sha256:3a78dd63364b01eb695d9c47b3f07f123253585cd8b04493d82fca578dc2e5f4`,
+and every schema 9 deployment accept any signed future deadline, and an
+account whose
+[maintenance authority](#the-maintenance-authority-sits-above-the-seam-so-the-last-wave-retires-it)
+has retired keeps that rule. For such an account, sign a deadline no more
+than an hour ahead and [keep its matching wallet and bundle](#withdrawing-from-an-earlier-account),
+selected by the required bundle ID. For a schema 10 account,
+`CustodyAccount.connect` reports `AccountBundleError` naming `recover_submit`
+when the local build carries the other verifier. Fund a fresh deployment to
+have the limit enforced on chain.
+
+`recoverSubmit` accepts the same optional final `GrantPreflightOptions`
+argument as the [grant methods](#grant-preflight-and-explicit-expiry). With it, the
+wallet refuses a deadline that runs further ahead than the contract accepts,
+or one too close to cover proving and admission, with a
+`RecoveryDeadlineError` before the recovery secret signs. The check runs
+after the ledger read and again before each dispatch attempt, so a deadline
+that lapses during a DUST retry is refused and not sent again. Without it,
+the circuit's asserts are the only check.
 
 - **Before submission**, publishing a new recovery session or rotating
   the account encryption key invalidates the old approval. Check that the

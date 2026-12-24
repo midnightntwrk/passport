@@ -521,7 +521,7 @@ unchanged while `round` advances many times.
 |---|---|
 | Rotate viewing key | Verify code 6 and the prior viewing revision. Store the new key and increment `view_revision`. |
 | Publish session | Require no pending recovery. Verify code 15 and both revisions. Retain the artefact validation rules. Increment `recovery_revision`. |
-| Submit recovery | Require no pending recovery. Require `recovery_revision < 2^64 - 2` before the increment, so the pending attempt can still be cancelled or finalised. Verify the two signatures below, record the authorised successor and deadline, and increment `recovery_revision`. No device approval is required. |
+| Submit recovery | Require no pending recovery and `block_time <= now_upper <= block_time + lead`, where `lead` is a profile-defined number of seconds (3600 in Passport). Require `recovery_revision < 2^64 - 2` before the increment, so the pending attempt can still be cancelled or finalised. Verify the two signatures below, record the authorised successor and deadline, and increment `recovery_revision`. No device approval is required. |
 | Cancel | Require a pending attempt. Any active enrolment can use code 16 with that attempt's revision. Clear the pending record immediately and increment `recovery_revision`. Leave the epoch unchanged. |
 | Finalise | Require the pending record and elapsed veto window. Apply the complete reset below and increment `recovery_revision`. |
 
@@ -547,7 +547,15 @@ cancel it.
 
 **Ordinary activity does not cancel recovery.** A co-signed submission remains
 usable through `now_upper` inclusive after spending, grant management, device
-enrolment, removal or credential rotation. An enrolled device can still
+enrolment, removal or credential rotation. Submission also requires
+`now_upper <= block_time + lead`, so the deadline can run ahead by at most
+the profile's lead and cannot defer finalisation further. Each profile fixes
+its lead. Passport uses 3600 seconds, which the contract exports as
+`RECOVERY_SUBMIT_LEAD_SECONDS()`. In Passport the upper bound holds
+only for deployments whose `recover_submit` verifier matches account bundle
+`sha256:1078d802f9ce30a1b8300efff009854eda1d3e20cc09e508fea487f4ae51051d`.
+Schema 9 and earlier schema 10 deployments do not enforce it. An enrolled
+device can still
 invalidate an unsubmitted approval by publishing a new session or rotating
 the viewing key, even repeatedly. Check the backup again after a viewing-key
 change.

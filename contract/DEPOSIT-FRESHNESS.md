@@ -125,9 +125,15 @@ failure. Do not infer a payment or veto from a round change.
 [Merged baseline 7c5c2fad](https://github.com/midnightntwrk/passport/commit/7c5c2fad3559ebaa897ad4f4367efb628ff8a485)
 includes #359 and #360 so that the comparison isolates the ordering changes.
 The candidate source revision is recorded in each evidence file and is an
-ancestor of this PR tip.
-Run from `contract/` at a
-clean checkout of the PR tip, which also contains the measurement script, with the compiler's own directory first on PATH. The
+ancestor of this PR tip, merged as
+[f724c8f8](https://github.com/midnightntwrk/passport/commit/f724c8f80085291930e121b1edc66cc2e0dc3922).
+Run every command in this document from `contract/` at a clean checkout of
+that merge, which also contains the measurement script, with the compiler's
+own directory first on PATH. Later revisions change verifier keys, so their
+keyed builds do not match `circuits.json`, the receipts or the proof
+summary. They record their own rosters:
+[k256 device envelope](evidence/k256-device-envelope/README.md) and
+[recovery deadline](evidence/recovery-deadline/README.md). The
 recorded run used macOS arm64, Node 22.22.2, npm 10.9.7, Compact 0.37.0
 (`60d8bf03033698ffcad47d905f861fcfae639859`), language 0.29.0,
 runtime 0.22.0, bundled midnight-zkir 3.2.0 (IR 3.1), Compact JS 6.1.0,

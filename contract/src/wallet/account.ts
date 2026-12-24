@@ -121,7 +121,7 @@ import {
   scanHoldings, recoverySubtotal,
   type ChainRecoveryAdapter, type ChainRecoveryCandidate, type HoldingsRecoveryReport, type ScanHoldingsOptions,
 } from './chain-recovery.js';
-import { checkGrantExpiry, GrantPreflightError, type GrantPreflightOptions } from './grant-preflight.js';
+import { checkGrantExpiry, checkRecoveryDeadline, GrantPreflightError, type GrantPreflightOptions } from './grant-preflight.js';
 import { sealWrap } from './recovery.js';
 import {
   ViewingRecoveryError, viewingSnapshot, assertViewingSnapshot, viewingRecoveryStatus, viewingWrapVerification,
@@ -131,7 +131,7 @@ import {
   type ViewingRecoveryStatus, type GuardianRecoveryInput, type PublishViewingRecoveryOptions,
   type ViewingWrapVerification,
 } from './viewing-recovery.js';
-export { GrantPreflightError, type GrantPreflightOptions } from './grant-preflight.js';
+export { GrantPreflightError, RecoveryDeadlineError, type GrantPreflightOptions } from './grant-preflight.js';
 
 /** Selection alone is sufficient for a deliberately non-expiring grant.
  * Finite grants still require the complete preflight timing configuration. */
@@ -2065,15 +2065,30 @@ export class CustodyAccount {
    *  here and is not retained (REC-6); the successor device co-signs it.
    *  The prover receives the public keys and signatures, but neither
    *  signing scalar (REC-11). The successor is a JubJub device. The contract
-   *  precomputes its entry at the post-bump epoch. */
+   *  precomputes its entry at the post-bump epoch.
+   *
+   *  `nowUpperSeconds` is the submission deadline in Unix seconds, and the
+   *  veto window starts at that value. The contract accepts a deadline from
+   *  block time up to `RECOVERY_SUBMIT_LEAD_SECONDS()` ahead of it. With
+   *  `timing`, a deadline outside that range, or one too close to cover
+   *  proving and admission, is refused with `RecoveryDeadlineError`. The
+   *  check runs after the ledger read, before the recovery secret is used,
+   *  and again before each dispatch attempt. Without `timing` the circuit's
+   *  asserts are the only check. */
   async recoverSubmit(
     recoverySecret: bigint | Uint8Array,
     successor: JubjubDevice,
     successorRecoveryKey: JubjubPoint,
     nowUpperSeconds: bigint,
+    timing?: GrantPreflightOptions,
   ): Promise<TxResult> {
     const successorRecoveryPk = checkedJubjubPoint(successorRecoveryKey, 'successor recovery key').toAffine();
+    const checkDeadline = async () => {
+      if (timing) await checkRecoveryDeadline(nowUpperSeconds, pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS(), timing);
+    };
     const l = await this.ledgerState();
+    // After the read, so its latency cannot age the check.
+    await checkDeadline();
     const recovery = recoveryKey(recoverySecret);
     if (!equalBytes(recoveryKeyHash(recovery.pk), l.recovery_key_hash)) {
       throw new Error('recovery key mismatch');
@@ -2095,8 +2110,11 @@ export class CustodyAccount {
         nowUpper: nowUpperSeconds,
       },
     );
-    const r = await submitWithDustRetry('recover_submit', () =>
-      this.dispatch('recover_submit', ...recoverSubmitArgs(auth)));
+    const r = await submitWithDustRetry('recover_submit', async () => {
+      // Signing and each DUST wait take time, so every attempt checks again.
+      await checkDeadline();
+      return this.dispatch('recover_submit', ...recoverSubmitArgs(auth));
+    });
     return { txId: txId(r) };
   }
 

@@ -64,6 +64,7 @@ async function rejects(f: () => Promise<unknown>, needle: string | RegExp, label
 const eqBytes = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
 
 const WINDOW = 3n * 24n * 3600n; // three days, in seconds
+const SUBMIT_LEAD = pureCircuits.RECOVERY_SUBMIT_LEAD_SECONDS(); // how far ahead of block time recover_submit accepts now_upper
 
 interface SessionArtefacts {
   secretField: bigint;
@@ -267,6 +268,21 @@ await runScenario('recovery-sim', async () => {
       'a correctly signed submission past its deadline is rejected',
     );
     await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, now + SUBMIT_LEAD + 1n),
+      'now bound is too far ahead',
+      'a correctly signed deadline one second beyond the permitted lead is rejected',
+    );
+    await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, 4_000_000_000n),
+      'now bound is too far ahead',
+      'a correctly signed far-future deadline is rejected',
+    );
+    await rejects(
+      () => sim.recoverSubmit(sField, good, goodNext, now * 1000n),
+      'now bound is too far ahead',
+      'a deadline given in milliseconds is rejected',
+    );
+    await rejects(
       () => sim.recoverSubmit(sField, good, goodNext, now, a => { a[10] = goodNext; return a; }),
       'recovery key mismatch',
       'substituting the opening alone fails before signature verification',
@@ -371,6 +387,40 @@ await runScenario('recovery-sim', async () => {
     const args = sim.recoverSubmitArgs(sField, good, goodNext, now);
     assert(!args.includes(sField) && !args.includes(good.sk), 'neither the recovery secret nor the successor scalar is an argument');
     assert(args.length === 11, 'eleven arguments: three keys, three bindings, two signatures, one grind nonce');
+  }
+
+  step('submission lead: a deadline at the full lead is accepted (§6 step 4)');
+  {
+    assert(SUBMIT_LEAD === 3600n, 'the contract exports a one-hour lead');
+    const lead = await mkSim();
+    const deadline = BigInt(lead.now) + SUBMIT_LEAD;
+    await lead.recoverSubmit(birth.field, deviceAtId(JubjubDevice.generate(), 0n), recoveryKey(newRecoverySecret().field).pk, deadline);
+    assert(lead.ledger().pending_recovery === true, 'a deadline exactly at the permitted lead is accepted');
+    assert(lead.ledger().pending_not_before === deadline + WINDOW, 'the veto window runs from the signed deadline');
+    lead.advanceTime(Number(SUBMIT_LEAD + WINDOW) - 1);
+    await rejects(() => lead.call('recover_finalise'), 'veto window still open', 'finalisation stays blocked until the deadline plus the window');
+    lead.advanceTime(1);
+    await lead.call('recover_finalise');
+    assert(lead.ledger().pending_recovery === false, 'finalisation succeeds at the deadline plus the window');
+
+    // The bound subtracts the lead from now_upper, so it presumes a deadline
+    // of at least one lead. The clock is not involved. Block time is Unix
+    // seconds and the deadline is not below it, so only a simulator gets here.
+    const atClock = async (time: number, deadline = BigInt(time)) => {
+      const low = await AccountSim.create({
+        time,
+        vetoWindowSeconds: WINDOW,
+        initialRecoveryPk: recoveryKey(birth.field).pk,
+        initialWrap: sealWrap(birth.bytes, new Uint8Array(32), encSecret),
+      });
+      return { low, submit: () => low.recoverSubmit(birth.field, deviceAtId(JubjubDevice.generate(), 0n), recoveryKey(newRecoverySecret().field).pk, deadline) };
+    };
+    const below = await atClock(Number(SUBMIT_LEAD) - 1);
+    await rejects(below.submit, 'result of subtraction would be negative', 'a deadline below the lead fails the subtraction');
+    assert(below.low.ledger().pending_recovery === false, 'the refused submission wrote no pending record');
+    const floor = await atClock(Number(SUBMIT_LEAD) - 1, SUBMIT_LEAD);
+    await floor.submit();
+    assert(floor.low.ledger().pending_recovery === true, 'the same clock accepts a deadline exactly at the lead');
   }
 
   step('the gate: wrong secret refused, right secret records the pending recovery (§6)');

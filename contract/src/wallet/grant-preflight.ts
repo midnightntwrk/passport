@@ -18,11 +18,23 @@ export class GrantPreflightError extends Error {
   }
 }
 
+/** Raised by `recoverSubmit` when its timing options show the deadline
+ * outside the range `recover_submit` accepts. */
+export class RecoveryDeadlineError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = 'RecoveryDeadlineError';
+  }
+}
+
 const MAX_U64 = (1n << 64n) - 1n;
 
-function seconds(value: unknown, label: string): bigint {
+function seconds(
+  value: unknown, label: string,
+  Failure: new (code: string, message: string) => Error = GrantPreflightError,
+): bigint {
   if (typeof value !== 'bigint' || value < 0n || value > MAX_U64) {
-    throw new GrantPreflightError('invalid_time', `${label} must be an explicit Uint64 bigint in seconds`);
+    throw new Failure('invalid_time', `${label} must be an explicit Uint64 bigint in seconds`);
   }
   return value;
 }
@@ -52,5 +64,25 @@ export async function checkGrantExpiry(expiresAt: bigint, options?: GrantPreflig
   const horizon = (now > head ? now : head) + admission + proving;
   if (expiresAt <= horizon) {
     throw new GrantPreflightError('insufficient_horizon', 'grant expiry does not exceed the proving, balancing, and admission horizon');
+  }
+}
+
+/** Check a recovery submission deadline before the recovery secret signs.
+ * `recover_submit` accepts `block_time <= nowUpper <= block_time + leadSeconds`.
+ * Advisory, like `checkGrantExpiry`. */
+export async function checkRecoveryDeadline(nowUpper: bigint, leadSeconds: bigint, options: GrantPreflightOptions): Promise<void> {
+  const deadline = seconds(nowUpper, 'nowUpperSeconds', RecoveryDeadlineError);
+  const admission = seconds(options.admissionMarginSeconds, 'admissionMarginSeconds', RecoveryDeadlineError);
+  const proving = seconds(options.proveAndBalanceSeconds, 'proveAndBalanceSeconds', RecoveryDeadlineError);
+  const head = seconds(await options.readNodeHeadTimeSeconds(), 'node head time', RecoveryDeadlineError);
+  const now = seconds(options.nowSeconds ? options.nowSeconds() : BigInt(Math.floor(Date.now() / 1000)), 'wall clock', RecoveryDeadlineError);
+  // The call is built against the host clock and admitted against the node's,
+  // so the earlier of the two limits how far ahead the deadline may run.
+  if (deadline > (now < head ? now : head) + leadSeconds) {
+    throw new RecoveryDeadlineError('too_far_ahead', 'recovery deadline is further ahead of the wall clock or node head than the contract accepts');
+  }
+  // The contract's lower bound is inclusive, so a deadline at the horizon passes.
+  if (deadline < (now > head ? now : head) + admission + proving) {
+    throw new RecoveryDeadlineError('insufficient_horizon', 'recovery deadline does not cover the proving, balancing, and admission horizon');
   }
 }
