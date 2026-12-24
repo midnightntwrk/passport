@@ -562,6 +562,23 @@ even if you already did so before removal. If no trusted owner remains, use
 account recovery if configured. Handle viewing keys and existing sessions
 [separately](GRANT-AUTHENTICATION.md#removing-a-device).
 
+**Planted IDs.** An enrolled device can add further IDs under any key, and each
+keeps owner authority after the first is removed.
+`planUnknownDeviceRemoval(trusted, knownIds)` captures every live ID outside
+`knownIds`, without the caller, from one snapshot. Show `targets` to the user,
+then pass the plan unchanged to `removeUnknownDevices(trusted, plan)`. It
+removes only those IDs, one transaction each. Pass `knownIds` as an array or a
+`Set` from your own records. An empty `knownIds` targets every other device,
+so ask the user for explicit confirmation before using an empty list.
+`remaining` reports IDs enrolled after the plan and any target still live on
+the final read, so plan again until it is empty. A failure stops the pass with `UnknownDeviceRemovalError`, which
+carries the completed removals and the interrupted ID. A plan belongs to one account, network, authorising ID and
+device epoch, and is refused elsewhere. Recovery restarts ID allocation, so
+the pass stops and `knownIds` must be rebuilt. A device that
+acts first can still remove the trusted owner.
+Afterwards publish a fresh recovery session, because one published by a
+removed device stays in place.
+
 `proposeRotation`, `proposeRotationEntry` and `confirmRotation` pass
 `{ account, deviceId, warning }` to the UI callback before signing.
 In the example, `showRotationPrompt` displays those details and returns
@@ -1222,8 +1239,10 @@ whole-wallet recovery.
 
 1. **Revocation covers one enrolment.** Schema 10 removes the ID and
    disables grants issued by that ID. The same key can remain enrolled
-   under another ID. See [device IDs](#device-ids) and the historical
-   schema-6 behaviour in erratum 8.
+   under another ID, and a removed device can have enrolled other keys.
+   `removeUnknownDevices` removes the IDs an owner does not list. See
+   [device IDs](#device-ids) and the historical schema-6 behaviour in
+   erratum 8.
 2. **Key validity at enrolment differs from validity at use.** Opaque device
    entries/grant IDs can commit unusable keys. The constructor can store an
    unusable birth hash that cannot open the gate. Weak signer-key guards,
@@ -1455,7 +1474,7 @@ was actually exercised. In older reports, “both arms” means JubJub and k256.
 | `test:rebuild-wallet` | [`recoverCancel` rebuilding](#rebuilding-a-recovery-veto) after stubbed recorded failures on the JubJub, k256 and P-256 arms, each typed error, and rethrowing a refusal without a rebuild. Error shapes are hand-built from the installed SDK source. None was captured from a node. |
 | `test:gas-retry-localnet` | Manual, outside every CI lane, not run for this change. Tries to force a gas failure of a pending recovery cancel with deposits, then records the attempt's status, fee and segment, or the node's refusal, and whether the wallet rebuilt it. PASS needs the offline prediction of the fallible segment, a `FailFallible` record of the held cancel with its segment `SegmentFail`, the device nonce unchanged at that block, a `SucceedEntirely` receipt for the transaction the wallet returned, the device nonce moved once and no recovery pending at that receipt's block, and both receipts at or below the node's finalised height. Otherwise the verdict is PARTIAL with a reason (`failed-not-fallible`, `segment-missing`, `segment-not-failed`, `unpredicted-failure`, `refused-not-rebuilt`, `landing-unconfirmed`, `landing-state`, `not-final`) or FAIL. A run may end without a gas failure. It requires `EVIDENCE_DIR` and exits before any network access when it is unset. |
 | `test:device-recovery-localnet` | Check all schema 10 verifiers, retain recovery across device activity, veto and recover. Rotate the viewing key, reject a stale append and verify fresh Jubjub, k256 and software P-256 inbox entries at finality. Supply the compiler's bundled `zkir-v3` through `ZKIR_BIN` to capture its version. |
-| `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario checks two independent IDs for one key. |
+| `probe:revocation`, `probe:wave-ceiling`, `probe:block-time`, `probe:dismiss-cost` | Diagnostic probes; the revocation scenario fails if an ID planted by a removed device stays live. |
 
 FROST committee signing is outside these account suites. General browser
 connection, private-state service integration and independent cryptographic

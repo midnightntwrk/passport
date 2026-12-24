@@ -287,6 +287,30 @@ export interface DeviceEnrolmentResult extends TxResult {
   deviceId: bigint;
 }
 
+export interface DeviceRemovalResult extends TxResult {
+  deviceId: bigint;
+}
+
+/** Targets captured from one ledger snapshot. Pass it unchanged to removeUnknownDevices. */
+export interface UnknownDeviceRemovalPlan {
+  /** The targets hold for this account, network and authorising ID only. */
+  account: string;
+  networkContext: string;
+  deviceId: bigint;
+  /** Recovery restarts ID allocation, so the targets hold for this epoch only. */
+  epoch: bigint;
+  /** IDs at or above this did not exist at the snapshot. */
+  nextDeviceId: bigint;
+  /** Live IDs outside the known set, without the caller, in ascending order. */
+  targets: bigint[];
+}
+
+export interface UnknownDeviceRemovalResult {
+  removed: DeviceRemovalResult[];
+  /** Planned targets still live on the final read, and IDs enrolled after the plan. */
+  remaining: bigint[];
+}
+
 export interface RecoverCancelResult extends TxResult {
   /** Failed attempts rebuilt before this one landed. */
   rebuilds: number;
@@ -427,6 +451,18 @@ export class DeviceCounterSearchExhaustedError extends Error {
   constructor(readonly result: DeviceCounterExhausted) {
     super('device counter search exhausted its bounded page; registration is undetermined');
     this.name = 'DeviceCounterSearchExhaustedError';
+  }
+}
+
+/** A removal pass that stopped early. `removed` holds the receipts of the
+ *  completed removals. `deviceId` is the interrupted target, or null when the
+ *  read after the last target failed. A failed submission may still have
+ *  removed that target. */
+export class UnknownDeviceRemovalError extends Error {
+  constructor(readonly removed: DeviceRemovalResult[], readonly deviceId: bigint | null, cause: unknown) {
+    super(`device removal stopped ${deviceId === null ? 'after its last target' : `at ID ${deviceId}`} with ${removed.length} removed: ${
+      cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'UnknownDeviceRemovalError';
   }
 }
 
@@ -1816,6 +1852,53 @@ export class CustodyAccount {
     return this.removeTarget(device, target, state);
   }
 
+  /** Capture every live ID outside `known`, without the caller, from one
+   *  snapshot. An empty `known` targets every other device. Supply `known`
+   *  from the owner's own records: the wallet's counter cache is not a device list. */
+  async planUnknownDeviceRemoval(device: Pick<EnrolledDevice, 'deviceId'>,
+    known: readonly bigint[] | ReadonlySet<bigint>): Promise<UnknownDeviceRemovalPlan> {
+    const deviceId = checkedDeviceId(device.deviceId);
+    const keep = knownIds(known).add(deviceId);
+    const state = await this.ledgerState();
+    return {
+      account: this.address, networkContext: bytesToHex(state.network_context), deviceId,
+      epoch: state.device_epoch, nextDeviceId: state.next_device_id, targets: liveIds(state).filter(id => !keep.has(id)),
+    };
+  }
+
+  /** Remove the plan's targets in order, one signed transaction each. IDs
+   *  enrolled after the plan are reported in `remaining` and stay live, as is
+   *  a target the final read still shows. A failure, a new device epoch or a
+   *  snapshot older than the plan stops the pass with UnknownDeviceRemovalError.
+   *  A plan made for another account, network or authorising ID is refused. */
+  async removeUnknownDevices(device: EnrolledDevice, plan: UnknownDeviceRemovalPlan): Promise<UnknownDeviceRemovalResult> {
+    const { networkContext, epoch, nextDeviceId, targets } = checkedRemovalPlan(plan, this.address, checkedDeviceId(device.deviceId));
+    const removed: DeviceRemovalResult[] = [];
+    const readInEpoch = async () => {
+      const state = await this.ledgerState();
+      if (bytesToHex(state.network_context) !== networkContext) throw new Error('removal plan belongs to another network');
+      if (state.device_epoch !== epoch) throw new Error('device epoch changed since the removal plan');
+      // An older snapshot can lack a planned target, which would read as already removed.
+      if (state.next_device_id < nextDeviceId) throw new Error('ledger snapshot is older than the removal plan');
+      return state;
+    };
+    for (const deviceId of targets) {
+      try {
+        // Each removal advances the caller's nonce, so sign against a fresh snapshot.
+        const state = await readInEpoch();
+        if (!state.devices.member(deviceId)) continue;
+        removed.push({ ...await this.removeTarget(device, deviceId, state), deviceId });
+      } catch (cause) {
+        throw new UnknownDeviceRemovalError(removed, deviceId, cause);
+      }
+    }
+    try {
+      return { removed, remaining: liveIds(await readInEpoch()).filter(id => id >= nextDeviceId || targets.includes(id)) };
+    } catch (cause) {
+      throw new UnknownDeviceRemovalError(removed, null, cause);
+    }
+  }
+
   private forgetDeviceId(id: bigint): void {
     for (const [key, hint] of this.counters) {
       if (hint.deviceId === id.toString()) this.counters.delete(key);
@@ -2525,6 +2608,32 @@ function entryMatcher(state: Ledger, id: bigint): ((candidate: Uint8Array) => bo
   if (!state.devices.member(id)) return undefined;
   const current = state.devices.lookup(id);
   return entry => equalBytes(current, entry);
+}
+
+function knownIds(known: readonly bigint[] | ReadonlySet<bigint>): Set<bigint> {
+  // A single-use iterator is empty on its second read, which would target every device.
+  if (!Array.isArray(known) && !(known instanceof Set)) throw new TypeError('known device IDs must be an array or a Set');
+  const ids = new Set<bigint>();
+  for (const id of known) ids.add(checkedDeviceId(id));
+  return ids;
+}
+
+function checkedRemovalPlan(plan: UnknownDeviceRemovalPlan, account: string, callerId: bigint): UnknownDeviceRemovalPlan {
+  if (typeof plan?.account !== 'string' || typeof plan.networkContext !== 'string' || typeof plan.deviceId !== 'bigint'
+    || typeof plan.epoch !== 'bigint' || typeof plan.nextDeviceId !== 'bigint' || !Array.isArray(plan.targets)) {
+    throw new TypeError('removal needs a plan from planUnknownDeviceRemoval');
+  }
+  if (plan.account !== account) throw new Error('removal plan belongs to another account');
+  if (plan.deviceId !== callerId) throw new Error('removal plan belongs to another authorising device');
+  const targets = plan.targets.map(checkedDeviceId);
+  if (targets.includes(callerId)) throw new Error('cannot remove the authorising device');
+  return { ...plan, targets };
+}
+
+function liveIds(state: Ledger): bigint[] {
+  const ids: bigint[] = [];
+  for (const [id] of state.devices) ids.push(id);
+  return ids.sort((a, b) => Number(a - b));
 }
 
 /** The first device field a device approval is signed over that differs in `current`, or undefined. */
